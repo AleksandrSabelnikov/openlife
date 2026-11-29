@@ -18,17 +18,17 @@ test('screenshots: public site, auth, onboarding, app, detail, admin', async ({ 
   test.setTimeout(300000)
   // Screenshot a specific page (the test works with two browser pages).
   const shot = async (name: string, p: import('@playwright/test').Page = page) => {
-    await p.screenshot({ path: `../docs/iteration-003/screenshots/${name}.png`, fullPage: false })
+    await p.screenshot({ path: `../docs/iteration-004-ui/screenshots/${name}.png`, fullPage: false })
   }
 
   // Public site (desktop + mobile)
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto(`${url}/`)
-  await expect(page.getByRole('heading', { name: /Память о ваших/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Создать аккаунт' })).toBeVisible()
   await shot('01-landing')
   await page.setViewportSize({ width: 390, height: 844 })
   await page.reload()
-  await expect(page.getByRole('heading', { name: /Память о ваших/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Создать аккаунт' })).toBeVisible()
   await shot('02-landing-mobile')
 
   // Login

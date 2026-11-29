@@ -52,7 +52,9 @@ def period(stmt, col, since=None, until=None):
     return stmt
 
 
-def hybrid(session, user, query, *, since=None, until=None, limit=8, original_only=False, dense=True, recording=None):
+def hybrid(
+    session, user, query, *, since=None, until=None, limit=8, original_only=False, dense=True, recording=None
+):
     if since and until and since >= until:
         raise ValueError("invalid_time_range")
     base = period(joined(Memory, user), Memory.observed_at, since, until)
@@ -73,12 +75,13 @@ def hybrid(session, user, query, *, since=None, until=None, limit=8, original_on
     tokens = terms(query)
     if tokens:
         cfg = literal_column("'simple'::regconfig")
-        input_text = (
-            TranscriptSegment.text
+        # The generated tsvector column is index-backed (migration 0009);
+        # only the edited-summary path still computes tsvector inline.
+        document = (
+            TranscriptSegment.tsv
             if original_only
-            else func.concat(Memory.summary, " ", TranscriptSegment.text)
+            else func.to_tsvector(cfg, func.concat(Memory.summary, " ", TranscriptSegment.text))
         )
-        document = func.to_tsvector(cfg, input_text)
         search = func.to_tsquery(cfg, " | ".join(tokens))
         rank(
             session.execute(

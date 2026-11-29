@@ -1,0 +1,38 @@
+name: Software quality fast lane
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fast:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.11.5"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          uv sync --locked --python 3.12 --extra worker
+      - name: Lint, unit tests and source secret scan
+        run: |
+          uv run --locked ruff check .
+          uv run --locked ruff format --check .
+          uv run --locked pytest -m 'not integration and not real_ai'
+          bash scripts/check-secrets.sh
+      - name: Web build and unit tests
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+          npm test

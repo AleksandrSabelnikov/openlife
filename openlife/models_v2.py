@@ -3,6 +3,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import (
     Boolean,
+    Computed,
     DateTime,
     Float,
     ForeignKey,
@@ -14,6 +15,7 @@ from sqlalchemy import (
     UniqueConstraint,
     Uuid,
 )
+from sqlalchemy.dialects.postgresql import TSVECTOR
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .models import Base, now, segment_fk
@@ -71,6 +73,7 @@ class Insight(Base):
     fingerprint: Mapped[str] = mapped_column(String(64))
     polarity: Mapped[str] = mapped_column(String(16))
     evidence: Mapped[str] = mapped_column(String(24), default="reported_speech")
+    tsv: Mapped[str] = mapped_column(TSVECTOR, Computed("to_tsvector('simple', value)"))
 
 
 class InsightRevision(Base):

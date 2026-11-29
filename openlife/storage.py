@@ -38,9 +38,7 @@ def ensure_bucket():
 
 def upload(key: str, source: Path, content_type: str = "application/octet-stream"):
     with source.open("rb") as file:
-        s3().put_object(
-            Bucket=settings().s3_bucket, Key=key, Body=file, ContentType=content_type
-        )
+        s3().put_object(Bucket=settings().s3_bucket, Key=key, Body=file, ContentType=content_type)
 
 
 def download(key: str, target: Path):

@@ -32,7 +32,8 @@ def _pinned_target(url: httpx.URL) -> tuple[httpx.URL, dict]:
         ipaddress.ip_address(row[4][0]) for row in socket.getaddrinfo(url.host, port, type=socket.SOCK_STREAM)
     }
     if not addresses or any(
-        (not addr.is_global and addr not in TAILNET) or addr.is_multicast or addr.is_reserved for addr in addresses
+        (not addr.is_global and addr not in TAILNET) or addr.is_multicast or addr.is_reserved
+        for addr in addresses
     ):
         raise ValueError("nonpublic_webhook_address")
     ip = str(sorted(addresses, key=lambda addr: (addr.version, int(addr)))[0])
@@ -69,7 +70,9 @@ def deliver(user_id, event_type: str, payload: dict) -> int:
                 headers["Content-Type"] = "application/json"
                 headers["X-OpenLife-Event"] = event_type
                 headers["X-OpenLife-Signature"] = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
-                with httpx.Client(timeout=cfg.webhook_timeout_seconds, trust_env=False, follow_redirects=False) as client:
+                with httpx.Client(
+                    timeout=cfg.webhook_timeout_seconds, trust_env=False, follow_redirects=False
+                ) as client:
                     response = client.post(target, content=body, headers=headers)
                 if response.status_code < 300:
                     delivered += 1

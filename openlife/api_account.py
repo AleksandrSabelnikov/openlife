@@ -125,7 +125,9 @@ def change_password(body: ChangePassword, current: LoginSession, session: DB):
 
 @router.get("/auth/sessions")
 def sessions(current: LoginSession, session: DB):
-    rows = session.scalars(select(Login).where(Login.user_id == current.user_id).order_by(Login.created_at.desc()))
+    rows = session.scalars(
+        select(Login).where(Login.user_id == current.user_id).order_by(Login.created_at.desc())
+    )
     return [
         {
             "created_at": row.created_at,
@@ -139,7 +141,9 @@ def sessions(current: LoginSession, session: DB):
 
 @router.post("/auth/logout-all")
 def logout_all(current: LoginSession, session: DB):
-    session.execute(delete(Login).where(Login.user_id == current.user_id, Login.token_hash != current.token_hash))
+    session.execute(
+        delete(Login).where(Login.user_id == current.user_id, Login.token_hash != current.token_hash)
+    )
     session.commit()
     return {"status": "logged_out"}
 

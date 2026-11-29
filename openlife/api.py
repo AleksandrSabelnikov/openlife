@@ -30,6 +30,7 @@ from .ingestion import ingest
 from .mcp import router as mcp_router
 from .media import router as media_router
 from .models import (
+    ChatTurn,
     Consent,
     Event,
     Memory,
@@ -94,8 +95,39 @@ def health():
     return {"status": "alive"}
 
 
-@app.get("/readyz")
-def ready(session: DB):
+@app.get("/metrics")
+def metrics(session: DB) -> Response:
+    """Operator metrics in Prometheus text format, read from the database.
+
+    No cross-process state and no personal data: counts and totals only.
+    Served unauthenticated like /readyz; publish it only inside the trusted
+    network (Compose binds the web port to loopback).
+    """
+    lines = [
+        "# HELP openlife_recordings Recordings by processing status.",
+        "# TYPE openlife_recordings gauge",
+    ]
+    for status, count in session.execute(select(Recording.status, func.count()).group_by(Recording.status)):
+        lines.append(f'openlife_recordings{{status="{status}"}} {count}')
+    for name, value in (
+        ("users", session.scalar(select(func.count()).select_from(User))),
+        ("memories", session.scalar(select(func.count()).select_from(Memory))),
+        ("chat_calls", session.scalar(select(func.count()).select_from(ChatTurn))),
+        (
+            "storage_bytes",
+            session.scalar(select(func.coalesce(func.sum(Recording.size_bytes), 0))),
+        ),
+        (
+            "audio_seconds",
+            session.scalar(select(func.coalesce(func.sum(Recording.duration_seconds), 0))),
+        ),
+    ):
+        lines += [
+            f"# HELP openlife_{name} Total {name}.",
+            f"# TYPE openlife_{name} gauge",
+            f"openlife_{name} {value or 0}",
+        ]
+    return Response("\n".join(lines) + "\n", media_type="text/plain; version=0.0.4; charset=utf-8")
     cfg = settings()
     try:
         if not session.scalar(text("SELECT version_num FROM alembic_version")):
@@ -115,6 +147,9 @@ def ready(session: DB):
 def register(body: Credentials, session: DB) -> Token:
     if not settings().allow_registration:
         raise HTTPException(403, "registration_disabled")
+    # Serialize first-user registration: without the lock, two concurrent
+    # registrations on an empty database could both claim the operator role.
+    session.execute(text("SELECT pg_advisory_xact_lock(748472)"))
     user = User(
         email=body.email.casefold(),
         password_hash=passwords.hash(body.password),
@@ -468,7 +503,9 @@ def delete_memory(memory_id: UUID, user: Owner, session: DB):
 
 
 @api.get("/tasks")
-def tasks(user: Owner, session: DB, limit: PageSize = 50, offset: Offset = 0, status: str | None = None) -> list[TaskView]:
+def tasks(
+    user: Owner, session: DB, limit: PageSize = 50, offset: Offset = 0, status: str | None = None
+) -> list[TaskView]:
     query = tasks_sourced(user)
     if status:
         query = query.where(Task.status == status)
@@ -506,6 +543,7 @@ def recording_tasks(recording_id: UUID, user: Owner, session: DB) -> list[TaskVi
 
 @api.patch("/tasks/{task_id}")
 def update_task(task_id: UUID, body: TaskUpdate, user: Owner, session: DB) -> TaskView:
+    lock_user(session, user)
     pair = session.execute(
         tasks_sourced(user).where(Task.id == task_id).with_for_update(of=Task)
     ).one_or_none()

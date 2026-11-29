@@ -5,6 +5,7 @@ from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    Computed,
     Date,
     DateTime,
     Float,
@@ -17,10 +18,8 @@ from sqlalchemy import (
     UniqueConstraint,
     Uuid,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
-
-from .config import settings
 
 
 def now():
@@ -171,6 +170,7 @@ class TranscriptSegment(Base):
     end: Mapped[float] = mapped_column(Float)
     text: Mapped[str] = mapped_column(Text)
     speaker: Mapped[str | None] = mapped_column(String(80))
+    tsv: Mapped[str] = mapped_column(TSVECTOR, Computed("to_tsvector('simple', text)"))
 
 
 def segment_fk():
@@ -206,8 +206,9 @@ class Memory(Base):
     summary: Mapped[str] = mapped_column(Text)
     evidence: Mapped[str] = mapped_column(String(32), default="asr_excerpt")
     embedding_model: Mapped[str] = mapped_column(String(256))
-    # Dimension must match settings().embedding_dim and migration 0006.
-    embedding: Mapped[list[float] | None] = mapped_column(Vector(settings().embedding_dim))
+    # Dimensionless column (migration 0008): the vector's dimension is
+    # provider-specific and rows are always filtered by embedding_model.
+    embedding: Mapped[list[float] | None] = mapped_column(Vector())
 
 
 class MemorySource(Base):
@@ -237,6 +238,7 @@ class Task(Base):
     deadline: Mapped[date | None] = mapped_column(Date)
     assignee: Mapped[str | None] = mapped_column(String(80))
     priority: Mapped[str] = mapped_column(String(8), default="normal")
+    tsv: Mapped[str] = mapped_column(TSVECTOR, Computed("to_tsvector('simple', description)"))
 
 
 class Entity(Base):

@@ -40,11 +40,12 @@ jobs:
           bash scripts/test-env.sh uv run --locked alembic check
           bash scripts/test-env.sh uv run --locked python -m openlife.storage
           bash scripts/test-env.sh uv run --locked pytest -m integration
-      - name: Web build and browser installation
+      - name: Web build, unit tests and browser installation
         working-directory: web
         run: |
           npm ci
           npm run build
+          npm test
           npx playwright install --with-deps chromium --only-shell
       - name: Actual models and full Compose pipeline
         env:

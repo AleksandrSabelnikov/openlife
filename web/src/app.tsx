@@ -109,13 +109,14 @@ export function App() {
   }
 
   const wide = cleanPath.startsWith('/app/conversations/') || cleanPath.startsWith('/app/upload')
+  const conversationMatch = match('/app/conversations/:id', cleanPath)
   page =
     cleanPath === '/' ? <Landing loggedIn />
     : cleanPath === '/onboarding' ? <OnboardingPage token={token} onComplete={onboardingDone} />
     : cleanPath === '/app' ? <TodayPage token={token} />
     : cleanPath === '/app/conversations' ? <ConversationsPage token={token} />
-    : match('/app/conversations/:id', cleanPath) ? (
-      <ConversationDetail key={match('/app/conversations/:id', cleanPath)!.id} token={token} id={match('/app/conversations/:id', cleanPath)!.id} />
+    : conversationMatch ? (
+      <ConversationDetail key={conversationMatch.id} token={token} id={conversationMatch.id} />
     )
     : cleanPath === '/app/upload' ? <UploadPage token={token} onLogout={() => void logout()} />
     : cleanPath === '/app/record' ? <RecorderPage token={token} onOpenRecorded={id => navigate(`/app/conversations/${id}`)} />

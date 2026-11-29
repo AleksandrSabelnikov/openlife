@@ -20,7 +20,8 @@ def upgrade():
     # --- users: profile, operator flag, onboarding step, created_at ---
     op.add_column("users", sa.Column("name", sa.String(length=80), nullable=True))
     op.add_column(
-        "users", sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False)
+        "users",
+        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
     )
     op.add_column(
         "users", sa.Column("is_admin", sa.Boolean(), server_default=sa.text("false"), nullable=False)
@@ -40,7 +41,8 @@ def upgrade():
 
     # --- logins: session listing metadata ---
     op.add_column(
-        "logins", sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False)
+        "logins",
+        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
     )
     op.add_column("logins", sa.Column("user_agent", sa.String(length=200), nullable=True))
 
@@ -56,7 +58,9 @@ def upgrade():
     )
     op.add_column("tasks", sa.Column("deadline", sa.Date(), nullable=True))
     op.add_column("tasks", sa.Column("assignee", sa.String(length=80), nullable=True))
-    op.add_column("tasks", sa.Column("priority", sa.String(length=8), server_default="normal", nullable=False))
+    op.add_column(
+        "tasks", sa.Column("priority", sa.String(length=8), server_default="normal", nullable=False)
+    )
 
     # --- password resets (one-time, 1 h) ---
     op.create_table(

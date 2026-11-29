@@ -15,7 +15,7 @@ import httpx
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import AwareDatetime, BaseModel, Field
-from sqlalchemy import func, literal_column, select
+from sqlalchemy import func, literal_column, select, update
 
 from .api_activity import owned_activity
 from .auth import DB, Owner
@@ -69,7 +69,11 @@ def title_map(session, user, record_ids) -> dict[UUID, str]:
             TranscriptSegment,
             (TranscriptSegment.id == Memory.segment_id) & (TranscriptSegment.user_id == Memory.user_id),
         )
-        .where(Memory.user_id == user, Memory.evidence == "asr_excerpt", TranscriptSegment.recording_id.in_(record_ids))
+        .where(
+            Memory.user_id == user,
+            Memory.evidence == "asr_excerpt",
+            TranscriptSegment.recording_id.in_(record_ids),
+        )
         .order_by(TranscriptSegment.recording_id, TranscriptSegment.position)
     ).all()
     result: dict[UUID, str] = {}
@@ -79,7 +83,16 @@ def title_map(session, user, record_ids) -> dict[UUID, str]:
     return result
 
 
-def conversation_row(session, user, record: Recording, *, title: str | None, speaker_count: int, task_count: int, bookmarked: bool) -> dict:
+def conversation_row(
+    session,
+    user,
+    record: Recording,
+    *,
+    title: str | None,
+    speaker_count: int,
+    task_count: int,
+    bookmarked: bool,
+) -> dict:
     return {
         "id": record.id,
         "title": record.title or title or "Разговор",
@@ -102,7 +115,9 @@ def day(
     tz: str = "UTC",
 ):
     start, stop = tz_bounds(date_value, tz)
-    stmt = select(Recording).where(Recording.user_id == user, Recording.recorded_at >= start, Recording.recorded_at < stop)
+    stmt = select(Recording).where(
+        Recording.user_id == user, Recording.recorded_at >= start, Recording.recorded_at < stop
+    )
     records = session.scalars(stmt.order_by(Recording.recorded_at.desc())).all()
     ids = [r.id for r in records]
     audio_seconds = sum(r.duration_seconds or 0 for r in records)
@@ -127,9 +142,17 @@ def day(
     else:
         task_counts, moments = Counter(), 0
     titles = title_map(session, user, ids)
-    speaker_counts = dict(
-        session.execute(select(Speaker.recording_id, func.count()).where(Speaker.user_id == user, Speaker.recording_id.in_(ids)).group_by(Speaker.recording_id)).all()
-    ) if ids else {}
+    speaker_counts = (
+        dict(
+            session.execute(
+                select(Speaker.recording_id, func.count())
+                .where(Speaker.user_id == user, Speaker.recording_id.in_(ids))
+                .group_by(Speaker.recording_id)
+            ).all()
+        )
+        if ids
+        else {}
+    )
     return {
         "date": date_value.isoformat(),
         "timezone": tz,
@@ -141,7 +164,15 @@ def day(
             "important_moments": moments,
         },
         "conversations": [
-            conversation_row(session, user, r, title=titles.get(r.id), speaker_count=speaker_counts.get(r.id, 0), task_count=0, bookmarked=False)
+            conversation_row(
+                session,
+                user,
+                r,
+                title=titles.get(r.id),
+                speaker_count=speaker_counts.get(r.id, 0),
+                task_count=0,
+                bookmarked=False,
+            )
             for r in records
         ],
     }
@@ -163,7 +194,9 @@ def conversations(
         stmt = stmt.where(Recording.recorded_at >= since)
     if until:
         stmt = stmt.where(Recording.recorded_at < until)
-    records = session.scalars(stmt.order_by(Recording.recorded_at.desc(), Recording.id).offset(offset).limit(limit)).all()
+    records = session.scalars(
+        stmt.order_by(Recording.recorded_at.desc(), Recording.id).offset(offset).limit(limit)
+    ).all()
     ids = [r.id for r in records]
     if not ids:
         return []
@@ -178,11 +211,15 @@ def conversations(
     )
     speakers = dict(
         session.execute(
-            select(Speaker.recording_id, func.count()).where(Speaker.user_id == user, Speaker.recording_id.in_(ids)).group_by(Speaker.recording_id)
+            select(Speaker.recording_id, func.count())
+            .where(Speaker.user_id == user, Speaker.recording_id.in_(ids))
+            .group_by(Speaker.recording_id)
         ).all()
     )
     bookmarks = set(
-        session.scalars(select(Bookmark.recording_id).where(Bookmark.user_id == user, Bookmark.recording_id.in_(ids))).all()
+        session.scalars(
+            select(Bookmark.recording_id).where(Bookmark.user_id == user, Bookmark.recording_id.in_(ids))
+        ).all()
     )
     return [
         conversation_row(
@@ -240,7 +277,9 @@ def add_mark(recording_id: UUID, body: MarkCreate, user: Owner, session: DB):
     record = owned_record(session, user, recording_id)
     if record.status in ("cancelled", "upload_failed"):
         raise HTTPException(409, "recording_not_ready")
-    row = ConversationMark(recording_id=recording_id, user_id=user, start=body.start, end=body.end, label=body.label)
+    row = ConversationMark(
+        recording_id=recording_id, user_id=user, start=body.start, end=body.end, label=body.label
+    )
     session.add(row)
     try:
         session.commit()
@@ -284,11 +323,21 @@ def bookmarks(user: Owner, session: DB):
     titles = title_map(session, user, ids)
     speakers = dict(
         session.execute(
-            select(Speaker.recording_id, func.count()).where(Speaker.user_id == user, Speaker.recording_id.in_(ids)).group_by(Speaker.recording_id)
+            select(Speaker.recording_id, func.count())
+            .where(Speaker.user_id == user, Speaker.recording_id.in_(ids))
+            .group_by(Speaker.recording_id)
         ).all()
     )
     return [
-        conversation_row(session, user, r, title=titles.get(r.id), speaker_count=speakers.get(r.id, 0), task_count=0, bookmarked=True)
+        conversation_row(
+            session,
+            user,
+            r,
+            title=titles.get(r.id),
+            speaker_count=speakers.get(r.id, 0),
+            task_count=0,
+            bookmarked=True,
+        )
         for r in records
     ]
 
@@ -306,11 +355,20 @@ def export_document(session, user, record: Recording):
         "marks": [
             {"start": row.start, "end": row.end, "label": row.label}
             for row in session.scalars(
-                select(ConversationMark).where(ConversationMark.recording_id == record.id, ConversationMark.user_id == user)
+                select(ConversationMark).where(
+                    ConversationMark.recording_id == record.id, ConversationMark.user_id == user
+                )
             )
         ],
         "tasks": [
-            {"id": row.id, "description": row.description, "status": row.status, "deadline": row.deadline, "assignee": row.assignee, "priority": row.priority}
+            {
+                "id": row.id,
+                "description": row.description,
+                "status": row.status,
+                "deadline": row.deadline,
+                "assignee": row.assignee,
+                "priority": row.priority,
+            }
             for row in session.scalars(
                 select(Task)
                 .join(TranscriptSegment, TranscriptSegment.id == Task.segment_id)
@@ -351,7 +409,10 @@ def export_md(recording_id: UUID, user: Owner, session: DB):
     return Response(
         markdown_export(session, user, record),
         media_type="text/markdown; charset=utf-8",
-        headers={"Content-Disposition": f'attachment; filename="openlife-{recording_id}.md"', "X-Content-Type-Options": "nosniff"},
+        headers={
+            "Content-Disposition": f'attachment; filename="openlife-{recording_id}.md"',
+            "X-Content-Type-Options": "nosniff",
+        },
     )
 
 
@@ -361,7 +422,9 @@ def export_json(recording_id: UUID, user: Owner, session: DB):
     if record.status != "ready":
         raise HTTPException(409, "recording_not_ready")
     payload = export_document(session, user, record)
-    return JSONResponse(payload, headers={"Content-Disposition": f'attachment; filename="openlife-{recording_id}.json"'})
+    return JSONResponse(
+        payload, headers={"Content-Disposition": f'attachment; filename="openlife-{recording_id}.json"'}
+    )
 
 
 class GlobalQuery(BaseModel):
@@ -379,17 +442,19 @@ def search_global(body: GlobalQuery, user: Owner, session: DB):
     results: dict[str, list[dict]] = {}
 
     if tsquery is not None:
-        segments = session.execute(
-            select(TranscriptSegment)
-            .where(
-                TranscriptSegment.user_id == user,
-                func.to_tsvector(cfg, TranscriptSegment.text).bool_op("@@")(tsquery),
+        segments = (
+            session.execute(
+                select(TranscriptSegment)
+                .where(
+                    TranscriptSegment.user_id == user,
+                    TranscriptSegment.tsv.bool_op("@@")(tsquery),
+                )
+                .order_by(func.ts_rank_cd(TranscriptSegment.tsv, tsquery).desc(), TranscriptSegment.position)
+                .limit(body.limit * 2)
             )
-            .order_by(
-                func.ts_rank_cd(func.to_tsvector(cfg, TranscriptSegment.text), tsquery).desc(), TranscriptSegment.position
-            )
-            .limit(body.limit * 2)
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         results["transcripts"] = [
             {
                 "recording_id": s.recording_id,
@@ -416,9 +481,7 @@ def search_global(body: GlobalQuery, user: Owner, session: DB):
                 for r in recs
             ]
         tasks = session.scalars(
-            select(Task)
-            .where(Task.user_id == user, func.to_tsvector(cfg, Task.description).bool_op("@@")(tsquery))
-            .limit(5)
+            select(Task).where(Task.user_id == user, Task.tsv.bool_op("@@")(tsquery)).limit(5)
         ).all()
         results["tasks"] = [
             {"id": t.id, "description": t.description[:300], "status": t.status} for t in tasks
@@ -428,13 +491,18 @@ def search_global(body: GlobalQuery, user: Owner, session: DB):
             .where(
                 Insight.user_id == user,
                 Insight.kind.in_(IMPORTANT_KINDS),
-                func.to_tsvector(cfg, Insight.value).bool_op("@@")(tsquery),
+                Insight.tsv.bool_op("@@")(tsquery),
             )
             .limit(5)
         ).all()
-        results["moments"] = [{"id": m.id, "kind": m.kind, "value": m.value[:300], "observed_at": m.observed_at} for m in moments]
+        results["moments"] = [
+            {"id": m.id, "kind": m.kind, "value": m.value[:300], "observed_at": m.observed_at}
+            for m in moments
+        ]
 
-    memory_hits = hybrid(session, user, body.query, limit=body.limit, dense=settings().embedding_provider == "local")
+    memory_hits = hybrid(
+        session, user, body.query, limit=body.limit, dense=settings().embedding_provider == "local"
+    )
     if memory_hits:
         results["memory"] = memory_hits
     return {k: v for k, v in results.items() if v}
@@ -443,7 +511,10 @@ def search_global(body: GlobalQuery, user: Owner, session: DB):
 @router.get("/chat/history")
 def chat_history(user: Owner, session: DB, limit: int = Query(50, ge=1, le=200)):
     rows = session.scalars(
-        select(ChatTurn).where(ChatTurn.user_id == user).order_by(ChatTurn.created_at.desc(), ChatTurn.id).limit(limit)
+        select(ChatTurn)
+        .where(ChatTurn.user_id == user)
+        .order_by(ChatTurn.created_at.desc(), ChatTurn.id)
+        .limit(limit)
     ).all()
     return [
         {
@@ -462,14 +533,25 @@ def chat_history(user: Owner, session: DB, limit: int = Query(50, ge=1, le=200))
 @router.get("/notifications")
 def notifications(user: Owner, session: DB, limit: int = Query(30, ge=1, le=100)):
     rows = session.scalars(
-        select(Notification).where(Notification.user_id == user).order_by(Notification.created_at.desc()).limit(limit)
+        select(Notification)
+        .where(Notification.user_id == user)
+        .order_by(Notification.created_at.desc())
+        .limit(limit)
     ).all()
     unread = session.scalar(
-        select(func.count()).select_from(Notification).where(Notification.user_id == user, Notification.read_at.is_(None))
+        select(func.count())
+        .select_from(Notification)
+        .where(Notification.user_id == user, Notification.read_at.is_(None))
     )
     return {
         "items": [
-            {"id": row.id, "kind": row.kind, "payload": row.payload, "created_at": row.created_at, "read": row.read_at is not None}
+            {
+                "id": row.id,
+                "kind": row.kind,
+                "payload": row.payload,
+                "created_at": row.created_at,
+                "read": row.read_at is not None,
+            }
             for row in rows
         ],
         "unread": unread,
@@ -482,14 +564,16 @@ class ReadNotification(BaseModel):
 
 @router.post("/notifications/read")
 def mark_read(body: ReadNotification, user: Owner, session: DB):
-    stmt = select(Notification).where(Notification.user_id == user, Notification.read_at.is_(None))
+    stmt = (
+        update(Notification)
+        .where(Notification.user_id == user, Notification.read_at.is_(None))
+        .values(read_at=now())
+    )
     if body.ids is not None:
         stmt = stmt.where(Notification.id.in_(body.ids))
-    rows = session.scalars(stmt).all()
-    for row in rows:
-        row.read_at = now()
+    result = session.execute(stmt)
     session.commit()
-    return {"read": len(rows)}
+    return {"read": result.rowcount or 0}
 
 
 class WebhookCreate(BaseModel):
@@ -524,8 +608,16 @@ def create_webhook(body: WebhookCreate, user: Owner, session: DB):
 @router.get("/webhooks")
 def list_webhooks(user: Owner, session: DB):
     return [
-        {"id": row.id, "url": row.url, "events": row.events.split(), "active": row.active, "created_at": row.created_at}
-        for row in session.scalars(select(Webhook).where(Webhook.user_id == user).order_by(Webhook.created_at))
+        {
+            "id": row.id,
+            "url": row.url,
+            "events": row.events.split(),
+            "active": row.active,
+            "created_at": row.created_at,
+        }
+        for row in session.scalars(
+            select(Webhook).where(Webhook.user_id == user).order_by(Webhook.created_at)
+        )
     ]
 
 
@@ -558,7 +650,11 @@ def admin_overview(user: Owner, session: DB):
         "audio_seconds": audio_seconds,
         "models": {
             "asr": {"remote_url": cfg.remote_asr_url, "local_model": cfg.whisper_model},
-            "embedding": {"provider": cfg.embedding_provider, "model": cfg.embedding_model, "dim": cfg.embedding_dim},
+            "embedding": {
+                "provider": cfg.embedding_provider,
+                "model": cfg.embedding_model,
+                "dim": cfg.embedding_dim,
+            },
             "llm": {"mode": cfg.llm_mode, "model": cfg.llm_model},
             "reranker": cfg.reranking_model,
         },
@@ -586,21 +682,23 @@ def admin_users(user: Owner, session: DB):
 @router.get("/admin/jobs")
 def admin_jobs(user: Owner, session: DB, limit: int = Query(50, ge=1, le=200)):
     admin_only(user, session)
-    rows = session.scalars(
-        select(Recording).order_by(Recording.created_at.desc()).limit(limit)
+    rows = session.execute(
+        select(Recording, User.email)
+        .join(User, User.id == Recording.user_id)
+        .order_by(Recording.created_at.desc())
+        .limit(limit)
     ).all()
-    emails = {row.id: row.email for row in session.scalars(select(User)).all()}
     return [
         {
             "id": r.id,
-            "user": emails.get(r.user_id, str(r.user_id)),
+            "user": email,
             "status": r.status,
             "error_code": r.error_code,
             "attempts": r.attempts,
             "created_at": r.created_at,
             "duration_seconds": r.duration_seconds,
         }
-        for r in rows
+        for r, email in rows
     ]
 
 
@@ -611,10 +709,17 @@ async def admin_models(user: Owner, session: DB):
     probe: dict[str, dict] = {}
     if cfg.embedding_provider == "compatible":
         try:
-            from .models_gateway import embedding_provider, vectors
+            from .models_gateway import embedding_provider
 
-            vectors(embedding_provider(), ["probe"])
-            probe["embedding"] = {"available": True}
+            (vector,) = embedding_provider().embed(["probe"])
+            # A dimension mismatch means every new recording would fail at the
+            # embedding step, so surface it in the operator console.
+            probe["embedding"] = {
+                "available": True,
+                "dim": len(vector),
+                "expected_dim": cfg.embedding_dim,
+                "dim_mismatch": len(vector) != cfg.embedding_dim,
+            }
         except Exception:  # noqa: BLE001
             probe["embedding"] = {"available": False}
     if cfg.llm_mode != "off":
@@ -643,7 +748,10 @@ def admin_usage(user: Owner, session: DB):
                 func.sum(func.cast(func.coalesce(ChatTurn.usage["prompt_tokens"].astext, "0"), BigInteger)), 0
             ),
             func.coalesce(
-                func.sum(func.cast(func.coalesce(ChatTurn.usage["completion_tokens"].astext, "0"), BigInteger)), 0
+                func.sum(
+                    func.cast(func.coalesce(ChatTurn.usage["completion_tokens"].astext, "0"), BigInteger)
+                ),
+                0,
             ),
         )
     ).one()
@@ -662,11 +770,16 @@ def admin_health(user: Owner, session: DB):
     admin_only(user, session)
 
     cfg = settings()
-    checks: dict[str, str] = {"database": "ok", "migrations": session.scalar(text_version(session)) or "unknown"}
+    checks: dict[str, str] = {
+        "database": "ok",
+        "migrations": session.scalar(text_version(session)) or "unknown",
+    }
     try:
         from redis import Redis
 
-        with Redis.from_url(cfg.redis_url.get_secret_value(), socket_timeout=2, socket_connect_timeout=2) as redis:
+        with Redis.from_url(
+            cfg.redis_url.get_secret_value(), socket_timeout=2, socket_connect_timeout=2
+        ) as redis:
             checks["redis"] = "ok" if redis.ping() else "fail"
     except Exception:  # noqa: BLE001
         checks["redis"] = "fail"
@@ -712,6 +825,7 @@ async def agent_run(body: AgentRun, user: Owner, request: Request):
 
     run_id = str(uuid4())
     queue: asyncio.Queue = asyncio.Queue()
+    sequence = 0
 
     async def emit(event_type: str, payload: dict):
         nonlocal sequence
@@ -728,10 +842,7 @@ async def agent_run(body: AgentRun, user: Owner, request: Request):
         }
         queue.put_nowait(f"event: agent\ndata: {json.dumps(envelope, ensure_ascii=False)}\n\n")
 
-    sequence = 0
-
     async def stream():
-        nonlocal sequence
         task = asyncio.create_task(run_agent(user, body.instruction, emit))
         task.add_done_callback(lambda _: queue.put_nowait(None))
         try:
@@ -754,7 +865,9 @@ async def agent_run(body: AgentRun, user: Owner, request: Request):
                 await task
 
     return StreamingResponse(
-        stream(), media_type="text/event-stream", headers={"X-Accel-Buffering": "no", "Cache-Control": "no-store"}
+        stream(),
+        media_type="text/event-stream",
+        headers={"X-Accel-Buffering": "no", "Cache-Control": "no-store"},
     )
 
 
@@ -822,6 +935,12 @@ async def activity_events(recording_id: UUID, user: Owner, request: Request):
                 }
                 yield f"event: activity\ndata: {json.dumps(envelope)}\n\n"
                 return
-            await asyncio.sleep(1.2)
+            # Poll faster while processing is likely to advance, slower while
+            # the queue waits: several open tabs must not multiply load.
+            await asyncio.sleep(1.2 if asyncio.get_running_loop().time() - started_at < 30 else 4.0)
 
-    return StreamingResponse(stream(), media_type="text/event-stream", headers={"X-Accel-Buffering": "no", "Cache-Control": "no-store"})
+    return StreamingResponse(
+        stream(),
+        media_type="text/event-stream",
+        headers={"X-Accel-Buffering": "no", "Cache-Control": "no-store"},
+    )

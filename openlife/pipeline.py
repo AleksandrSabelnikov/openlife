@@ -93,7 +93,9 @@ def derive(session: Session, record: Recording, run: Attempt) -> int:
         try:
             wave_path = Path(tmp) / "peaks.json"
             wave_path.write_text(json.dumps(peaks(wav)))
-            storage.upload(f"recordings/{record.user_id}/{record.id}/peaks.json", wave_path, "application/json")
+            storage.upload(
+                f"recordings/{record.user_id}/{record.id}/peaks.json", wave_path, "application/json"
+            )
         except Exception:  # noqa: BLE001 - the player falls back to a flat waveform
             pass
         run.checkpoint("transcribing")

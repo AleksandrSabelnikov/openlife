@@ -14,6 +14,7 @@ x-backend: &backend
 services:
   db:
     image: pgvector/pgvector:pg16
+    restart: unless-stopped
     environment:
       POSTGRES_DB: openlife
       POSTGRES_USER: openlife
@@ -27,6 +28,7 @@ services:
       retries: 30
   redis:
     image: redis:7.2-alpine
+    restart: unless-stopped
     healthcheck:
       test: [CMD, redis-cli, ping]
       interval: 3s
@@ -34,6 +36,7 @@ services:
       retries: 30
   s3:
     image: chrislusf/seaweedfs:4.13
+    restart: unless-stopped
     command: ["mini", "-dir=/data", "-ip.bind=0.0.0.0", "-s3.port=9000", "-admin.ui=false",
               "-webdav=false", "-filer.disableDirListing", "-s3.allowDeleteBucketNotEmpty=false"]
     environment:
@@ -56,6 +59,7 @@ services:
       s3: {condition: service_healthy}
   api:
     <<: *backend
+    restart: unless-stopped
     # Allow two full-size streamed uploads to be staged concurrently.
     tmpfs:
       - /tmp:mode=1777,size=768m
@@ -70,17 +74,22 @@ services:
       retries: 15
   worker:
     <<: *backend
-    # Single job: original (320 MiB) plus up to two hours of mono 16 kHz PCM (~220 MiB).
+    restart: unless-stopped
+    # Two concurrent jobs: each holds the original (320 MiB) plus up to two
+    # hours of mono 16 kHz PCM (~220 MiB) until the pipeline releases it.
+    # DB row leases (skip-locked) keep duplicate delivery safe.
     tmpfs:
-      - /tmp:mode=1777,size=640m
-    command: [dramatiq, openlife.worker, --processes, "1", --threads, "1"]
+      - /tmp:mode=1777,size=1152m
+    command: [dramatiq, openlife.worker, --processes, "2", --threads, "1"]
     depends_on: *dependencies
   scheduler:
     <<: *backend
+    restart: unless-stopped
     command: [python, -m, openlife.scheduler]
     depends_on: *dependencies
   web:
     build: web
+    restart: unless-stopped
     ports:
       - "127.0.0.1:${OPENLIFE_WEB_PORT:-8080}:8080"
     depends_on:

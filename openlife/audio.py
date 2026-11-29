@@ -109,7 +109,10 @@ def peaks(wav_path: Path, buckets: int = 512) -> list[float]:
         if frames <= 0:
             return [0.0] * buckets
         step = max(1, frames // (buckets * 16))
-        data = np.frombuffer(audio.readframes(min(frames, buckets * step * 16)), dtype="<i2").astype(np.float32) / 32768
+        data = (
+            np.frombuffer(audio.readframes(min(frames, buckets * step * 16)), dtype="<i2").astype(np.float32)
+            / 32768
+        )
     size = len(data)
     result: list[float] = []
     for index in range(buckets):

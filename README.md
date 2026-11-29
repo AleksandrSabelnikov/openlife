@@ -38,7 +38,11 @@ docker compose -p openlife -f compose.yaml -f compose.intelligence.yaml \
 
 Откройте <http://localhost:8080>, выберите аудиофайл (или перетащите его), войдите, разрешите обработку и нажмите **«Загрузить»**. Статус обработки обновляется автоматически; после готовности откройте черновик протокола — выдержки, решения, поручения и сроки со ссылками на слова записи. Для пересылки скачайте DOCX; дословная расшифровка с таймкодами — в блоке **«Расшифровка»**. Повторная загрузка идентичного файла открывает сохранённый протокол без повторной обработки. Первый запуск ASR и embeddings скачивает модели в том `models`. По умолчанию: максимум **320 МиБ** и **65 минут** на запись, хранение 30 дней с загрузки. Существующий `.env` может переопределять размер через `OPENLIFE_MAX_UPLOAD_BYTES`. Сгенерированный `.env` имеет режим `0600`; настройки перечислены в [.env.example](.env.example). Не публикуйте `.env`. [Главная, студия и проверка компаньона](docs/nesh-companion.md).
 
-Compose по умолчанию открывает только Web на loopback. `/healthz` проверяет процесс; `/readyz` — доступность мигрированной БД, Redis и S3, но не наличие загруженных весов и не состояние очереди. `docker compose down` останавливает сервисы и сохраняет данные. Перед удалённым доступом см. [ограничения безопасности](docs/architecture.md#границы-безопасности).
+Compose по умолчанию открывает только Web на loopback. `/healthz` проверяет процесс; `/readyz` — доступность мигрированной БД, Redis и S3, но не наличие загруженных весов и не состояние очереди; `/metrics` — операторские агрегаты в Prometheus text format (для Prometheus/Grafana в доверенной сети). `docker compose down` останавливает сервисы и сохраняет данные. Перед удалённым доступом см. [ограничения безопасности](docs/architecture.md#границы-безопасности).
+
+## Бэкап
+
+`bash scripts/backup.sh` копирует PostgreSQL (`pg_dump -Fc`) и том S3 в `.local/backups/openlife-<timestamp>/` (хранятся 7 последних). Схемы восстановления — в [docs/backup.md](docs/backup.md).
 
 ## Проверка
 
@@ -59,6 +63,7 @@ bash scripts/fetch-test-audio.sh
 OPENLIFE_E2E_URL=http://localhost:8080 uv run pytest -m real_ai
 npm --prefix web ci
 npm --prefix web run build
+npm --prefix web test
 (cd web && npx playwright install chromium --only-shell)
 npm --prefix web run smoke
 bash scripts/check-secrets.sh

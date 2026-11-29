@@ -91,7 +91,9 @@ def _run_tool(session: Session, user: UUID, name: str, args: dict):
         start = datetime.combine(day, time.min)
         return {
             "day": day.isoformat(),
-            "observations": insights(session, user, since=start, until=start + timedelta(days=1), family="episodic", limit=15),
+            "observations": insights(
+                session, user, since=start, until=start + timedelta(days=1), family="episodic", limit=15
+            ),
         }
     if name == "propose_task":
         description = str(args.get("description", "")).strip()[:600]
@@ -109,7 +111,11 @@ def _run_tool(session: Session, user: UUID, name: str, args: dict):
         )
         session.add(row)
         session.flush()
-        return {"task_id": row.id, "status": row.status, "note": "Задача предложена; пользователь подтвердит её в приложении."}
+        return {
+            "task_id": row.id,
+            "status": row.status,
+            "note": "Задача предложена; пользователь подтвердит её в приложении.",
+        }
     raise ValueError(f"unknown tool: {name}")
 
 
@@ -172,7 +178,14 @@ async def run_agent(user: UUID, instruction: str, emit):
         if isinstance(parsed, _Done):
             final = parsed.done
             break
-        if parsed.tool not in ("search_conversations", "search_memory", "get_conversation", "get_tasks", "get_daily_summary", "propose_task"):
+        if parsed.tool not in (
+            "search_conversations",
+            "search_memory",
+            "get_conversation",
+            "get_tasks",
+            "get_daily_summary",
+            "propose_task",
+        ):
             await emit("agent.failed", {"reason": "unknown_tool"})
             return
         await emit("agent.tool.started", {"tool": parsed.tool, "step": step})
@@ -191,7 +204,9 @@ async def run_agent(user: UUID, instruction: str, emit):
             await emit("agent.tool.completed", {"tool": parsed.tool, "step": step, "preview": preview})
         except (LookupError, ValueError, KeyError) as exc:
             await emit("agent.tool.completed", {"tool": parsed.tool, "step": step, "error": str(exc)[:200]})
-            context.append({"role": "user", "content": f"Инструмент {parsed.tool} вернул ошибку: {str(exc)[:200]}"})
+            context.append(
+                {"role": "user", "content": f"Инструмент {parsed.tool} вернул ошибку: {str(exc)[:200]}"}
+            )
             continue
         used_tools.append(parsed.tool)
         context.append({"role": "user", "content": f"Результат инструмента {parsed.tool}: {preview}"})

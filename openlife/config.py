@@ -28,7 +28,10 @@ class Settings(BaseSettings):
     model_cache: str = ".local/models"
     embedding_provider: Literal["local", "compatible"] = "local"
     embedding_model: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
-    # Must match the provider output and the memories.embedding column (migration 0006: 2560).
+    # Expected output dimension of the active provider. Used only to validate
+    # provider vectors (openlife.models_gateway.vectors); the column is
+    # dimensionless (migration 0008) and filters rows by embedding_model.
+    # Must match what the configured model actually returns.
     embedding_dim: int = Field(384, ge=32, le=4096)
     compatible_url: str | None = None
     compatible_key: SecretStr | None = None

@@ -1,0 +1,36 @@
+{
+  "version": "ru-en-smoke-1",
+  "license": "Original prompts in this repository (Apache-2.0); synthesized by eSpeak NG with no human biometric data",
+  "meetings": [
+    {
+      "id": "en_meeting", "language": "en",
+      "turns": [
+        ["en-us+m3", "We decided to launch the garden project on Monday."],
+        ["en-us+f3", "I need to send the budget report by Friday."],
+        ["en-us+m3", "We agreed to meet at the public library."],
+        ["en-us+f3", "The open question is whether we can send the garden report on time."]
+      ],
+      "questions": [
+        {"query": "Where did we agree to meet at the library?", "evidence": "library"},
+        {"query": "When did we decide to launch the garden project?", "evidence": "monday"},
+        {"query": "Who repaired the submarine propeller?", "evidence": null}
+      ],
+      "task": "send the budget report"
+    },
+    {
+      "id": "ru_meeting", "language": "ru",
+      "turns": [
+        ["ru+m3", "Мы решили начать проект Сад в понедельник."],
+        ["ru+f3", "Мне нужно отправить отчёт до пятницы."],
+        ["ru+m3", "Мы договорились встретиться в библиотеке."],
+        ["ru+f3", "Открытый вопрос: когда будет готов бюджет на проект?"]
+      ],
+      "questions": [
+        {"query": "Где мы договорились встретиться?", "evidence": "библиотек"},
+        {"query": "Когда решили начать садовый проект?", "evidence": "понедельник"},
+        {"query": "Кто ремонтировал подводную лодку?", "evidence": null}
+      ],
+      "task": "отправить отчет"
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+services:
+  db:
+    ports:
+      - "127.0.0.1:${OPENLIFE_TEST_DB_PORT:-55432}:5432"
+  redis:
+    ports:
+      - "127.0.0.1:${OPENLIFE_TEST_REDIS_PORT:-56379}:6379"
+  s3:
+    ports:
+      - "127.0.0.1:${OPENLIFE_TEST_S3_PORT:-59000}:9000"

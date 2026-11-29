@@ -1,0 +1,68 @@
+name: Software Phase 001
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.11.5"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          uv sync --locked --python 3.12 --extra worker
+      - name: Lint, unit tests and source secret scan
+        run: |
+          uv run --locked ruff check .
+          uv run --locked ruff format --check .
+          uv run --locked pytest -m 'not integration and not real_ai'
+          bash scripts/check-secrets.sh
+      - name: Database, S3 and integration tests
+        run: |
+          python3 scripts/configure.py
+          docker compose -p openlife-ci-test -f compose.yaml -f compose.test.yaml up -d --wait db redis s3
+          bash scripts/test-env.sh uv run --locked alembic upgrade head
+          bash scripts/test-env.sh uv run --locked alembic downgrade base
+          bash scripts/test-env.sh uv run --locked alembic upgrade head
+          bash scripts/test-env.sh uv run --locked alembic check
+          bash scripts/test-env.sh uv run --locked python -m openlife.storage
+          bash scripts/test-env.sh uv run --locked pytest -m integration
+      - name: Web build and browser installation
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+          npx playwright install --with-deps chromium --only-shell
+      - name: Actual models and full Compose pipeline
+        env:
+          OPENLIFE_E2E_URL: http://localhost:8080
+        run: |
+          bash scripts/fetch-test-audio.sh
+          docker compose -p openlife-ci up -d --build --wait --wait-timeout 180
+          uv run --locked pytest -m real_ai
+          npm --prefix web run smoke
+      - name: Status on failure
+        if: failure()
+        run: |
+          docker compose -p openlife-ci ps -a
+          docker compose -p openlife-ci logs --tail 60 api worker scheduler migrate
+      - name: Stop test deployments
+        if: always()
+        run: |
+          if test -f .env; then
+            docker compose -p openlife-ci down
+            docker compose -p openlife-ci-test -f compose.yaml -f compose.test.yaml down
+          fi

@@ -17,7 +17,11 @@ export function ConversationDetail({ token, id }: { token: string; id: string })
   const [title, setTitle] = useState(''), [renaming, setRenaming] = useState(false)
   const [bookmarked, setBookmarked] = useState(false)
   const [info, setInfo] = useState<ConvInfo>()
-  const [tab, setTab] = useState<'minutes' | 'transcript' | 'tasks'>('minutes')
+  // Quick actions on conversation cards deep-link via ?tab=.
+  const [tab, setTab] = useState<'minutes' | 'transcript' | 'tasks'>(() => {
+    const t = new URLSearchParams(window.location.search).get('tab')
+    return t === 'transcript' || t === 'tasks' ? t : 'minutes'
+  })
   const [err, setErr] = useState('')
   const [ver, refresh] = useState(0)
   const [tasks, setTasks] = useState<Task[]>([])

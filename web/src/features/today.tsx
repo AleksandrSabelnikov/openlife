@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { fmtClock, v2, type Conversation, type DayView } from '../api'
+import { fmtClock, fmtRelDate, v2, type Conversation, type DayView } from '../api'
 import { navigate } from '../router'
 import { Icon } from '../icons'
 
@@ -78,12 +78,13 @@ function shiftDay(iso: string, delta: number): string {
 
 export function ConversationCard({ c }: { c: Conversation }) {
   const state: Record<string, string> = { ready: 'ready', queued: 'processing', uploading: 'processing', cancelled: 'failed', failed: 'failed', upload_failed: 'failed' }
+  const url = `/app/conversations/${c.id}`
   return (
-    <button className="conv-card" onClick={() => navigate(`/app/conversations/${c.id}`)}>
+    <div className="conv-card" onClick={() => navigate(url)}>
       <div className="conv-main">
-        <span className="conv-title">{c.title}</span>
+        <a className="conv-title" href={url} onClick={e => { e.preventDefault(); navigate(url) }}>{c.title}</a>
         <span className="conv-meta">
-          <span>{new Date(c.recorded_at).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span>
+          <span>{fmtRelDate(c.recorded_at)}</span>
           {c.duration_seconds ? <span>{fmtClock(c.duration_seconds)}</span> : null}
           {c.speakers ? <span>{c.speakers} спик.</span> : null}
           {c.tasks ? <span>{c.tasks} задач</span> : null}
@@ -93,8 +94,15 @@ export function ConversationCard({ c }: { c: Conversation }) {
         <span className={`status-badge ${state[c.status] ?? 'processing'}`}>
           {c.status === 'ready' ? 'Готов' : c.status === 'failed' ? 'Ошибка' : 'Обработка'}
         </span>
+        {c.status === 'ready' && (
+          <span className="conv-quick" onClick={e => e.stopPropagation()}>
+            <button className="icon-btn" aria-label="Прослушать" title="Прослушать" onClick={() => navigate(`${url}?tab=transcript`)}><Icon name="play" size={14} /></button>
+            <button className="icon-btn" aria-label="Протокол" title="Протокол" onClick={() => navigate(`${url}?tab=minutes`)}><Icon name="memory" size={14} /></button>
+            <button className="icon-btn" aria-label="Задачи" title="Задачи" onClick={() => navigate(`${url}?tab=tasks`)}><Icon name="tasks" size={14} /></button>
+          </span>
+        )}
         {c.bookmarked && <Icon name="bookmark-filled" size={16} />}
       </div>
-    </button>
+    </div>
   )
 }

@@ -147,3 +147,16 @@ export const fmtBytes = (n: number) => new Intl.NumberFormat('ru', { maximumFrac
 export const fmtClock = (v: number) => `${Math.floor(v / 60)}:${String(Math.floor(v % 60)).padStart(2, '0')}`
 export const fmtStamp = (iso: string) => new Date(iso).toLocaleString('ru-RU', { dateStyle: 'medium', timeStyle: 'short' })
 export const fmtDate = (iso: string) => new Date(iso).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })
+// Human-relative date: «сегодня, 19:30», «вчера, 14:05», otherwise a compact date.
+export const fmtRelDate = (iso: string) => {
+  const d = new Date(iso), now = new Date()
+  const t = d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
+  const localDay = (x: Date) => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`
+  const yest = new Date(now); yest.setDate(yest.getDate() - 1)
+  if (localDay(d) === localDay(now)) return `сегодня, ${t}`
+  if (localDay(d) === localDay(yest)) return `вчера, ${t}`
+  const date = d.toLocaleDateString('ru-RU', d.getFullYear() === now.getFullYear()
+    ? { day: '2-digit', month: '2-digit' }
+    : { day: '2-digit', month: '2-digit', year: '2-digit' })
+  return `${date}, ${t}`
+}

@@ -1,13 +1,29 @@
+# Секретные значения — только шаблон в репозитории
 .env
+.env.*
 !.env.example
+
+# Python
 .venv/
 __pycache__/
 *.py[cod]
 .pytest_cache/
 .ruff_cache/
+
+# Node / web
 node_modules/
 dist/
 test-results/
 playwright-report/
+
+# Локальные данные: кэш весов, бэкапы (scripts/backup.sh), временные файлы
 .local/
+*.onnx
+*.pt
+*.safetensors
+
+# ОС и редакторы
 .idea/
+.vscode/
+.DS_Store
+*.log

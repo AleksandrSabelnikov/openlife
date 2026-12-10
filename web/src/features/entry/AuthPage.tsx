@@ -98,7 +98,7 @@ export function AuthPage({done}: { done: (token: string) => void }) {
                     )
                     break
                 case 'register':
-                    if (!agreed || !passwordRules.every(([,rule]) => rule.test(password))) return
+                    if (!agreed || !passwordRules.every(([, rule]) => rule.test(password))) return
                     await send('register')
                     break
                 case 'register-code':
@@ -178,11 +178,15 @@ export function AuthPage({done}: { done: (token: string) => void }) {
             )}
         </>
     )
-    function link(target: Step, text: string) { return (
-        <Link disabled={busy} onClick={() => change(target)}>
-            {text}
-        </Link>
-    ) }
+
+    function link(target: Step, text: string) {
+        return (
+            <Link disabled={busy} onClick={() => change(target)}>
+                {text}
+            </Link>
+        )
+    }
+
     const codeField = (
         <CodeField
             value={code}
@@ -205,7 +209,10 @@ export function AuthPage({done}: { done: (token: string) => void }) {
                 <Mark/> OpenLife X НЕШТАТ
             </div>
             <section className="entryCard">
-                <AnimatePresence mode="wait">
+                {(step === 'register' || step === 'login') && <p className="mobile-entry-caption">
+                    {step === 'register' ? 'Регистрация · Шаг 1 из 2' : 'Личный кабинет'}
+                </p>}
+                <AnimatePresence mode="wait" initial={false}>
                     {step === 'login' ? (
                         <LoginForm
                             key={step}
@@ -228,7 +235,7 @@ export function AuthPage({done}: { done: (token: string) => void }) {
                             verifying={verifying}
                             email={mail}
                             cancel={() => change('register')}
-                            ready={verifying ? code.length === 6 : agreed && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail) && passwordRules.every(([,rule]) => rule.test(password))}
+                            ready={verifying ? code.length === 6 : agreed && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail) && passwordRules.every(([, rule]) => rule.test(password))}
                             bottom={
                                 verifying
                                     ? null
@@ -244,16 +251,20 @@ export function AuthPage({done}: { done: (token: string) => void }) {
                                 codeField
                             ) : (
                                 <>
-                                        {mailField}
-                                        {passwordFields}
-                                        <ul className="entryRules" aria-label="Требования к паролю">
-                                            {passwordRules.map(([text,rule]) => <li key={text} data-met={rule.test(password)}>
-                                                <span aria-label={rule.test(password) ? 'Выполнено' : 'Не выполнено'}>{rule.test(password) ? '✓' : '×'}</span> {text}
-                                            </li>)}
-                                        </ul>
-                                        <label className="entryConsent"><input type="checkbox" required checked={agreed} onChange={e => setAgreed(e.target.checked)}/>
-                                            <span>Я принимаю <a href="/terms" target="_blank" rel="noreferrer">условия использования</a> и ознакомлен с <a href="/privacy-policy" target="_blank" rel="noreferrer">политикой конфиденциальности</a>.</span>
-                                        </label>
+                                    {mailField}
+                                    {passwordFields}
+                                    <ul className="entryRules" aria-label="Требования к паролю">
+                                        {passwordRules.map(([text, rule]) => <li key={text}
+                                                                                 data-met={rule.test(password)}>
+                                            <span
+                                                aria-label={rule.test(password) ? 'Выполнено' : 'Не выполнено'}>{rule.test(password) ? '✓' : '×'}</span> {text}
+                                        </li>)}
+                                    </ul>
+                                    <label className="entryConsent"><input type="checkbox" required checked={agreed}
+                                                                           onChange={e => setAgreed(e.target.checked)}/>
+                                        <span>Я принимаю <a href="/terms" target="_blank" rel="noreferrer">условия использования</a> и ознакомлен с <a
+                                            href="/privacy-policy" target="_blank" rel="noreferrer">политикой конфиденциальности</a>.</span>
+                                    </label>
                                 </>
                             )}
                         </RegistrationForm>

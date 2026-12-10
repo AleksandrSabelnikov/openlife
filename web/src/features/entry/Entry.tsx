@@ -12,9 +12,9 @@ export function Mark() {
 }
 
 export function EntryBackdrop() {
-    const ref = useRef<HTMLVideoElement>(null), [reduced, R] = useState(() => matchMedia('(prefers-reduced-motion: reduce)').matches)
+    const ref = useRef<HTMLVideoElement>(null), [reduced, R] = useState(() => matchMedia('(max-width: 700px), (prefers-reduced-motion: reduce)').matches)
     useEffect(() => {
-        const m = matchMedia('(prefers-reduced-motion: reduce)'), sync = () => R(m.matches);
+        const m = matchMedia('(max-width: 700px), (prefers-reduced-motion: reduce)'), sync = () => R(m.matches);
         m.addEventListener('change', sync);
         return () => m.removeEventListener('change', sync)
     }, [])

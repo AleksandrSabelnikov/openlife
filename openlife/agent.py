@@ -40,10 +40,6 @@ SYSTEM = """Ты — ассистент OpenLife, работаешь с данн
 Возвращай только JSON, без пояснений."""
 
 
-class AgentInstruction(BaseModel):
-    instruction: str = Field(min_length=3, max_length=500, pattern=r"\S")
-
-
 class _ToolCall(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     tool: str = Field(min_length=1, max_length=64)

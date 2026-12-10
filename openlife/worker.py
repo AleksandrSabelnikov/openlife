@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from .config import settings
 from .db import engine
-from .meeting_models import Meeting
+from .meetings.models import Meeting
 from .models import Notification, Recording
 from .pipeline import process_with_task_count
 from .technical import log

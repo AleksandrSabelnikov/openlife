@@ -7,22 +7,20 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
+    "test:ui": "npm run build && OPENLIFE_UI_PREVIEW=1 playwright test",
     "smoke": "playwright test"
   },
   "dependencies": {
     "lucide-react": "^1.84.0",
     "motion": "^14.14.0",
     "react": "^19.1.1",
-    "react-dom": "^19.1.1",
-    "recharts": "^3.11.3"
+    "react-dom": "^19.1.1"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1",
-    "@tailwindcss/vite": "^4.1.13",
     "@types/react": "^19.1.12",
     "@types/react-dom": "^19.1.9",
     "@vitejs/plugin-react": "^5.0.2",
-    "tailwindcss": "^4.1.13",
     "typescript": "~5.9.2",
     "vite": "^7.1.5",
     "vitest": "^5.1.2"

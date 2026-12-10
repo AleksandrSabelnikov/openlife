@@ -10,9 +10,9 @@ set +a
 
 COMPOSE_PROJECT=openlife-local
 PORTS=(
-  "127.0.0.1:15432:5432"
-  "127.0.0.1:16379:6379"
-  "127.0.0.1:19000:9000"
+  "127.0.0.1:${OPENLIFE_LOCAL_DB_PORT:-15432}:5432"
+  "127.0.0.1:${OPENLIFE_LOCAL_REDIS_PORT:-16379}:6379"
+  "127.0.0.1:${OPENLIFE_LOCAL_S3_PORT:-19000}:9000"
 )
 
 compose() {
@@ -66,13 +66,11 @@ case "${1:-}" in
       exit 1
     fi
     render | compose up -d --wait
-    echo "Infra поднята: PostgreSQL :15432, Redis :16379, S3 :19000"
+    echo "Infra поднята: ${PORTS[*]}"
     ;;
   down)
-    if command -v docker >/dev/null 2>&1; then
-      render | compose down 2>/dev/null || true
-      echo "Infra остановлена."
-    fi
+    render | compose stop
+    echo "Infra остановлена. Данные сохранены в существующих контейнерах."
     ;;
   *)
     echo "Использование: $0 {up|down}" >&2

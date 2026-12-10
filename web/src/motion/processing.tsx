@@ -13,7 +13,8 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { STAGE_ORDER, stageName, terminal, type Activity } from '../activity'
 import { Icon } from '../icons'
-import { AudioPulseLoader, ease, motionTokens } from './components'
+import { AudioPulseLoader } from './components'
+import { ease, motionTokens } from './tokens'
 
 export type StageStatus = 'pending' | 'running' | 'succeeded' | 'failed' | 'skipped' | 'cancelled'
 

@@ -3,7 +3,7 @@ from alembic import context
 from openlife.config import settings
 from openlife.db import engine
 from openlife.free_models import usage
-from openlife.meeting_models import Meeting
+from openlife.meetings.models import Meeting
 from openlife.models import Base
 from openlife.models_v2 import Insight
 

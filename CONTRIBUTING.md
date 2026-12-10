@@ -10,6 +10,10 @@ make stop     # останавливает процессы приложения
 
 Фронтенд: <http://127.0.0.1:5173/app>. Логи: `.local/logs/`. PostgreSQL, Redis и S3 можно остановить отдельно командой `make infra-down`.
 
+Новый экран размещайте в соответствующем `web/src/features/` и подключайте в `web/src/app.tsx`. Общие элементы анимации и индикаторы состояния — в `web/src/motion/`. Серверная логика протокола: `openlife/meetings/domain.py` — шаблоны и проекция данных, `summary.py` — извлечение из стенограммы, `export.py` — форматы документов, `api.py` — HTTP-маршруты. Точки запуска API, worker и scheduler перечислены в `compose.yaml`.
+
+Для проверки интерфейса без Docker: установите зависимости через `npm --prefix web ci`, один раз выполните `(cd web && npx playwright install chromium --only-shell)`, затем `npm --prefix web run test:ui`. Playwright откроет сборку на `127.0.0.1:4175` с тестовыми ответами API. Для снимков узкого и широкого экранов добавьте `OPENLIFE_SYNTHETIC_SCREENSHOTS=1` перед командой; результаты попадут в `web/test-results/`.
+
 ## Как отправить изменение с проверками
 
 1. Создайте ветку от актуального `main`: `git switch -c feature/название`.

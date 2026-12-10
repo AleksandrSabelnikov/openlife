@@ -33,13 +33,10 @@ async function bootstrap(page: Page): Promise<string> {
 
 // Merge item 1: the conversation page is the full meetings workspace
 // (line editor, speakers, protocol builder, history, analysis, exports).
-test('conversation page = workspace: edit, protocol builder, speakers, history, ask', async ({ page }) => {
-  // 240 s of that is the ready wait (real ASR + embeddings on the A30 node);
-  // the rest is the workspace UI pass, including LLM calls that share the
-  // H100 with production traffic and can stretch several minutes.
+test('conversation page = workspace: edit, protocol builder, speakers, history, ask', async ({ page }, testInfo) => {
   test.setTimeout(300000)
   page.setDefaultTimeout(20000)
-  const shots = '/tmp/opencode/workspace-smoke'
+  const shots = testInfo.outputDir
   const token = await bootstrap(page)
   await page.goto(`${url}/app/upload`)
   const file = `${CORPUS}ru_meeting.wav`
@@ -63,13 +60,8 @@ test('conversation page = workspace: edit, protocol builder, speakers, history, 
     await page.getByRole('button', { name: 'Начать обработку' }).click()
     const created = await receipt
     expect(created.status()).toBe(201)
-    // Read the id from the list (newest first); the panel stays on the page.
-    const rows = (await (await page.request.get(`${url}/api/v1/recordings`, { headers: { Authorization: `Bearer ${token}` } })).json()) as { id: string }[]
-    id = rows[0].id
-
-    // Ready: the upload panel shows the auto-draft, then open the conversation card.
-    await page.getByRole('button', { name: 'Открыть карточку разговора' }).click({timeout:240000})
-    await expect(page).toHaveURL(/\/app\/conversations\/[0-9a-f-]+/)
+    id = (await created.json()).id
+    await expect(page).toHaveURL(`${url}/app/conversations/${id}`, {timeout: 240000})
     // On the card the draft sits on the Протокол tab with the generator below it.
     await expect(page.getByRole('heading', { name: 'Протокол · Стандарт' })).toBeVisible({ timeout: 30000 })
     await page.screenshot({ path: `${shots}/1-protocol-draft.png` })
@@ -80,6 +72,7 @@ test('conversation page = workspace: edit, protocol builder, speakers, history, 
     }
 
     // Header actions: export format select + Скачать + archive.
+    await page.getByRole('button', {name:'Форматы и действия'}).click()
     await expect(page.getByLabel('Формат экспорта')).toBeVisible()
     await expect(page.getByRole('button', { name: /Скачать/ }).first()).toBeVisible()
 

@@ -1,6 +1,6 @@
 from types import SimpleNamespace
 
-from openlife.meeting_domain import BUILTINS, attributed_protocol, generate
+from openlife.meetings.domain import BUILTINS, attributed_protocol, generate
 
 
 def test_speaker_attribution_follows_mapping_without_changing_assignee_or_manual_prose():
@@ -61,9 +61,22 @@ def test_formats_use_the_same_evidence_for_different_documents():
     assert named["fields"]["Планы"] == "Анна Иванова: Сегодня планирую проверить отчёт."
     assert named["fields"]["Блокеры"] == docs["Дейлик"]["fields"]["Блокеры"]
     daily = docs["Дейлик"]
-    assert set(docs) == {"Стандарт", "Дейлик", "Детальный"}
+    assert set(docs) == {
+        "Стандартная встреча",
+        "Дейлик",
+        "Детальный",
+        "Митинг",
+        "Стендап",
+        "Представительская встреча",
+        "Юридическая встреча",
+    }
     assert daily["fields"]["Что сделано"] == "Вчера я исправил ошибку."
     assert daily["fields"]["Планы"] == "Сегодня планирую проверить отчёт."
     assert daily["refs"]["Блокеры"][0]["source"] == "b"
-    assert docs["Стандарт"]["fields"]["Решения"] == ""
+    assert docs["Стандартная встреча"]["fields"]["Решения"] == ""
+    assert docs["Стендап"]["fields"]["Что сделано"] == daily["fields"]["Что сделано"]
+    assert "Нужна помощь" in docs["Стендап"]["fields"]
+    assert "Повестка" in docs["Митинг"]["fields"]
+    assert "Позиции сторон" in docs["Представительская встреча"]["fields"]
+    assert "Упомянутые документы" in docs["Юридическая встреча"]["fields"]
     assert any(r["source"] == "c" for r in docs["Детальный"]["refs"]["Ход обсуждения"])

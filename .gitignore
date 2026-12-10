@@ -30,5 +30,5 @@ playwright-report/
 
 # Приватные отчёты, скриншоты и результаты ручных проверок
 /docs/
-/mobile/docs/
+/deploy/reports/
 /meetings/qa/*-results.json

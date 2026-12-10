@@ -31,6 +31,7 @@ test('login → upload → protocol → Word → transcript → reuse identical 
     const protocol = await dl
     expect(protocol.suggestedFilename()).toMatch(/Протокол\.docx$/)
     expect((await readFile((await protocol.path())!)).subarray(0,2).toString()).toBe('PK')
+    await page.getByRole('button',{name:'Форматы и действия'}).click()
     await page.getByLabel('Что скачать').selectOption('transcript')
     await expect(page.getByLabel('Формат экспорта')).toHaveValue('txt')
     const transcriptDownload = page.waitForEvent('download')
@@ -60,7 +61,7 @@ test('login card hides functionality until registration, then borderless upload 
   const picker = page.getByRole('button',{name:'Прикрепить файл',exact:true})
   await picker.focus();const dialog=page.waitForEvent('filechooser');await page.keyboard.press('Enter');await (await dialog).setFiles([])
   const dt=await page.evaluateHandle(()=>{const d=new DataTransfer();d.items.add(new File([], 'пустой.wav'));return d})
-  await page.getByRole('region',{name:'Добавить запись'}).dispatchEvent('drop',{dataTransfer:dt})
+  await page.getByRole('region',{name:'Добавьте запись встречи'}).dispatchEvent('drop',{dataTransfer:dt})
   await expect(page.getByRole('alert')).toContainText('непустых')
 })
 

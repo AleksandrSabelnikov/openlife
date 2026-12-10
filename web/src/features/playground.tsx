@@ -323,7 +323,7 @@ function LoadingDemo() {
                 <div className="pg-loading-row" key={loaderRun}
                      style={{justifyContent: 'center', padding: '1.4rem 0', flexWrap: 'wrap'}}>
                     <WordLoader width={280}/>
-                    <span>WordLoader — boot-сцена из index.html: фирменное написание, управляемая маска раскрытия</span>
+                    <span>Появление названия OpenLife</span>
                 </div>
             )}
         </div>

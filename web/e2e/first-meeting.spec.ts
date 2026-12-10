@@ -9,7 +9,7 @@ test('from a real confirmation letter to a downloadable meeting protocol', async
   test.setTimeout(360_000)
   page.setDefaultTimeout(20000)
   const origin = process.env.OPENLIFE_E2E_URL!
-  const email = process.env.JOURNEY_TEST_PASSWORD?'participant@journey.example.test':`${randomUUID()}@journey.example.test`, password = process.env.JOURNEY_TEST_PASSWORD??randomUUID()
+  const email = process.env.JOURNEY_TEST_PASSWORD?'participant@journey.example.test':`${randomUUID()}@journey.example.test`, password = process.env.JOURNEY_TEST_PASSWORD??`A1-${randomUUID()}`
   await page.goto(`${origin}/register`)
   await page.getByLabel('Ваш e-mail', {exact:true}).fill(email)
   await page.getByLabel('Пароль', {exact:true}).fill(password)
@@ -37,22 +37,39 @@ test('from a real confirmation letter to a downloadable meeting protocol', async
   await page.getByRole('button',{name:'Настроить',exact:true}).click()
   await page.getByLabel('Название').fill('Первая встреча')
   await page.getByRole('button', {name:'Далее',exact:true}).click()
-  const templates = page.getByLabel('Шаблон протокола', {exact:true})
-  await templates.click()
-  await expect(page.getByRole('listbox')).toBeVisible()
-  const options = page.getByRole('listbox').getByRole('option')
-  await expect(options).toHaveCount(3)
-  for (const [i,name] of ['Стандарт','Дейлик','Детальный'].entries())
-    await expect(options.nth(i)).toHaveAccessibleName(name)
-  await page.getByRole('option', {name:'Дейлик', exact:true}).click()
+  const templates = page.getByRole('combobox', {name:'Шаблон протокола', exact:true})
+  const options = templates.locator('option')
+  await expect(options).toHaveCount(7)
+  for (const [i,name] of ['Стандартная встреча','Дейлик','Детальный','Митинг','Стендап','Представительская встреча','Юридическая встреча'].entries())
+    await expect(options.nth(i)).toHaveText(name)
+  await templates.selectOption({label:'Дейлик'})
   await page.getByRole('button', {name:'Далее',exact:true}).click()
   await page.getByRole('button', {name:'Разрешить обработку'}).click()
+  if (process.env.JOURNEY_AUTO_PROTOCOL === '1') {
+    await page.getByRole('checkbox', {name:/передавать стенограммы/}).check()
+  }
   const uploaded = page.waitForResponse(r => r.url().endsWith('/api/v2/meetings/upload'))
   await page.getByRole('button', {name:'Начать обработку'}).click()
-  expect((await uploaded).status()).toBe(201)
-  await page.getByRole('button', {name:'Открыть карточку разговора'}).click({timeout:240_000})
+  const receipt = await uploaded
+  expect(receipt.status()).toBe(201)
+  const {id} = await receipt.json()
+  await expect(page).toHaveURL(`${origin}/app/conversations/${id}`, {timeout:240_000})
+  if (process.env.JOURNEY_AUTO_PROTOCOL === '1') {
+    const headers = {Authorization:`Bearer ${await tokenOf(page)}`}
+    const response = await request.get(`${origin}/api/v2/meetings/${id}`, {headers})
+    expect(response.ok()).toBe(true)
+    const result = await response.json()
+    expect(result.rows.length).toBeGreaterThan(0)
+    expect(result.info.auto_protocol_fallback || result.info.auto_protocol_not_enabled || result.info.auto_protocol_partial).toBeFalsy()
+    expect(Object.values(result.protocol.refs).flat().length).toBeGreaterThan(0)
+    const stream = await request.post(`${origin}/api/v2/meetings/${id}/playback`, {headers})
+    expect(stream.ok()).toBe(true)
+    const audio = await request.get(origin + (await stream.json()).url, {headers:{Range:'bytes=0-43'}})
+    expect(audio.status()).toBe(206)
+    expect((await audio.body()).length).toBe(44)
+  }
   if (process.env.JOURNEY_SPEAKER_MODELS) {
-    await expect(page.getByRole('button', {name:/Спикеров определено: 2/})).toBeVisible()
+    await expect(page.getByRole('button', {name:/Спикеров в записи: 2/})).toBeVisible()
     await page.getByRole('tab', {name:'Спикеры'}).click()
     const samples = page.locator('article').first().getByRole('button', {name:/Образец/})
     await expect(samples.first()).toBeEnabled()
@@ -85,7 +102,7 @@ test('from a real confirmation letter to a downloadable meeting protocol', async
     expect(before.plan).toBe('free')
     expect(before.used.transcription_seconds_monthly).toBe(13)
     expect(before.used.protocol_generations_monthly).toBe(1)
-    const endpoint=origin+'/api/v2/meetings/'+(await (await uploaded).json()).id
+    const endpoint=origin+'/api/v2/meetings/'+id
     const ws=await (await page.request.get(endpoint,{headers})).json()
     expect(ws.tasks.length).toBeGreaterThan(0)
     expect((await page.request.post(endpoint+'/changes',{headers,data:{version:ws.version,op:'task',data:{id:ws.tasks[0].id,patch:{status:'accepted'}}}})).ok()).toBe(true)
@@ -121,6 +138,7 @@ test('from a real confirmation letter to a downloadable meeting protocol', async
     await expect.poll(async()=>(await usage()).remaining.ai_requests_monthly).toBe(1)
     await opContext.close()
   }
+  await page.getByRole('button',{name:'Форматы и действия'}).click()
   await page.getByLabel('Формат экспорта').selectOption('docx')
   await page.getByLabel('Оформление Word').selectOption('compact')
   const downloaded = page.waitForEvent('download')
@@ -132,6 +150,7 @@ test('from a real confirmation letter to a downloadable meeting protocol', async
   const existing = page.url()
   await page.goto(`${origin}/app/upload`)
   await page.locator('input[type=file]').setInputFiles(`${CORPUS}ru_meeting.wav`)
+  await page.getByRole('combobox', {name:'Шаблон протокола', exact:true}).selectOption({label:'Дейлик'})
   const duplicate = page.waitForResponse(r => r.url().endsWith('/api/v2/meetings/upload'))
   await page.getByRole('button', {name:'Расшифровать',exact:true}).click()
   expect(await (await duplicate).json()).toMatchObject({status:'ready', reused:true})

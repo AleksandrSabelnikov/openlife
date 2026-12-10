@@ -18,7 +18,7 @@ from .diarization import SherpaDiarization, diarizer, speaker_for
 from .extract import extract
 from .intelligence import analyze, fingerprint
 from .llm import ProviderError
-from .meeting_domain import (
+from .meetings.domain import (
     default_workspace,
     explicit_assignment,
     generate,
@@ -26,8 +26,8 @@ from .meeting_domain import (
     task_rows,
     transcript,
 )
-from .meeting_models import Meeting
-from .meeting_summary import build_protocol, transcript_chunks
+from .meetings.models import Meeting
+from .meetings.summary import build_protocol, transcript_chunks
 from .models import (
     Entity,
     Event,

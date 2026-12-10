@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 
@@ -23,14 +23,9 @@ export async function register(page: Page, email?: string) {
   await page.getByRole('button', { name: 'Зарегистрироваться' }).click()
   await page.getByLabel('Код из письма').fill((await (await receipt).json()).code)
   await page.getByRole('button', { name: 'Подтвердить и войти' }).click()
-  await expectPage(page)
+  await expect(page).toHaveURL(/\/app$/)
   await page.getByRole('button', {name:'Открыть кабинет',exact:true}).click()
   await expect(page.getByRole('dialog',{name:'Добро пожаловать в OpenLife'})).toBeHidden()
-}
-
-import { expect } from '@playwright/test'
-async function expectPage(page: Page) {
-  await expect(page).toHaveURL(/\/app$/)
 }
 
 export async function uploadAndOpen(page:Page,file:string,title='Тестовая встреча') {
@@ -45,6 +40,7 @@ export async function uploadAndOpen(page:Page,file:string,title='Тестова�
   if(await consent.isVisible())await consent.click()
   const response=page.waitForResponse(r=>r.url().endsWith('/api/v2/meetings/upload'))
   await submit.click(); const r=await response;expect(r.status()).toBe(201)
-  const data=await r.json();if(!data.reused)await page.getByRole('button',{name:'Открыть карточку разговора'}).click({timeout:180000})
+  const data=await r.json()
+  await expect(page).toHaveURL(`${url}/app/conversations/${data.id}`, {timeout:180000})
   await expect(page.getByRole('heading',{name:/Протокол · /})).toBeVisible();return data.id as string
 }

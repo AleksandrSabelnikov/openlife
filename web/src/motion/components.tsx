@@ -1,8 +1,6 @@
 // Loading & status component library (spec §17/§18).
 // One system, Soft Monochrome tokens, no duplicate spinners:
-//   WordLoader — the brand boot reveal (the original "openlife" wordmark
-//     uncovered left-to-right, same as the index.html boot scene),
-//     rendered here for the design-system preview;
+//   WordLoader — the brand reveal in the design-system preview;
 //   InlineLoader / AudioPulseLoader — small activity indicators;
 //   ProgressBar — determinate (real measured values only);
 //   IndeterminateBar — moving light sweep (unknown duration, no fake %);
@@ -12,20 +10,13 @@
 //   EmptyState / ErrorState / PartialResult — result composition helpers.
 import type { CSSProperties, ReactNode } from 'react'
 import { Icon } from '../icons'
-import { ease, motionTokens } from './tokens'
 
 // ---- Brand loader (Premium Typography Reveal, spec §17) ----
 
-// The original brand wordmark, revealed left-to-right by the same mask
-// edge the index.html boot scene uses. The wordmark SVGs are the brand
-// source files, referenced verbatim — the geometry is untouched.
 export function WordLoader({ width = 280 }: { width?: number }) {
   return (
     <div className="word-loader" style={{ width }} aria-hidden="true" role="presentation">
-      <div className="word-reveal">
-        <img src="/openlife-word-white.svg" alt="" className="theme-img theme-img--white" />
-        <img src="/openlife-word-black.svg" alt="" className="theme-img theme-img--black" />
-      </div>
+      <span className="word-reveal">openlife</span>
     </div>
   )
 }
@@ -152,8 +143,6 @@ export function PartialResult({ available, waiting, children }: {
     </div>
   )
 }
-
-export { ease, motionTokens }
 
 export function SectionSkeleton({count = 3}: {count?: number}) {
   return <div role="status" aria-label="Загрузка раздела" className="section-skeleton">{Array.from({length: count}, (_, i) => <div key={i} aria-hidden="true" className="skel" />)}</div>

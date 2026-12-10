@@ -1,0 +1,71 @@
+.home-capture {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 1.8rem 1rem;
+    margin: 1.6rem 0;
+    padding: clamp(1.25rem, 3.5vw, 2.6rem);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+}
+.home-eyebrow, .home-actions, .home-flow, .home-flow li, .home-actions button {
+    display: flex;
+    align-items: center;
+}
+.home-eyebrow {
+    gap: .45rem;
+    color: var(--muted);
+    font-size: .75rem;
+    font-weight: 650;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+}
+.home-capture h2 {
+    margin: .7rem 0 .4rem;
+    font-size: clamp(1.4rem, 3vw, 2rem);
+    line-height: 1.15;
+    letter-spacing: -.04em;
+}
+.home-capture-copy p { color: var(--muted); line-height: 1.5; }
+.dash-intro p a { color: var(--ink); text-decoration: underline; text-underline-offset: .15em; }
+.home-actions { gap: .6rem; flex-wrap: wrap; margin-top: 1.4rem; }
+.home-actions button { min-height: 44px; justify-content: center; gap: .5rem; }
+.home-actions button:not(.solid) { border: 1px solid var(--border); }
+.home-wave {
+    height: 4.5rem;
+    display: flex;
+    align-items: center;
+    gap: clamp(2px, .35vw, 5px);
+    padding-inline: .5rem;
+}
+.home-wave i { width: .3rem; background: var(--ink); border-radius: 1rem; }
+.home-flow {
+    grid-column: 1 / -1;
+    flex-wrap: wrap;
+    gap: .4rem .8rem;
+    margin: 0;
+    padding: 1rem 0 0;
+    border-top: 1px solid var(--border-subtle);
+    color: var(--muted);
+    font-size: .82rem;
+    list-style: none;
+}
+.home-flow li { gap: .35rem; }
+.home-flow li + li::before { content: ''; width: .8rem; height: 1px; background: var(--border); margin-right: .25rem; }
+@keyframes home-signal { 50% { transform: scaleY(.55); } }
+@media (prefers-reduced-motion: no-preference) {
+    .home-capture:focus-within .home-wave i { animation: home-signal .45s ease-in-out 1 backwards; }
+    @media (hover: hover) {
+        .home-capture:hover .home-wave i { animation: home-signal .45s ease-in-out 1 backwards; }
+    }
+}
+@media (hover: none) { .home-drop-hint { display: none; } }
+@media (max-width: 700px) {
+    .home-drop-hint { display: none; }
+    .home-capture { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+    .home-wave { display: none; }
+    .home-actions { display: grid; }
+    .home-flow { column-gap: .5rem; }
+    .home-flow li + li::before { display: none; }
+}

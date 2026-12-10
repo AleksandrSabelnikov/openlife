@@ -89,7 +89,9 @@ def main():
             if browser:
                 api.put("/api/v1/settings/onboarding", json={"step": 4}).raise_for_status()
                 script = Path(__file__).with_name("check-live-browser.cjs")
-                subprocess.run(["node", str(script), origin], input=token, text=True, check=True, timeout=90)
+                subprocess.run(
+                    ["node", str(script), origin, receipts[0]], input=token, text=True, check=True, timeout=90
+                )
     finally:
         server.terminate()
         server.wait(timeout=10)

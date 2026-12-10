@@ -6,10 +6,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from openlife import meeting_summary
-from openlife.meeting_domain import protocol_action_rows
-from openlife.meeting_export import render
-from openlife.meeting_summary import build_protocol, parse_facts, parse_summary, transcript_chunks
+from openlife.meetings import summary as meeting_summary
+from openlife.meetings.domain import protocol_action_rows
+from openlife.meetings.export import render
+from openlife.meetings.summary import build_protocol, parse_facts, parse_summary, transcript_chunks
 
 
 def example():

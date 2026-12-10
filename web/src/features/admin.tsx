@@ -1,5 +1,5 @@
 import {SectionSkeleton} from '../motion/components'
-import {FreeAdmin} from './free-usage'
+import {FreeAdmin} from './settings/Usage'
 import {useEffect, useState} from 'react'
 import {
     fmtStamp,

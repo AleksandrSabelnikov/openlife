@@ -12,7 +12,7 @@ from .activity import new_activity, observe, revision
 from .audio import AudioTooLong, InvalidAudio, normalize
 from .config import settings
 from .db import engine
-from .meeting_models import Meeting
+from .meetings.models import Meeting
 from .models import Recording, RecordingActivity, RecordingReuse, now
 from .privacy import can_process, lock_user
 from .schemas import RecordingView
@@ -71,7 +71,7 @@ def ingest(
                 return RecordingView.model_validate(row), False
         else:
             if meeting is not None and prefer_existing:
-                # The hash covers the canonical audio, not the filename or wizard fields.
+                # The same audio can intentionally be processed using a different protocol format.
                 # The owner lock also serializes simultaneous uploads of identical audio.
                 existing = session.scalar(
                     select(Recording)
@@ -80,6 +80,7 @@ def ingest(
                         Recording.user_id == user_id,
                         Recording.sha256 == sha256,
                         Recording.size_bytes == size,
+                        Meeting.info["template"].astext == meeting["template"],
                         Recording.status.in_(("ready", "queued", "uploading")),
                         Meeting.info["transcript_deleted"].astext.is_distinct_from("true"),
                         Meeting.protocol["status"].astext.is_distinct_from("deleted"),

@@ -16,9 +16,9 @@ from sqlalchemy.orm import Session
 from openlife import pipeline
 from openlife.api import app
 from openlife.db import engine
-from openlife.meeting_domain import explicit_assignment
-from openlife.meeting_models import Meeting, MeetingChange
-from openlife.meeting_summary import ProtocolDraft
+from openlife.meetings.domain import explicit_assignment
+from openlife.meetings.models import Meeting, MeetingChange
+from openlife.meetings.summary import ProtocolDraft
 from openlife.models import ChatTurn
 from openlife.models_gateway import Segment
 

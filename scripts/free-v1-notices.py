@@ -1,6 +1,6 @@
 """Collect installed third-party license texts for release review (stdlib only).
 
-Run after installing the locked Python and Web/Mobile dependencies. Write to a
+Run after installing the locked Python and web dependencies. Write to a
 fresh staging directory. Missing texts are reported, not inferred from SPDX IDs.
 """
 
@@ -39,29 +39,24 @@ def main():
             {"scope": scope, "name": name, "version": version, "declared": declared, "texts": copies}
         )
 
-    for scope in ("web", "mobile"):
-        base = Path(scope)
-        for location, data in json.loads((base / "package-lock.json").read_text())["packages"].items():
-            if not location or not location.startswith("node_modules/"):
-                continue
-            folder = base / location
-            files = (
-                [
-                    p
-                    for p in folder.iterdir()
-                    if re.match(r"^(licen[cs]e|copying|notice)([._-]|$)", p.name, re.I)
-                ]
-                if folder.is_dir()
-                else []
-            )
-            collect(
-                scope,
-                data.get("name", location.split("node_modules/")[-1]),
-                data.get("version"),
-                data.get("license"),
-                files,
-                base / "node_modules",
-            )
+    base = Path("web")
+    for location, data in json.loads((base / "package-lock.json").read_text())["packages"].items():
+        if not location.startswith("node_modules/"):
+            continue
+        folder = base / location
+        files = (
+            [p for p in folder.iterdir() if re.match(r"^(licen[cs]e|copying|notice)([._-]|$)", p.name, re.I)]
+            if folder.is_dir()
+            else []
+        )
+        collect(
+            "web",
+            data.get("name", location.split("node_modules/")[-1]),
+            data.get("version"),
+            data.get("license"),
+            files,
+            base / "node_modules",
+        )
 
     def norm(name):
         return re.sub(r"[-_.]+", "-", name).lower()

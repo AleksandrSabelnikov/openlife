@@ -110,6 +110,7 @@ class ChatConsent(Base):
     __tablename__ = "chat_consents"
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     scope: Mapped[str] = mapped_column(String(64))
+    auto_protocol: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 

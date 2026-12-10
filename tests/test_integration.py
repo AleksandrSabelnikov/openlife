@@ -88,7 +88,8 @@ def test_lifecycle_and_tenant_boundaries(tmp_path, monkeypatch, caplog):
     consent(client, first)
     consent(client, second)
     key = uuid4().hex
-    missing = upload(client, first, b" " * 1025, **{"Content-Length": str(999_999_999)})
+    limit = client.get("/api/v1/recordings/limits", headers=first).json()["max_upload_bytes"]
+    missing = upload(client, first, b" " * 1025, **{"Content-Length": str(limit + 1)})
     assert missing.status_code == 413
     assert upload(client, first, b"").status_code == 422
     response = upload(client, first, media, key, **{"X-Recorded-At": "2025-07-01T00:00:00Z"})

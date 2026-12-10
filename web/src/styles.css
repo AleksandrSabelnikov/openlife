@@ -104,41 +104,40 @@
     unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
-:root,
-:root[data-theme='dark'] {
-    color-scheme: dark;
-    /* Soft Monochrome, dark — graphite surfaces with a faint scattered light. */
-    --bg: #111111; /* Background */
-    --bg-2: #171717;
-    --surface: #1d1d1f; /* Card surface */
-    --surface-2: #29292b; /* Secondary surface */
-    --surface-hover: #303033;
-    --surface-inverted: #f5f5f5; /* Key metrics / primary actions */
-    --surface-inverted-hover: #e8e8e8;
-    --inverted-ink: #151515;
-    --fill: #242426; /* Elevated (inputs, chips) */
-    --fill-hover: #303033;
-    --border: #353537; /* Dividers, table rules */
-    --border-subtle: rgb(255 255 255 / 0.08);
+:root {
+    color-scheme: light;
+    /* Soft Monochrome — silvered backdrop, milk surfaces, graphite ink. */
+    --bg: #e5e5e7; /* Background */
+    --bg-2: #eeeeef;
+    --surface: #ffffff; /* Card surface */
+    --surface-2: #f0f0f2; /* Secondary surface */
+    --surface-hover: #e9e9eb;
+    --surface-inverted: #242424; /* Key metrics / primary actions */
+    --surface-inverted-hover: #303030;
+    --inverted-ink: #ffffff;
+    --fill: #f0f0f2; /* Elevated (inputs, chips) */
+    --fill-hover: #e9e9eb;
+    --border: #d2d2d5; /* Dividers, table rules */
+    --border-subtle: rgb(0 0 0 / 0.06);
     --card-border: 1px; /* Delicate outline on cards/panels */
-    --ink: #f5f5f5; /* Primary text */
-    --muted: #a4a4aa; /* Secondary text */
+    --ink: #101010; /* Primary text */
+    --muted: #626268; /* Secondary text */
     --faint: #85858a;
     /* Strict monochrome: the accent is the inverted neutral, every state is
      a gray step — no orange or other chromatic highlights. */
-    --accent: #f5f5f5;
-    --accent-hover: #e8e8e8;
-    --accent-strong: #d4d4d8;
-    --accent-soft: rgb(255 255 255 / 0.09);
-    --accent-contrast: #151515;
-    --success: #c9c9d0;
-    --warning: #a4a4aa;
-    --danger: #9a9aa3;
-    --info: #b8b8bf;
+    --accent: #242424;
+    --accent-hover: #151515;
+    --accent-strong: #3a3a3f;
+    --accent-soft: rgb(16 16 16 / 0.06);
+    --accent-contrast: #ffffff;
+    --success: #52525a;
+    --warning: #6b6b74;
+    --danger: #8a8a93;
+    --info: #5c5c64;
     /* Shadows are wide, soft and low-contrast (diffused light, not hard edges). */
-    --shadow-1: 0 1px 2px rgb(0 0 0 / 0.30), 0 3px 10px rgb(0 0 0 / 0.22);
-    --shadow-2: 0 4px 14px rgb(0 0 0 / 0.32), 0 18px 44px rgb(0 0 0 / 0.30);
-    --shadow-3: 0 10px 28px rgb(0 0 0 / 0.40), 0 36px 90px rgb(0 0 0 / 0.42);
+    --shadow-1: 0 1px 2px rgb(23 23 26 / 0.04), 0 3px 10px rgb(23 23 26 / 0.05);
+    --shadow-2: 0 4px 14px rgb(23 23 26 / 0.06), 0 18px 44px rgb(23 23 26 / 0.07);
+    --shadow-3: 0 10px 28px rgb(23 23 26 / 0.09), 0 36px 90px rgb(23 23 26 / 0.10);
     --shadow: var(--shadow-2);
     --shadow-soft: var(--shadow-1);
     --radius-xs: 8px; /* Small chips, step dots */
@@ -162,54 +161,6 @@
     --z-toast: 50;
     --font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
-}
-
-:root[data-theme='light'] {
-    color-scheme: light;
-    /* Soft Monochrome, light — silvered backdrop, milk surfaces, graphite ink. */
-    --bg: #e5e5e7;
-    --bg-2: #eeeeef;
-    --surface: #ffffff;
-    --surface-2: #f0f0f2;
-    --surface-hover: #e9e9eb;
-    --surface-inverted: #242424;
-    --surface-inverted-hover: #303030;
-    --inverted-ink: #ffffff;
-    --fill: #f0f0f2;
-    --fill-hover: #e9e9eb;
-    --border: #d2d2d5;
-    --border-subtle: rgb(0 0 0 / 0.06);
-    --card-border: 1px;
-    --ink: #101010;
-    --muted: #626268;
-    --faint: #85858a;
-    --accent: #242424;
-    --accent-hover: #151515;
-    --accent-strong: #3a3a3f;
-    --accent-soft: rgb(16 16 16 / 0.06);
-    --accent-contrast: #ffffff;
-    --success: #52525a;
-    --warning: #6b6b74;
-    --danger: #8a8a93;
-    --info: #5c5c64;
-    --shadow-1: 0 1px 2px rgb(23 23 26 / 0.04), 0 3px 10px rgb(23 23 26 / 0.05);
-    --shadow-2: 0 4px 14px rgb(23 23 26 / 0.06), 0 18px 44px rgb(23 23 26 / 0.07);
-    --shadow-3: 0 10px 28px rgb(23 23 26 / 0.09), 0 36px 90px rgb(23 23 26 / 0.10);
-    --shadow: var(--shadow-2);
-    --shadow-soft: var(--shadow-1);
-}
-
-/* Theme crossfade: applyTheme enables .theme-fade for ~300ms around an
-   explicit toggle, so surfaces ease between palettes. The class is scoped
-   to the toggle window — normal interaction never pays for transitions. */
-html.theme-fade, html.theme-fade *, html.theme-fade *::before, html.theme-fade *::after {
-    transition: background-color .28s ease, color .28s ease, border-color .28s ease, box-shadow .28s ease !important;
-}
-
-@media (prefers-reduced-motion: reduce) {
-    html.theme-fade, html.theme-fade *, html.theme-fade *::before, html.theme-fade *::after {
-        transition: none !important;
-    }
 }
 
 * {
@@ -253,8 +204,7 @@ body {
     font-synthesis: none;
 }
 
-/* Silver ambient backdrop: large, calm pools of diffuse light. Static —
-   no animation. Disable with html[data-bg='off'] (Внешний вид → Фон). */
+/* Silver ambient backdrop: large, calm pools of diffuse light. */
 body::before {
     content: '';
     position: fixed;
@@ -264,16 +214,6 @@ body::before {
     background: radial-gradient(1100px 700px at 12% -8%, rgb(255 255 255 / 0.55), transparent 62%),
     radial-gradient(900px 620px at 88% -4%, rgb(255 255 255 / 0.35), transparent 58%),
     radial-gradient(1000px 800px at 68% 112%, rgb(212 212 216 / 0.5), transparent 60%);
-}
-
-:root[data-theme='dark'] body::before {
-    background: radial-gradient(1100px 700px at 12% -8%, rgb(255 255 255 / 0.05), transparent 62%),
-    radial-gradient(900px 620px at 88% -4%, rgb(255 255 255 / 0.03), transparent 58%),
-    radial-gradient(1000px 800px at 68% 112%, rgb(255 255 255 / 0.04), transparent 60%);
-}
-
-:root[data-bg='off'] body::before {
-    display: none;
 }
 
 h1, h2 {
@@ -572,7 +512,8 @@ h1, h2, h3, h4, p {
     width: auto;
 }
 
-.theme-img--black {
+/* Light theme only: the black brand mark shows, the white one never does. */
+.theme-img--white {
     display: none;
 }
 
@@ -582,14 +523,6 @@ h1, h2, h3, h4, p {
 
 .onboard .theme-img--mark {
     display: block;
-}
-
-:root[data-theme='light'] .theme-img--black {
-    display: block;
-}
-
-:root[data-theme='light'] .theme-img--white {
-    display: none;
 }
 
 /* Brand in the sidebar: the mark keeps ONE fixed size in every state
@@ -3296,35 +3229,17 @@ h1, h2, h3, h4, p {
 }
 
 /* ============ Toasts: global notifications ============ */
-/* One stack, docked at the center of the right panel (the glass block next
-   to the sidebar), above every layer including modals and the mobile
-   drawer. The panel's left edge follows the sidebar, so App publishes
-   data-toast-anchor on <html>: 'wide' (240px sidebar), 'rail' (72px) or
-   'mobile' (no panel). --toast-x is the panel's horizontal center: the
-   viewport center plus half the offset of the panel's left edge from it.
-   Wide: the panel spans [264px, 100% − 12px] (264 = 12 gutter + 240 + 12)
-   → +126px. Rail: [96px, 100% − 12px] (96 = 12 + 72 + 12) → +42px.
-   Mobile: the page is full-bleed → exactly 50%. Vertically the panel
-   spans [12px, 100dvh − 12px], so its center is 50dvh in every state.
-   The pill reuses the inverted-surface language of the active nav pill;
-   each item slides in and fades out (reduced-motion aware). */
-:root {
-    --toast-x: calc(50% + 126px);
-}
-
-:root[data-toast-anchor='rail'] {
-    --toast-x: calc(50% + 42px);
-}
-
-:root[data-toast-anchor='mobile'] {
-    --toast-x: 50%;
-}
-
+/* One stack, docked at the top center of the screen, above every layer
+   including modals and the mobile drawer. Same 12px gutter as the content
+   panel, centered across the full viewport in every state (desktop wide
+   sidebar, rail, mobile). The pill reuses the inverted-surface language of
+   the active nav pill; each item slides in from the top edge and fades out
+   (reduced-motion aware). */
 .toasts {
     position: fixed;
-    top: 50dvh;
-    left: var(--toast-x);
-    transform: translate(-50%, -50%);
+    top: 12px;
+    left: 50%;
+    transform: translateX(-50%);
     z-index: var(--z-toast);
     display: flex;
     flex-direction: column;
@@ -4817,15 +4732,10 @@ h1, h2, h3, h4, p {
 }
 
 /* Inputs inside modal bodies sit on the same --surface as the card, so they
-   are invisible; give them a distinctly lighter fill + hairline per theme. */
+   are invisible; give them a distinctly lighter fill + hairline. */
 .modal {
     --field: #ffffff;
     --field-border: #d7d7dc;
-}
-
-html[data-theme='dark'] .modal {
-    --field: #2d2d31;
-    --field-border: #46464c;
 }
 
 .modal .modal-body input,

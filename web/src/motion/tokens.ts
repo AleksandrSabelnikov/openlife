@@ -38,14 +38,3 @@ export function usePrefersReducedMotion(): boolean {
   }, [])
   return reduced
 }
-
-// Re-render on theme switch so canvases re-read the monochrome palette.
-export function useThemeVersion(): number {
-  const [ver, setVer] = useState(0)
-  useEffect(() => {
-    const onChange = () => setVer(v => v + 1)
-    window.addEventListener('openlife:themechange', onChange)
-    return () => window.removeEventListener('openlife:themechange', onChange)
-  }, [])
-  return ver
-}

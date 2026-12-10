@@ -11,7 +11,8 @@ export type Activity = {
 export const stageName: Record<string, string> = {
     queued: 'Запись в очереди', starting: 'Запуск обработки', downloading: 'Получаем аудио',
     normalizing: 'Подготавливаем звук', transcribing: 'Распознаём речь', diarizing: 'Разделяем голоса',
-    extracting: 'Выделяем решения и поручения', embedding: 'Готовим поиск', saving: 'Сохраняем результат',
+    extracting: 'Выделяем решения и поручения', embedding: 'Готовим поиск',
+    structuring_protocol: 'Формируем протокол по стенограмме', saving: 'Сохраняем результат',
     retrying: 'Ожидание новой попытки', cancel_requested: 'Запрошена остановка', cancelled: 'Остановлено',
     failed: 'Обработка не удалась', ready: 'Результат готов',
 }
@@ -48,7 +49,7 @@ export const makeId = () => {
 // The pipeline stage order as the backend actually runs it (spec §12).
 // 'diarizing' is optional (server config): the timeline shows it only when
 // it has been observed, never as an assumed step.
-export const STAGE_ORDER = ['queued', 'starting', 'downloading', 'normalizing', 'transcribing', 'diarizing', 'extracting', 'embedding', 'saving'] as const
+export const STAGE_ORDER = ['queued', 'starting', 'downloading', 'normalizing', 'transcribing', 'diarizing', 'extracting', 'embedding', 'structuring_protocol', 'saving'] as const
 
 /**
  * Coherent owner-scoped processing state with real-time updates.

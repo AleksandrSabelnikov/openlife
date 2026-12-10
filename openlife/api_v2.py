@@ -10,7 +10,7 @@ from sqlalchemy import select
 
 from .auth import DB, Owner
 from .avatar import TRANSITIONS, AvatarEvent, State, transition
-from .chat import ChatQuery, Result, allowed, external_scope, run_chat, save_turn, sse
+from .chat import ChatQuery, Result, allowed, auto_protocol_allowed, external_scope, run_chat, save_turn, sse
 from .config import settings
 from .devices import router as devices_router
 from .intelligence import fingerprint
@@ -45,6 +45,7 @@ class RenameSpeaker(BaseModel):
 class ConsentUpdate(BaseModel):
     accepted: bool
     scope: str = Field(min_length=64, max_length=64)
+    auto_protocol: bool | None = None
 
 
 @router.get("/asr/config")
@@ -225,6 +226,7 @@ def chat_config(user: Owner, session: DB):
         "provider": cfg.llm_mode,
         "external_consent_scope": scope,
         "allowed": cfg.llm_mode != "off" and allowed(session, user),
+        "auto_protocol": auto_protocol_allowed(session, user),
     }
 
 
@@ -237,7 +239,14 @@ def consent(body: ConsentUpdate, user: Owner, session: DB):
     if body.accepted:
         if not can_process(session, user):
             raise HTTPException(403, "processing_consent_required")
-        session.merge(ChatConsent(user_id=user, scope=body.scope))
+        preserve = bool(row and row.scope == body.scope and row.auto_protocol)
+        session.merge(
+            ChatConsent(
+                user_id=user,
+                scope=body.scope,
+                auto_protocol=preserve if body.auto_protocol is None else body.auto_protocol,
+            )
+        )
     elif row:
         session.delete(row)
     session.commit()

@@ -1,21 +1,33 @@
+import asyncio
 import json
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from . import free, storage
 from .activity import Attempt, Cancelled, observe
 from .audio import AudioTooLong, InvalidAudio, normalize, peaks
+from .chat import INJECTION, auto_protocol_allowed
 from .config import settings
 from .diarization import SherpaDiarization, diarizer, speaker_for
 from .extract import extract
 from .intelligence import analyze, fingerprint
-from .meeting_domain import explicit_assignment, generate, participant_id, task_rows, transcript
+from .llm import ProviderError
+from .meeting_domain import (
+    default_workspace,
+    explicit_assignment,
+    generate,
+    participant_id,
+    task_rows,
+    transcript,
+)
 from .meeting_models import Meeting
+from .meeting_summary import build_protocol, transcript_chunks
 from .models import (
     Entity,
     Event,
@@ -230,7 +242,6 @@ def derive(session: Session, record: Recording, run: Attempt) -> int:
         chunks.append((segment, extract(item.text)))
     session.flush()
     if meeting is not None:
-        run.checkpoint("saving")
         count = 0
         for segment, excerpt in chunks:
             if meeting.info["analysis"] and excerpt.task:
@@ -249,9 +260,9 @@ def derive(session: Session, record: Recording, run: Attempt) -> int:
         if not meeting.protocol:
             session.flush()
             rows = transcript(meeting, [segment for segment, _ in chunks])
-            meeting.protocol = generate(meeting, rows, task_rows(session, meeting))
+            draft_protocol(session, meeting, rows, run)
+        run.checkpoint("saving")
         return count
-    run.checkpoint("saving")
     count = 0
     for segment, excerpt in chunks:
         origin = {"user_id": record.user_id, "segment_id": segment.id}
@@ -265,7 +276,46 @@ def derive(session: Session, record: Recording, run: Attempt) -> int:
         if excerpt.task:
             session.add(Task(**origin, description=excerpt.task))
             count += 1
+    if chunks and auto_protocol_allowed(session, record.user_id):
+        meeting = default_workspace(record)
+        session.add(meeting)
+        session.flush()
+        rows = transcript(meeting, [segment for segment, _ in chunks])
+        draft_protocol(session, meeting, rows, run)
+    run.checkpoint("saving")
     return count
+
+
+def draft_protocol(session, meeting, rows, run):
+    doc = generate(meeting, rows, task_rows(session, meeting))
+    user = meeting.user_id
+    eligible = meeting.info["analysis"] and bool(rows)
+    if eligible and settings().llm_mode == "external" and not auto_protocol_allowed(session, user):
+        meeting.info = {**meeting.info, "auto_protocol_not_enabled": True}
+    elif eligible and settings().llm_mode == "external":
+        run.checkpoint("structuring_protocol")
+
+        def verify_consent():
+            run.checkpoint()
+            if not auto_protocol_allowed(session, user):
+                raise HTTPException(403, "model_consent_required")
+
+        try:
+            chunks = transcript_chunks(r for r in rows if not INJECTION.search(r["text"]))
+            with free.ai_request(user):
+                result = asyncio.run(
+                    build_protocol(
+                        chunks, meeting.info["template_spec"]["sections"], before_request=verify_consent
+                    )
+                )
+                verify_consent()
+            doc["fields"].update(result.fields)
+            doc["refs"].update(result.refs)
+            if result.partial:
+                meeting.info = {**meeting.info, "auto_protocol_partial": True}
+        except (HTTPException, ProviderError, TimeoutError, ValueError):
+            meeting.info = {**meeting.info, "auto_protocol_fallback": True}
+    meeting.protocol = doc
 
 
 def remember_segment(session, segment, record):

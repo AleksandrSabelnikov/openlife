@@ -1,6 +1,6 @@
 // The single toast viewport: mounted once in main.tsx, above every route.
 // Monochrome pill on the inverted surface (the same language as the active
-// nav pill), docked at the center of the right panel, slide in on enter,
+// nav pill), docked at the top center of the screen, slide in on enter,
 // fade out on leave, click to dismiss. Motion rules come from the shared
 // CSS (reduced-motion aware).
 import { useEffect, useState } from 'react'

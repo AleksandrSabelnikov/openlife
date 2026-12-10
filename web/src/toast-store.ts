@@ -1,7 +1,7 @@
 // Global toast queue: a module-level store (same pattern as recorder.ts), so
 // any code — recorder, api, a page — can surface a short notification with
 // toast(), and one <Toaster /> mounted in main.tsx draws the stack at the
-// center of the right panel (see .toasts in styles.css). Kept React-free on
+// top center of the screen (see .toasts in styles.css). Kept React-free on
 // purpose: testable in plain node.
 import type { IconName } from './icons'
 

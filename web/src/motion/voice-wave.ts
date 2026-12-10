@@ -238,11 +238,6 @@ export function createVoiceWave(canvas: HTMLCanvasElement, opts: { compact?: boo
 
   const ro = new ResizeObserver(resize)
   ro.observe(canvas)
-  const onTheme = () => {
-    palette()
-    if (!running) drawStill(audioSignal.state)
-  }
-  window.addEventListener('openlife:themechange', onTheme)
   const onVis = () => {
     // Capture (MediaRecorder) is independent; only the decorative loop
     // pauses in a background tab and resumes on return.
@@ -259,7 +254,6 @@ export function createVoiceWave(canvas: HTMLCanvasElement, opts: { compact?: boo
     destroyed = true
     stop()
     ro.disconnect()
-    window.removeEventListener('openlife:themechange', onTheme)
     document.removeEventListener('visibilitychange', onVis)
   }
   return { setMode, destroy }

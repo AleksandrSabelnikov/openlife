@@ -153,7 +153,9 @@ async def completions(
         "stream": True,
         "stream_options": {"include_usage": True},
         "temperature": 0,
-        "max_tokens": output_budget if output_budget is not None else cfg.llm_max_output_tokens,
+        "max_tokens": output_budget
+        if output_budget is not None
+        else getattr(cfg, "llm_max_output_tokens", 480),
         "response_format": {"type": "json_object"},
         "messages": [
             {"role": "system", "content": system},

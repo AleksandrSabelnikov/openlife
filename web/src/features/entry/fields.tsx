@@ -63,31 +63,31 @@ export function Field({
     const id = useId()
     return (
         <div className="entryField">
-          <div className="entryFieldHead"><label htmlFor={id}>{label}</label>{accessory}</div>
-          <div className="block">
-            <input
-                id={id}
-                type={visible ? 'text' : type}
-                name={name}
-                autoComplete={autoComplete}
-                required
-                minLength={minLength}
-                maxLength={maxLength}
-                value={value}
-                autoFocus={autoFocus}
-                onChange={(e) => set(e.target.value)}
-            />
-            {type === 'password' && (
-                <button
-                    className="eye"
-                    type="button"
-                    aria-label={visible ? 'Скрыть пароль' : 'Показать пароль'}
-                    onClick={() => show(!visible)}
-                >
-                    {visible ? <EyeOff size={16}/> : <Eye size={16}/>}
-                </button>
-            )}
-          </div>
+            <div className="entryFieldHead"><label htmlFor={id}>{label}</label>{accessory}</div>
+            <div className="block">
+                <input
+                    id={id}
+                    type={visible ? 'text' : type}
+                    name={name}
+                    autoComplete={autoComplete}
+                    required
+                    minLength={minLength}
+                    maxLength={maxLength}
+                    value={value}
+                    autoFocus={autoFocus}
+                    onChange={(e) => set(e.target.value)}
+                />
+                {type === 'password' && (
+                    <button
+                        className="eye"
+                        type="button"
+                        aria-label={visible ? 'Скрыть пароль' : 'Показать пароль'}
+                        onClick={() => show(!visible)}
+                    >
+                        {visible ? <EyeOff size={16}/> : <Eye size={16}/>}
+                    </button>
+                )}
+            </div>
         </div>
     )
 }

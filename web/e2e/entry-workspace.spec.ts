@@ -2,6 +2,20 @@ import {test, expect} from '@playwright/test'
 
 const origin = process.env.OPENLIFE_E2E_URL ?? 'http://127.0.0.1:8080'
 
+test('узкий экран показывает форму входа без загрузки фонового видео', async ({page}) => {
+  await page.setViewportSize({width: 390, height: 844})
+  const videos: string[] = []
+  page.on('request', request => {
+    if (new URL(request.url()).pathname.endsWith('.mp4')) videos.push(request.url())
+  })
+  await page.goto(origin)
+  await expect(page.getByRole('heading', {name:'С возвращением!'})).toBeVisible()
+  await expect(page.getByText('Личный кабинет', {exact:true})).toBeVisible()
+  await expect(page.locator('.entryFilm[src]')).toHaveCount(0)
+  expect(videos).toEqual([])
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
 test('registration confirms the e-mail before opening the workspace', async ({page}) => {
   await page.route('**/api/v1/auth/otp', route => route.fulfill({status: 202, body: ''}))
   await page.route('**/api/v1/auth/register', route => {

@@ -785,24 +785,35 @@
 
     .entryScreen {
         grid-template-columns:minmax(0, 1fr);
-        grid-template-rows:clamp(120px, 24svh, 200px) 1fr
+        grid-template-rows:clamp(105px, 18svh, 155px) auto;
+        align-content: start;
     }
 
     .entryCard {
         grid-area: 2/1;
-        width: min(380px, calc(100% - 32px));
-        padding-block: 24px
+        width: min(400px, calc(100% - 40px));
+        padding-block: 22px max(24px, env(safe-area-inset-bottom));
+    }
+
+    .entryCard h1 {
+        font-size: clamp(25px, 7vw, 34px);
     }
 
     .entryBrand {
-        left: 16px;
-        top: 16px
+        left: max(16px, env(safe-area-inset-left));
+        top: max(12px, env(safe-area-inset-top));
+        font-size: 16px;
     }
 
     .entryGuides.guideDock {
-        top: 54px;
-        right: 16px;
-        width: min(310px, calc(100% - 32px))
+        top: calc(max(12px, env(safe-area-inset-top)) + 32px);
+        right: max(16px, env(safe-area-inset-right));
+        width: min(252px, calc(100% - 32px));
+    }
+
+    .entryGuides .guideToggle {
+        min-height: 44px;
+        font-size: .85rem;
     }
 
     .entryCard input {
@@ -835,10 +846,27 @@
     font-size: 13px
 }
 
-.entryCard h1 { text-align: center }
-.entryField { margin-bottom: 16px }
-.entryFieldHead { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px }
-.entryFieldHead .linkish { --fill-hover: transparent; min-height: 24px; padding: 0 }
+.entryCard h1 {
+    text-align: center
+}
+
+.entryField {
+    margin-bottom: 16px
+}
+
+.entryFieldHead {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    margin-bottom: 6px
+}
+
+.entryFieldHead .linkish {
+    --fill-hover: transparent;
+    min-height: 24px;
+    padding: 0
+}
+
 .entryFieldHead .linkish:is(:hover, :focus-visible, :active) {
     background: transparent;
     box-shadow: none;
@@ -846,10 +874,31 @@
     text-decoration: underline;
     text-underline-offset: 3px
 }
-.entryLinks .linkish, .entryConsent a { text-decoration: underline; text-underline-offset: 3px }
-.entryRules { list-style: none; padding: 0; margin: -4px 0 18px; font-size: 13px; color: var(--muted) }
-.entryRules li[data-met=true] { color: #83d6ac }
-.entryConsent { display: flex; gap: 10px; align-items: flex-start; font-size: 13px }
+
+.entryLinks .linkish, .entryConsent a {
+    text-decoration: underline;
+    text-underline-offset: 3px
+}
+
+.entryRules {
+    list-style: none;
+    padding: 0;
+    margin: -4px 0 18px;
+    font-size: 13px;
+    color: var(--muted)
+}
+
+.entryRules li[data-met=true] {
+    color: #83d6ac
+}
+
+.entryConsent {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    font-size: 13px
+}
+
 .entryCard .entryConsent input {
     appearance: none;
     display: grid;
@@ -865,7 +914,12 @@
     background: transparent;
     cursor: pointer
 }
-.entryCard .entryConsent input:checked { background: #fff; border-color: #fff }
+
+.entryCard .entryConsent input:checked {
+    background: #fff;
+    border-color: #fff
+}
+
 .entryConsent input:checked::after {
     content: '';
     width: 5px;
@@ -874,8 +928,115 @@
     border-width: 0 2px 2px 0;
     transform: translateY(-1px) rotate(45deg)
 }
-.entryConsent input:focus-visible { outline: 2px solid #fff; outline-offset: 3px }
-.entryCard .primary:disabled { opacity: .48 }
-.entryVerification { position: fixed; inset: 0; margin: auto; width: min(420px, calc(100% - 32px)); padding: 34px 24px 24px; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 18px }
-.entryVerification::backdrop { background: #0008; backdrop-filter: blur(4px) }
-.entryVerification .entryClose { position: absolute; top: 4px; right: 6px; background: transparent; border: 0; z-index: 1 }
+
+.entryConsent input:focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: 3px
+}
+
+.entryCard .primary:disabled {
+    opacity: .48
+}
+
+.entryVerification {
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    width: min(420px, calc(100% - 32px));
+    padding: 34px 24px 24px;
+    color: var(--ink);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 18px
+}
+
+.entryVerification::backdrop {
+    background: #0008;
+    backdrop-filter: blur(4px)
+}
+
+.entryVerification .entryClose {
+    position: absolute;
+    top: 4px;
+    right: 6px;
+    background: transparent;
+    border: 0;
+    z-index: 1
+}
+
+.mobile-entry-caption {
+    display: none;
+}
+
+@media (max-width: 700px) {
+    .entryScreen {
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-start;
+        gap: 16px;
+        padding: max(20px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+        background: linear-gradient(155deg, #253337, #171a1c 42%, #171819);
+    }
+
+    .entryScreen :is(.entryFilm, .entryLive), .entryScreen:after {
+        display: none;
+    }
+
+    .entryScreen .entryBrand, .entryScreen .entryCard, .entryScreen .guideDock {
+        position: static;
+        width: min(100%, 400px);
+        margin: 0;
+    }
+
+    .entryBrand .consoleMark {
+        border-radius: 12px;
+        padding: 9px;
+        background: #edf5f2;
+        color: #23332d;
+    }
+
+    .entryScreen .entryCard {
+        padding: clamp(18px, 5vw, 26px);
+        background: var(--surface);
+        border: 1px solid #44494a;
+        border-radius: 22px;
+    }
+
+    .entryCard .mobile-entry-caption {
+        display: block;
+        margin: 0 0 8px;
+        color: #addbc7;
+        font-size: 12px;
+        font-weight: 650;
+    }
+
+    .entryScreen .entryCard h1 {
+        text-align: left;
+        font-weight: 600;
+        margin: 0 0 16px;
+    }
+
+    .entryCard .entrySub {
+        color: var(--muted);
+        line-height: 1.45;
+    }
+
+    .entryCard .entryRules {
+        border-left: 2px solid #58615e;
+        padding-left: 12px;
+    }
+
+    .entryScreen .guideDock {
+        background: transparent;
+    }
+
+    .entryScreen .guideToggle {
+        width: 100%;
+        min-height: 44px;
+    }
+
+    .entryVerification {
+        max-height: calc(100dvh - 32px);
+        overflow: auto;
+    }
+}

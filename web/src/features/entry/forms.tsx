@@ -39,7 +39,11 @@ export function LoginForm(props: Props) {
     return <Form {...props} title="С возвращением!" action="Войти"/>
 }
 
-export function RegistrationForm({verifying, email, cancel, ...props}: Props & { verifying: boolean; email: string; cancel: () => void }) {
+export function RegistrationForm({verifying, email, cancel, ...props}: Props & {
+    verifying: boolean;
+    email: string;
+    cancel: () => void
+}) {
     const dialog = useRef<HTMLDialogElement>(null)
     useEffect(() => {
         if (!verifying) return
@@ -47,11 +51,21 @@ export function RegistrationForm({verifying, email, cancel, ...props}: Props & {
         el.showModal()
         return () => el.close()
     }, [verifying])
-    if (!verifying) return <Form {...props} title="Создайте аккаунт" action="Зарегистрироваться"/>
+    if (!verifying) return <Form {...props} title="Создайте аккаунт"
+                                 hint="Укажите почту и придумайте пароль. На следующем шаге мы попросим код из письма."
+                                 action="Зарегистрироваться"/>
     return <dialog ref={dialog} className="entryVerification" aria-label="Подтвердите почту"
-                   onCancel={e => {e.preventDefault(); if (!props.busy) cancel()}}>
-        <button type="button" className="entryClose" aria-label="Изменить данные" disabled={props.busy} onClick={cancel}>×</button>
-        <Form {...props} title="Подтвердите почту" hint={`Мы отправили код на ${email}. Введите его, чтобы завершить регистрацию.`} action="Подтвердить и войти"/>
+                   onCancel={e => {
+                       e.preventDefault();
+                       if (!props.busy) cancel()
+                   }}>
+        <button type="button" className="entryClose" aria-label="Изменить данные" disabled={props.busy}
+                onClick={cancel}>×
+        </button>
+        <p className="mobile-entry-caption">Регистрация · Шаг 2 из 2</p>
+        <Form {...props} title="Подтвердите почту"
+              hint={`Мы отправили код на ${email}. Введите его, чтобы завершить регистрацию.`}
+              action="Подтвердить и войти"/>
     </dialog>
 }
 

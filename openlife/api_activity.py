@@ -7,7 +7,7 @@ from sqlalchemy import select
 from . import free
 from .activity import observe, snapshot
 from .auth import DB, Owner
-from .meeting_models import Meeting
+from .meetings.models import Meeting
 from .models import Recording, RecordingActivity, RecordingRetry, RecordingReuse, now
 from .privacy import can_process, lock_user
 from .schemas import ActivitySnapshot, RetryCommand, RunCommand

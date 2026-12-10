@@ -10,7 +10,7 @@ from fastapi import APIRouter, HTTPException, Response
 from sqlalchemy import select
 
 from .auth import DB, Owner
-from .meeting_models import Meeting
+from .meetings.models import Meeting
 from .models import Recording, Task, TranscriptSegment
 from .models_v2 import Insight
 

@@ -26,7 +26,7 @@ cleanup() {
 trap cleanup EXIT
 (cd "$tmp" && python3 "$root/scripts/configure.py")
 # Copy only model configuration. No real mailbox, database or object store in this deployment.
-grep -E '^OPENLIFE_(REMOTE_ASR_|COMPATIBLE_|EMBEDDING_|LLM_|RERANK)' .env >> "$OPENLIFE_ENV_FILE"
+grep -E '^OPENLIFE_(REMOTE_ASR_|COMPATIBLE_|EMBEDDING_|LLM_|RERANK|PRIVATE_PROVIDER_IPS=)' .env >> "$OPENLIFE_ENV_FILE"
 cat >> "$OPENLIFE_ENV_FILE" <<EOF
 OPENLIFE_SMTP_HOST=mailpit
 OPENLIFE_SMTP_PORT=1025
@@ -39,8 +39,12 @@ mkdir -p "$JOURNEY_CERTS"
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=mailpit \
   -addext subjectAltName=DNS:mailpit -keyout "$JOURNEY_CERTS/mail.key" \
   -out "$JOURNEY_CERTS/mail.crt" >/dev/null 2>&1
-chmod 644 "$JOURNEY_CERTS/mail.key" # isolated temporary directory mounted by the test SMTP process
+# The parent tmp directory is private. Non-root containers must be able to
+# read the public certificate even when the caller uses umask 077.
+chmod 755 "$JOURNEY_CERTS"
+chmod 644 "$JOURNEY_CERTS/mail.crt" "$JOURNEY_CERTS/mail.key"
 "${compose[@]}" up -d --build --wait --wait-timeout 180
+"${compose[@]}" exec -T api python -c 'from openlife.config import settings; from openlife.mail import _connect; _connect(settings()).quit()'
 if [[ ${JOURNEY_MODE:-community} = cloud ]]; then
   # Credentials exist only for this disposable stack and never enter a report.
   export JOURNEY_TEST_PASSWORD="A1-$(openssl rand -hex 24)" JOURNEY_OPERATOR_PASSWORD="$(openssl rand -hex 24)"

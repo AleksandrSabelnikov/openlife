@@ -8,7 +8,7 @@
 .ruff_cache
 .pytest_cache
 docs
-mobile/docs
+deploy/reports
 meetings/qa/*-results.json
 .env.*
 !.env.example

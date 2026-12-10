@@ -2,16 +2,13 @@
 
 import secrets
 from datetime import timedelta
-from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import delete, select
-from sqlalchemy.orm import Session
 
 from . import free, mail, otp
 from .auth import DB, LoginSession, Owner, digest, passwords, verify
-from .config import settings
 from .models import EmailOtp, Login, PasswordReset, Recording, User, now
 from .privacy import lock_user, purge
 from .schemas import OtpRequest
@@ -49,26 +46,6 @@ class ProfileUpdate(BaseModel):
 
 class OnboardingUpdate(BaseModel):
     step: int = Field(ge=0, le=4)
-
-
-def user_agent_of(request: Request) -> str:
-    value = (request.headers.get("user-agent") or "")[:200]
-    return value or None
-
-
-def issue_login(session: Session, user_id: UUID, request: Request) -> str:
-    # Same token shape as auth.issue; records when/where the session started.
-    token = secrets.token_urlsafe(32)
-    session.add(
-        Login(
-            token_hash=digest(token),
-            user_id=user_id,
-            expires_at=now() + timedelta(hours=settings().session_hours),
-            created_at=now(),
-            user_agent=user_agent_of(request),
-        )
-    )
-    return token
 
 
 @router.post("/auth/otp", status_code=202)
@@ -136,8 +113,8 @@ def reset(body: ResetApply, session: DB):
 
 @router.post("/auth/change-password")
 def change_password(body: ChangePassword, current: LoginSession, session: DB):
-    verify(session, session.get(User, current.user_id).email, body.current)
     user = session.get(User, current.user_id)
+    verify(session, user.email, body.current)
     user.password_hash = passwords.hash(body.password)
     session.commit()
     return {"status": "changed"}

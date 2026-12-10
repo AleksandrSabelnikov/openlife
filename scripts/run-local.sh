@@ -10,7 +10,6 @@ cd "$(dirname "$0")/.."
 cmd=${1:-back}
 RUN_DIR=.local/run
 LOG_DIR=.local/logs
-mkdir -p "$RUN_DIR" "$LOG_DIR"
 
 API_PORT=${OPENLIFE_LOCAL_API_PORT:-8000}
 WEB_PORT=${OPENLIFE_LOCAL_WEB_PORT:-5173}
@@ -38,17 +37,6 @@ wait_http() {
   done
   return 1
 }
-
-[ -f .env ] || python3 scripts/configure.py
-set -a
-. ./.env
-set +a
-# Как в scripts/test-env.sh, плюс публичный адрес локального фронтенда.
-export OPENLIFE_INTEGRATION=1
-export OPENLIFE_DATABASE_URL="${OPENLIFE_DATABASE_URL/@db:5432/@127.0.0.1:${DB_PORT}}"
-export OPENLIFE_REDIS_URL="redis://127.0.0.1:${REDIS_PORT}/0"
-export OPENLIFE_S3_ENDPOINT="http://127.0.0.1:${S3_PORT}"
-export OPENLIFE_PUBLIC_URL="http://127.0.0.1:${WEB_PORT}"
 
 start_bg() { # name cmd...
   local name=$1
@@ -113,21 +101,19 @@ start_web() {
     echo "web: уже запущен (порт $WEB_PORT)."
     return 0
   fi
-  # Сторонний dev-сервер этого же приложения уступает место make-процессу.
-  if systemctl --user is-active openlife-web-dev >/dev/null 2>&1; then
-    echo "web: останавливаю systemd openlife-web-dev, чтобы управлять портом $WEB_PORT через make."
-    systemctl --user stop openlife-web-dev
-  fi
-  echo "web: запускаю (лог: $LOG_DIR/web.log)."
-  local root
-  root=$(pwd)
-  setsid nohup bash -c "cd '$root/web' && exec env OPENLIFE_DEV_API='http://127.0.0.1:${API_PORT}' npm run dev -- --host 127.0.0.1 --port '${WEB_PORT}' --strictPort" \
-      >>"$LOG_DIR/web.log" 2>&1 &
-  echo $! >"$RUN_DIR/web.pid"
+  start_bg web env OPENLIFE_DEV_API="http://127.0.0.1:$API_PORT" npm --prefix web run dev -- --host 127.0.0.1 --port "$WEB_PORT" --strictPort
 }
 
 case "$cmd" in
   back)
+    mkdir -p "$RUN_DIR" "$LOG_DIR"
+    [ -f .env ] || python3 scripts/configure.py
+    set -a
+    . ./.env
+    set +a
+    export OPENLIFE_DATABASE_URL="${OPENLIFE_DATABASE_URL/@db:5432/@127.0.0.1:${DB_PORT}}"
+    export OPENLIFE_REDIS_URL="redis://127.0.0.1:${REDIS_PORT}/0" OPENLIFE_S3_ENDPOINT="http://127.0.0.1:${S3_PORT}"
+    export OPENLIFE_PUBLIC_URL="http://127.0.0.1:${WEB_PORT}"
     ensure_deps
     start_infra
     migrate_now
@@ -149,7 +135,8 @@ case "$cmd" in
     echo "  Остановка:    make stop"
     ;;
   front)
-    ensure_deps
+    mkdir -p "$RUN_DIR" "$LOG_DIR"
+    [ -d web/node_modules ] || npm --prefix web ci
     start_web
     echo "Кабинет: http://127.0.0.1:${WEB_PORT}/app (API: http://127.0.0.1:${API_PORT})."
     ;;

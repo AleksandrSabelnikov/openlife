@@ -9,6 +9,7 @@ export POSTGRES_PASSWORD="$(openssl rand -hex 18)" OPENLIFE_S3_ACCESS_KEY=test-l
 export OPENLIFE_DATABASE_URL="postgresql+psycopg://openlife:${POSTGRES_PASSWORD}@127.0.0.1:56432/openlife"
 export OPENLIFE_S3_ENDPOINT=http://127.0.0.1:59100 OPENLIFE_REDIS_URL=redis://127.0.0.1:57379/0
 export OPENLIFE_COMPATIBLE_URL=http://127.0.0.1:1/v1 OPENLIFE_EMBEDDING_MODEL=test OPENLIFE_INTEGRATION=1
+export OPENLIFE_ENV_FILE=/dev/null OPENLIFE_TEST_AUTH=true OPENLIFE_PUBLIC_URL=http://127.0.0.1
 cd "$dir"
 echo "Test evidence: $dir"
 project="openlife-qa-$(basename "$dir" | tr '[:upper:]' '[:lower:]' | tr . -)"

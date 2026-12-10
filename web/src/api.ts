@@ -3,20 +3,9 @@ export type Recording = {
   size_bytes: number; title?: string | null; duration_seconds?: number | null; media_format?: string | null
 }
 export type RecordingLimits = { max_upload_bytes: number; max_audio_seconds: number }
-export type Segment = { id: string; start: number; end: number; text: string; speaker: string | null }
-export type Transcript = { language: string; provider: string; segments: Segment[] }
 export type Source = { recording_id: string; segment_id: string; start: number; end: number; quote: string }
 export type Memory = { id: string; observed_at: string; summary: string; evidence: string; source: Source }
-export type Insight = {
-  id: string; kind: string; family: string; value: string; version: number
-  evidence: string; polarity: string; source: Source; sources: Source[]; possible_conflict: boolean
-}
-export type Task = {
-  id: string; description: string; status: string; origin?: string; source: Source | null
-  deadline?: string | null; assignee?: string | null; priority?: string
-}
 export type Privacy = { accepted: boolean; policy_version: string; retention_days: number; external_embeddings: boolean }
-export type Answer = { kind: 'asr_excerpts' | 'no_matching_sources'; citations: Source[] }
 
 // v2 product surface
 export type Conversation = {
@@ -24,19 +13,11 @@ export type Conversation = {
   id: string; title: string; recorded_at: string; created_at: string; status: string
   duration_seconds?: number | null; speakers: number; tasks: number; bookmarked: boolean; size_bytes: number
 }
-export type DayView = {
-  date: string; timezone: string
-  stats: { conversations: number; audio_seconds: number; tasks_suggested: number; tasks_confirmed: number; important_moments: number }
-  conversations: Conversation[]
-}
 export type Mark = { id: string; start: number; end: number; label: string | null }
 export type Profile = { id?: string; name: string | null; email: string; is_admin: boolean; onboarding: number; email_verified: boolean }
 export type SessionInfo = { created_at: string; user_agent: string | null; expires_at: string; current: boolean }
 export type NotificationItem = { id: string; kind: string; payload: Record<string, unknown>; created_at: string; read: boolean }
 export type WebhookRow = { id: string; url: string; events: string[]; secret?: string; active?: boolean; created_at?: string }
-export type ChatTurnRow = { id: string; question: string; kind: string; mode: string; claims: { text: string; source: Source }[]; usage: Record<string, unknown> | null; created_at: string }
-export type ChatClaim = { text: string; source: Source }
-export type ChatResult = { kind: string; mode: string; claims: ChatClaim[]; reason: string | null }
 export type AgentEvent = {
   schema_version: number; event_id: string; resource_id: string; run_id: string; sequence: number
   type: string; occurred_at: string; payload: Record<string, unknown>
@@ -189,35 +170,9 @@ export function uploadMeeting(
   })
 }
 
-// Import one of the owner's ready recordings into a meetings workspace.
-export function importMeeting(
-  token: string, sourceId: string, info: object, key: string, signal: AbortSignal,
-): Promise<{ id: string; status: string }> {
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest()
-    const abort = () => xhr.abort()
-    if (signal.aborted) { reject(new DOMException('Cancelled', 'AbortError')); return }
-    xhr.open('POST', `/api/v2/meetings/import/${sourceId}`)
-    xhr.responseType = 'json'
-    xhr.setRequestHeader('Authorization', `Bearer ${token}`)
-    xhr.setRequestHeader('Content-Type', 'application/json')
-    xhr.setRequestHeader('Idempotency-Key', key)
-    xhr.onload = () => {
-      if (xhr.status === 201 && xhr.response?.id) resolve(xhr.response)
-      else reject(new Error(apiError(xhr.response?.detail,xhr.status)))
-    }
-    xhr.onerror = () => reject(new Error('network'))
-    xhr.onabort = () => reject(new DOMException('Cancelled', 'AbortError'))
-    xhr.onloadend = () => signal.removeEventListener('abort', abort)
-    signal.addEventListener('abort', abort, { once: true })
-    xhr.send(JSON.stringify(info))
-  })
-}
-
 export const fmtBytes = (n: number) => new Intl.NumberFormat('ru', { maximumFractionDigits: 1 }).format(n / 1048576) + ' МиБ'
 export const fmtClock = (v: number) => `${Math.floor(v / 60)}:${String(Math.floor(v % 60)).padStart(2, '0')}`
 export const fmtStamp = (iso: string) => new Date(iso).toLocaleString('ru-RU', { dateStyle: 'medium', timeStyle: 'short' })
-export const fmtDate = (iso: string) => new Date(iso).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })
 // Human-relative date: «сегодня, 19:30», «вчера, 14:05», otherwise a compact date.
 export const fmtRelDate = (iso: string) => {
   const d = new Date(iso), now = new Date()

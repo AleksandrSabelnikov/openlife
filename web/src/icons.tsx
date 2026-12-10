@@ -2,10 +2,10 @@
 // whole app shares one icon system (spec: Lucide). The public API is stable —
 // components keep calling <Icon name="mic" size={18} />.
 import {
-  BookOpen, Bell, Bookmark, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp,
-  Clock, Download, Flag, Folder, Handshake, Home, ListChecks, Menu, Mic, MessageCircle,
-  Moon, MoreHorizontal, PanelLeft, Pause, Play, Scale, Search, Settings, ShieldCheck,
-  Sparkles, Square, Sun, TrendingDown, TrendingUp, Upload, User, X,
+  Archive, BookOpen, Bell, Bookmark, Check, ChevronDown, ChevronLeft, ChevronRight,
+  Clock, Download, FileAudio, FileText, Flag, History, Home, ListChecks, Menu, Mic, MessageCircle,
+  PanelLeft, Pause, PencilLine, Play, Search, Settings, ShieldCheck,
+  Sparkles, Square, TrendingDown, TrendingUp, Upload, User, Users, X,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -13,9 +13,8 @@ export type IconName =
   | 'upload' | 'download' | 'home' | 'chat' | 'memory' | 'tasks' | 'settings'
   | 'mic' | 'stop' | 'pause' | 'play' | 'bookmark' | 'bookmark-filled'
   | 'search' | 'bell' | 'check' | 'close' | 'left' | 'right' | 'flag' | 'user' | 'admin'
-  | 'menu' | 'spark' | 'panel' | 'moon' | 'sun' | 'down'
-  | 'clock' | 'dots' | 'trend-up' | 'trend-down'
-  | 'scale' | 'handshake' | 'help' | 'folder'
+  | 'menu' | 'spark' | 'panel' | 'down' | 'clock' | 'trend-up' | 'trend-down'
+  | 'audio-file' | 'transcript' | 'speakers' | 'history' | 'archive' | 'edit'
 
 const ICONS: Record<IconName, LucideIcon> = {
   upload: Upload,
@@ -40,20 +39,19 @@ const ICONS: Record<IconName, LucideIcon> = {
   flag: Flag,
   user: User,
   admin: ShieldCheck,
-  menu: PanelLeft,
+  menu: Menu,
   spark: Sparkles,
   panel: PanelLeft,
-  moon: Moon,
-  sun: Sun,
   down: ChevronDown,
   clock: Clock,
-  dots: MoreHorizontal,
   'trend-up': TrendingUp,
   'trend-down': TrendingDown,
-  scale: Scale,
-  handshake: Handshake,
-  help: CircleHelp,
-  folder: Folder,
+  'audio-file': FileAudio,
+  transcript: FileText,
+  speakers: Users,
+  history: History,
+  archive: Archive,
+  edit: PencilLine,
 }
 
 // Icons that read better filled in this UI (play head, saved bookmark).

@@ -71,15 +71,19 @@ def original(recording_id: UUID, user: Owner, session: DB):
 def parse_range(header: str | None, length: int) -> tuple[int, int] | None:
     if not header or not header.startswith("bytes="):
         return None
-    part = header.removeprefix("bytes=").split(",")[0].strip()
-    if "-" not in part:
+    # Multiple ranges aren't served as multipart. A server may ignore them.
+    if "," in header:
         return None
-    start_text, _, end_text = part.partition("-")
-    start = int(start_text) if start_text else 0
-    end = int(end_text) if end_text else length - 1
-    if start > end or start >= length:
-        return None
-    return start, min(end, length - 1)
+    left, dash, right = header[6:].strip().partition("-")
+    if dash and (left or right) and all(v.isascii() and v.isdigit() for v in (left, right) if v):
+        try:
+            start = int(left) if left else max(0, length - int(right))
+            end = min(int(right), length - 1) if left and right else length - 1
+            if start <= end:
+                return start, end
+        except ValueError:
+            pass
+    raise HTTPException(416, "range_not_satisfiable", headers={"Content-Range": f"bytes */{length}"})
 
 
 @router.get("/{recording_id}/audio")
@@ -93,53 +97,27 @@ def audio_stream(recording_id: UUID, request: Request, user: Owner, session: DB)
         raise HTTPException(503, "source_unavailable") from None
     length = int(head["ContentLength"])
     range_spec = parse_range(request.headers.get("range"), length)
-    content_type = format_of(row)
-    if range_spec is None:
-        try:
-            obj = s3().get_object(Bucket=bucket, Key=key)
-        except (BotoCoreError, ClientError):
-            raise HTTPException(503, "source_unavailable") from None
-        body = obj["Body"]
-
-        def chunks():
-            try:
-                yield from body.iter_chunks(chunk_size=64 * 1024)
-            finally:
-                body.close()
-
-        return StreamingResponse(
-            chunks(),
-            status_code=200,
-            media_type=content_type,
-            headers={
-                "Accept-Ranges": "bytes",
-                "Content-Length": str(length),
-                "X-Content-Type-Options": "nosniff",
-            },
+    headers = {"Accept-Ranges": "bytes", "Content-Length": str(length), "X-Content-Type-Options": "nosniff"}
+    params = {"Bucket": bucket, "Key": key}
+    if range_spec is not None:
+        start, end = range_spec
+        params["Range"] = f"bytes={start}-{end}"
+        headers.update(
+            {"Content-Range": f"bytes {start}-{end}/{length}", "Content-Length": str(end - start + 1)}
         )
-    start, end = range_spec
     try:
-        obj = s3().get_object(Bucket=bucket, Key=key, Range=f"bytes={start}-{end}")
+        body = s3().get_object(**params)["Body"]
     except (BotoCoreError, ClientError):
-        raise HTTPException(416, "range_not_satisfiable") from None
-    body = obj["Body"]
+        raise HTTPException(503, "source_unavailable") from None
 
-    def partial():
+    def chunks():
         try:
             yield from body.iter_chunks(chunk_size=64 * 1024)
         finally:
             body.close()
 
     return StreamingResponse(
-        partial(),
-        status_code=206,
-        media_type=content_type,
-        headers={
-            "Accept-Ranges": "bytes",
-            "Content-Range": f"bytes {start}-{end}/{length}",
-            "Content-Length": str(end - start + 1),
-            "X-Content-Type-Options": "nosniff",
-        },
+        chunks(), status_code=206 if range_spec else 200, media_type=format_of(row), headers=headers
     )
 
 

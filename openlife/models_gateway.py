@@ -24,22 +24,10 @@ class ASRProvider(Protocol):
     def transcribe(self, path: Path) -> tuple[str, list[Segment]]: ...
 
 
-class VADProvider(Protocol):
-    def speech_intervals(self, path: Path) -> list[tuple[float, float]]: ...
-
-
-class DiarizationProvider(Protocol):
-    def speakers(self, path: Path) -> list[tuple[float, float, str]]: ...
-
-
 class EmbeddingProvider(Protocol):
     name: str
 
     def embed(self, texts: list[str]) -> list[list[float]]: ...
-
-
-class LLMProvider(Protocol):
-    def complete(self, system: str, untrusted_text: str) -> str: ...
 
 
 class RerankingProvider(Protocol):
@@ -71,19 +59,6 @@ class Compatible:
         if [row["index"] for row in ordered] != list(range(len(texts))):
             raise ValueError("invalid embedding indices")
         return [row["embedding"] for row in ordered]
-
-    def complete(self, system: str, untrusted_text: str) -> str:
-        return self._post(
-            "chat/completions",
-            {
-                "model": self.cfg.llm_model,
-                "messages": [
-                    {"role": "system", "content": system},
-                    {"role": "user", "content": untrusted_text},
-                ],
-            },
-            base=self.cfg.llm_url,
-        )["choices"][0]["message"]["content"]
 
     def rerank(self, query: str, documents: list[str]) -> list[int]:
         return [

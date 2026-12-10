@@ -1,14 +1,7 @@
-# OpenLife — запуск без Docker
-#
-# Все модели (ASR, эмбеддинги, LLM, реранкер) живут на серверах и подключаются
-# по Tailnet; локально ничего не скачивается. Этот Makefile поднимает только
-# инфраструктуру (PostgreSQL, Redis, S3) и бэкенд-процессы напрямую через uv,
-# без Docker.
-#
-# Требования: Python 3.12, uv, системный FFmpeg, доступ к серверам с моделями.
+# Локальная разработка: приложение через uv и Vite; PostgreSQL, Redis и S3 через Compose.
 
 SHELL := /bin/bash
-.PHONY: help back front status stop setup config dev migrate worker scheduler web all up down test lint
+.PHONY: help back front status stop setup config dev migrate api worker scheduler web infra-up infra-down test lint
 
 help:
 	@echo "Цели:"
@@ -42,8 +35,6 @@ config:
 # По умолчанию берём из .env; для локального запуска без compose открываем
 # порты на 127.0.0.1. Если Docker доступен — поднимаем контейнеры; иначе —
 # ожидаем, что PostgreSQL/Redis/S3 уже запущены (например, локально или в Docker).
-
-INFRA_COMPOSE := docker compose -p openlife-local -f -
 
 infra-up:
 	@bash scripts/infra-local.sh up

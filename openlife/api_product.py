@@ -179,6 +179,20 @@ def day(
     }
 
 
+@router.get("/stats/conversations")
+def conversation_count(
+    user: Owner, session: DB, since: AwareDatetime, until: AwareDatetime
+) -> dict[str, int]:
+    if since >= until:
+        raise HTTPException(422, "invalid_time_range")
+    total = session.scalar(
+        select(func.count())
+        .select_from(Recording)
+        .where(Recording.user_id == user, Recording.recorded_at >= since, Recording.recorded_at < until)
+    )
+    return {"count": total}
+
+
 @router.get("/conversations")
 def conversations(
     user: Owner,

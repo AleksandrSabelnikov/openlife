@@ -1,4 +1,5 @@
 import { createRoot } from 'react-dom/client'
+import { MotionConfig } from 'motion/react'
 import { App } from './app'
 import { Toaster } from './toast'
 import './styles.css'
@@ -11,8 +12,8 @@ if (stylesheet && !stylesheet.sheet) {
   retry.onclick = () => location.reload()
   root.append('Не удалось загрузить оформление. ', retry)
 } else createRoot(root).render(
-  <>
+  <MotionConfig reducedMotion="user">
     <App />
     <Toaster />
-  </>,
+  </MotionConfig>,
 )

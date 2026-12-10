@@ -1,0 +1,36 @@
+import {Icon} from '../../icons'
+
+const tabs = [
+    ['minutes', 'memory', 'Протокол'],
+    ['transcript', 'transcript', 'Расшифровка'],
+    ['tasks', 'tasks', 'Задачи и моменты'],
+    ['speakers', 'speakers', 'Спикеры'],
+    ['history', 'history', 'История'],
+] as const
+export type MeetingTab = typeof tabs[number][0]
+
+export function initialMeetingTab(): MeetingTab {
+    const requested = new URLSearchParams(location.search).get('tab')
+    return tabs.find(([key]) => key === requested)?.[0] ?? 'minutes'
+}
+
+export function MeetingTabs({tab, select, taskCount}: {
+    tab: MeetingTab; select: (key: MeetingTab) => void; taskCount: number
+}) {
+    return <div className="tabs" role="tablist" aria-label="Разделы разговора">
+        {tabs.map(([key, icon, label], index) => <button key={key} id={`tab-${key}`} role="tab"
+            aria-selected={tab === key} aria-controls="meeting-panel" tabIndex={key === tab ? 0 : -1}
+            onClick={() => select(key)} onKeyDown={e => {
+                const next = e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1
+                    : e.key === 'ArrowRight' ? (index + 1) % tabs.length
+                    : e.key === 'ArrowLeft' ? (index + tabs.length - 1) % tabs.length : null
+                if (next === null) return
+                e.preventDefault()
+                const value = tabs[next][0]
+                select(value)
+                document.getElementById(`tab-${value}`)?.focus()
+            }}>
+            <Icon name={icon} size={16}/>{label}{key === 'tasks' && taskCount > 0 ? ` · ${taskCount}` : ''}
+        </button>)}
+    </div>
+}

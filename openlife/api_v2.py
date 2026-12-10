@@ -15,7 +15,7 @@ from .config import settings
 from .devices import router as devices_router
 from .intelligence import fingerprint
 from .life_timeline import router as timeline_router
-from .meetings import router as meetings_router
+from .meetings.api import router as meetings_router
 from .memory_v2 import conversation, hybrid, insights
 from .minutes import router as minutes_router
 from .models import Recording, TranscriptSegment, now

@@ -22,5 +22,5 @@ COPY alembic.ini ./
 COPY migrations ./migrations
 ENV PATH="/app/.venv/bin:$PATH" PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
     HF_HUB_DISABLE_XET=1 HF_HUB_DISABLE_TELEMETRY=1 HF_HUB_DISABLE_PROGRESS_BARS=1
-RUN chmod -R a+rX openlife migrations alembic.ini && mkdir -p /models && chown openlife:openlife /models
+RUN chmod -R a+rX openlife migrations alembic.ini pyproject.toml && mkdir -p /models && chown openlife:openlife /models
 USER openlife

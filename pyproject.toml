@@ -10,8 +10,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-worker = ["faster-whisper>=1.1,<2", "fastembed>=0.6,<1"]
-intelligence = ["sherpa-onnx==2.0.3"]
+intelligence = [
+    "numpy>=1.26,<3",
+    "sherpa-onnx==2.0.3",
+]
 
 [dependency-groups]
 dev = ["pytest>=8,<10", "ruff>=0.11,<1"]

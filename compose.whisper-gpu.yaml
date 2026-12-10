@@ -1,8 +1,0 @@
-# Opt-in GPU ASR. The ordinary Compose profiles keep audio local.
-services:
-  api:
-    environment:
-      OPENLIFE_REMOTE_ASR_URL: ${OPENLIFE_REMOTE_ASR_URL:-http://100.66.171.116:8091/v1/transcriptions}
-  worker:
-    environment:
-      OPENLIFE_REMOTE_ASR_URL: ${OPENLIFE_REMOTE_ASR_URL:-http://100.66.171.116:8091/v1/transcriptions}

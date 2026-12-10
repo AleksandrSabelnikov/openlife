@@ -17,7 +17,7 @@ from test_integration import ASRStub, EmbeddingStub, account, consent, upload
 from test_unit import wav
 
 from openlife import api, pipeline, storage
-from openlife.activity import EVENT_LIMIT, Attempt
+from openlife.activity import Attempt
 from openlife.db import engine
 from openlife.models import RecordingActivity, RecordingRetry
 
@@ -29,7 +29,7 @@ pytestmark = [
 ]
 
 BASE = "/api/v2/activity"
-STAGES = ["normalizing", "transcribing", "diarizing", "extracting", "embedding", "saving"]
+STAGES = ["normalizing", "transcribing", "diarizing", "extracting", "saving"]
 
 
 @pytest.fixture(autouse=True)
@@ -273,7 +273,7 @@ def test_late_cancel_rereads_committed_owner_join(client, owner, recording, monk
         def unavailable():
             raise RuntimeError("private provider failure")
 
-        monkeypatch.setattr(pipeline, "embedding_provider", unavailable)
+        monkeypatch.setattr(pipeline, "asr_provider", unavailable)
         error = "processing_unavailable"
         for attempt in (1, 2):
             assert process(recording) == ("queued", error)
@@ -293,7 +293,7 @@ def test_late_cancel_rereads_committed_owner_join(client, owner, recording, monk
             assert result == (outcome, error)
             before = live(client, owner, recording)
             assert before["record"]["status"] == "queued"
-            assert before["events"][-1]["stage"] == ("saving" if outcome == "ready" else "embedding")
+            assert before["events"][-1]["stage"] == ("saving" if outcome == "ready" else "transcribing")
             cancel = pool.submit(
                 client.post, f"{BASE}/{recording}/cancel", headers=owner, json={"run_id": initial["run_id"]}
             )
@@ -384,6 +384,12 @@ def test_retry_command_replay_generation_and_purge(client, owner, recording, mon
 def test_crash_recovery_and_automatic_attempts_keep_run_and_bounded_sequence(
     client, owner, recording, monkeypatch
 ):
+    # Confirmation moved embedding outside this job. Use a short history so
+    # the shorter successful path still exercises actual eviction.
+    from openlife import activity
+
+    limit = 12
+    monkeypatch.setattr(activity, "EVENT_LIMIT", limit)
     initial = live(client, owner, recording)
     # Worker dies after saving, before committing the recording transaction.
     with Session(engine()) as session:
@@ -399,7 +405,7 @@ def test_crash_recovery_and_automatic_attempts_keep_run_and_bounded_sequence(
         def unavailable():
             raise RuntimeError("synthetic private provider content")
 
-        patch.setattr(pipeline, "embedding_provider", unavailable)
+        patch.setattr(pipeline, "asr_provider", unavailable)
         assert process(recording) == ("queued", "processing_unavailable")
     waiting = live(client, owner, recording)
     assert waiting["events"][-1]["stage"] == "queued" and waiting["events"][-1]["attempt"] == 2
@@ -410,7 +416,7 @@ def test_crash_recovery_and_automatic_attempts_keep_run_and_bounded_sequence(
     assert all(s["run_id"] == initial["run_id"] and s["generation"] == 1 for s in (lost, waiting, ready))
     assert ready["record"]["status"] == "ready" and ready["record"]["error_code"] is None
     events = ready["events"]
-    assert len(events) == EVENT_LIMIT and events[0]["sequence"] > 1
+    assert len(events) == limit and events[0]["sequence"] > 1
     assert [e["stage"] for e in events if e["attempt"] == 3] == STAGES
     assert [e["sequence"] for e in events] == sorted({e["sequence"] for e in events})
     assert all(set(e) == {"sequence", "stage", "at", "attempt"} for e in events)

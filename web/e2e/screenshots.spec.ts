@@ -4,7 +4,8 @@ import { CORPUS, register, tokenOf } from './helpers'
 
 const url = process.env.OPENLIFE_E2E_URL ?? 'http://localhost:8080'
 const ownerEmail = process.env.OPENLIFE_E2E_OWNER ?? 'owner@example.test'
-const ownerPass = process.env.OPENLIFE_E2E_OWNER_PASSWORD ?? 'OL-2ra1_y2txyXY'
+const ownerPass = process.env.OPENLIFE_E2E_OWNER_PASSWORD ?? ''
+test.skip(!ownerPass || process.env.OPENLIFE_SYNTHETIC_SCREENSHOTS !== '1','Explicit disposable screenshot fixture required')
 
 async function loginOwner(page: import('@playwright/test').Page) {
   await page.goto(`${url}/login`)
@@ -18,17 +19,20 @@ test('screenshots: public site, auth, onboarding, app, detail, admin', async ({ 
   test.setTimeout(300000)
   // Screenshot a specific page (the test works with two browser pages).
   const shot = async (name: string, p: import('@playwright/test').Page = page) => {
+    // Let the one-line boot scene (index.html) finish and remove itself
+    // so it never lands in a docs screenshot.
+    await p.waitForFunction(() => !document.getElementById('ol-boot'), null, { timeout: 5000 })
     await p.screenshot({ path: `../docs/iteration-004-ui/screenshots/${name}.png`, fullPage: false })
   }
 
-  // Public site (desktop + mobile)
+  // Public site: the entry screen is the login card (desktop + mobile)
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto(`${url}/`)
-  await expect(page.getByRole('button', { name: 'Создать аккаунт' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Войти в OpenLife' })).toBeVisible()
   await shot('01-landing')
   await page.setViewportSize({ width: 390, height: 844 })
   await page.reload()
-  await expect(page.getByRole('button', { name: 'Создать аккаунт' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Войти в OpenLife' })).toBeVisible()
   await shot('02-landing-mobile')
 
   // Login
@@ -55,7 +59,7 @@ test('screenshots: public site, auth, onboarding, app, detail, admin', async ({ 
   await page2.getByRole('button', { name: 'Далее', exact: true }).click()
   await expect(page2.getByRole('heading', { name: 'Готово' })).toBeVisible()
   await shot('07-onboarding-4', page2)
-  await page2.getByRole('button', { name: 'Открыть «Сегодня»' }).click()
+  await page2.getByRole('button', { name: 'Открыть «Главную»' }).click()
   await expect(page2).toHaveURL(/\/app$/)
   await shot('08-today-empty', page2)
 

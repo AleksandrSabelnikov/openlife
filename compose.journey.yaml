@@ -1,0 +1,15 @@
+services:
+  mailpit:
+    image: axllent/mailpit:v1.27.8
+    environment:
+      MP_SMTP_TLS_CERT: /certs/mail.crt
+      MP_SMTP_TLS_KEY: /certs/mail.key
+    volumes:
+      - ${JOURNEY_CERTS:?}:/certs:ro
+    ports:
+      - "127.0.0.1:${JOURNEY_MAIL_PORT:-58225}:8025"
+  api:
+    environment:
+      SSL_CERT_FILE: /certs/mail.crt
+    volumes:
+      - ${JOURNEY_CERTS:?}/mail.crt:/certs/mail.crt:ro

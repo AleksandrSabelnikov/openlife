@@ -1,0 +1,2 @@
+# Optional Uvicorn WebSocket transport and wire QA; base REST/SSE install stays unchanged.
+websockets==16.0

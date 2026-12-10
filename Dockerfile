@@ -14,7 +14,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg ca-certi
     && useradd -m -u 10001 openlife
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
-RUN uv sync --locked --no-dev --extra worker --extra intelligence
+ARG WITH_DIARIZATION=false
+RUN if [ "$WITH_DIARIZATION" = true ]; then uv sync --locked --no-dev --extra intelligence; \
+    else uv sync --locked --no-dev; fi
 COPY openlife ./openlife
 COPY alembic.ini ./
 COPY migrations ./migrations

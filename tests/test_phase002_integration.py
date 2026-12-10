@@ -60,6 +60,13 @@ def test_scoped_mcp_and_derived_lifecycle(monkeypatch, tmp_path):
     with Session(engine()) as session, session.begin():
         assert pipeline.process(session, record_id) == ("ready", None)
     conv_url = f"/api/v2/conversations/{record_id}"
+    for seg in client.get(f"/api/v1/recordings/{record_id}/transcript", headers=owner).json()["segments"]:
+        assert (
+            client.post(
+                conv_url + "/memory", headers=owner, json={"segment_id": seg["id"], "quote": seg["text"]}
+            ).status_code
+            == 200
+        )
     conv = client.get(conv_url, headers=owner).json()
     assert len(conv["turns"]) == 2
     assert [row["speaker"] for row in conv["segments"]] == ["speaker-1", "speaker-2"]
@@ -142,7 +149,8 @@ def test_scoped_mcp_and_derived_lifecycle(monkeypatch, tmp_path):
 
 
 def test_gpu_asr_requires_separate_owner_opt_in(monkeypatch, tmp_path):
-    cfg = settings().model_copy(update={"remote_asr_url": "http://100.66.171.116:8091/v1/transcriptions"})
+    # Fictitious Tailnet-CIDR address; never a real infrastructure host.
+    cfg = settings().model_copy(update={"remote_asr_url": "http://100.64.0.10:8091/v1/transcriptions"})
     monkeypatch.setattr(api_v2, "settings", lambda: cfg)
     monkeypatch.setattr(pipeline, "settings", lambda: cfg)
     monkeypatch.setattr(pipeline, "asr_provider", Speech)

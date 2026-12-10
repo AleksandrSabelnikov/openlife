@@ -102,20 +102,25 @@ def normalize(source: Path, output: Path, max_seconds: int) -> tuple[int, str]:
 
 def peaks(wav_path: Path, buckets: int = 512) -> list[float]:
     """Fixed-size waveform for the player: max absolute amplitude per bucket."""
-    import numpy as np
+    import sys
+    from array import array
 
     with wave.open(str(wav_path)) as audio:
         frames = audio.getnframes()
         if frames <= 0:
             return [0.0] * buckets
-        step = max(1, frames // (buckets * 16))
-        data = (
-            np.frombuffer(audio.readframes(min(frames, buckets * step * 16)), dtype="<i2").astype(np.float32)
-            / 32768
-        )
-    size = len(data)
-    result: list[float] = []
-    for index in range(buckets):
-        chunk = data[index * size // buckets : (index + 1) * size // buckets]
-        result.append(round(float(abs(chunk).max()), 4) if len(chunk) else 0.0)
-    return result
+        result = []
+        for i in range(buckets):
+            left = (i + 1) * frames // buckets - i * frames // buckets
+            peak = 0
+            while left:
+                n = min(left, 32768)
+                chunk = array("h", audio.readframes(n))
+                if not chunk:
+                    break
+                if sys.byteorder != "little":
+                    chunk.byteswap()
+                peak = max(peak, -min(chunk), max(chunk))
+                left -= len(chunk)
+            result.append(round(peak / 32768, 4))
+        return result

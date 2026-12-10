@@ -20,15 +20,15 @@ def upgrade():
         "ALTER TABLE transcript_segments "
         "ADD COLUMN tsv tsvector GENERATED ALWAYS AS (to_tsvector('simple', text)) STORED"
     )
-    op.create_index("ix_transcript_segments_tsv", "transcript_segments", "tsv", postgresql_using="gin")
+    op.create_index("ix_transcript_segments_tsv", "transcript_segments", ["tsv"], postgresql_using="gin")
     op.execute(
         "ALTER TABLE tasks ADD COLUMN tsv tsvector GENERATED ALWAYS AS (to_tsvector('simple', description)) STORED"
     )
-    op.create_index("ix_tasks_tsv", "tasks", "tsv", postgresql_using="gin")
+    op.create_index("ix_tasks_tsv", "tasks", ["tsv"], postgresql_using="gin")
     op.execute(
         "ALTER TABLE insights ADD COLUMN tsv tsvector GENERATED ALWAYS AS (to_tsvector('simple', value)) STORED"
     )
-    op.create_index("ix_insights_tsv", "insights", "tsv", postgresql_using="gin")
+    op.create_index("ix_insights_tsv", "insights", ["tsv"], postgresql_using="gin")
 
 
 def downgrade():

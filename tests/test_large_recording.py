@@ -25,6 +25,8 @@ def cfg(monkeypatch):
         s3_endpoint="unused",
         s3_access_key="unused",
         s3_secret_key="unused",
+        compatible_url="https://gateway.example/v1",
+        embedding_model="test-model",
     )
 
 
@@ -90,3 +92,48 @@ def test_gpu_request_uses_verified_model_and_anonymous_audio(monkeypatch, tmp_pa
     provider = remote_asr.TailnetWhisper("http://100.64.0.1:8091/v1/transcriptions")
     assert provider.transcribe(path) == ("ru", [])
     assert routes == ["/v1/models", "/v1/transcriptions"]
+
+
+def test_chunked_asr_keeps_every_frame_and_absolute_times(tmp_path, cfg, monkeypatch):
+    from io import BytesIO
+    from threading import Barrier, Lock
+
+    from openlife import config
+    from openlife.models_gateway import Segment
+
+    rate = 16000
+    # Distinct PCM on either side of a pause close to the nominal cut.
+    frames = b"\x30\x00" * (9 * rate) + bytes(2 * rate) + b"\x60\x00" * (8 * rate)
+    path = tmp_path / "meeting.wav"
+    with wave.open(str(path), "wb") as w:
+        w.setparams((1, 2, rate, 0, "NONE", "not compressed"))
+        w.writeframes(frames)
+    monkeypatch.setattr(
+        config,
+        "settings",
+        lambda: cfg.model_copy(update={"remote_asr_chunk_seconds": 10, "remote_asr_parallel_chunks": 2}),
+    )
+    client = httpx.Client
+    transport = httpx.MockTransport(
+        lambda req: httpx.Response(200, json={"data": [{"id": remote_asr.MODEL}]})
+    )
+    monkeypatch.setattr(httpx, "Client", lambda **kw: client(transport=transport, **kw))
+    provider = remote_asr.TailnetWhisper("http://100.64.0.1:8091/v1/transcriptions")
+    parts = {}
+    lock, both = Lock(), Barrier(2)
+
+    def recognize(client, audio, duration, beam_size):
+        with wave.open(BytesIO(audio.read())) as w:
+            pcm = w.readframes(w.getnframes())
+        key = "first" if pcm.startswith(b"\x30\x00") else "second"
+        with lock:
+            parts[key] = pcm
+        both.wait(timeout=5)
+        return "ru", [Segment(0, duration, key)]
+
+    monkeypatch.setattr(provider, "_request", recognize)
+    language, segments = provider.transcribe(path)
+    assert language == "ru" and [s.text for s in segments] == ["first", "second"]
+    assert parts["first"] + parts["second"] == frames
+    assert 9 < segments[0].end == segments[1].start < 10
+    assert segments[0].start == 0 and segments[-1].end == 18

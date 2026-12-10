@@ -4,8 +4,10 @@ from uuid import UUID
 from fastapi import APIRouter, Header, HTTPException, Response
 from sqlalchemy import select
 
+from . import free
 from .activity import observe, snapshot
 from .auth import DB, Owner
+from .meeting_models import Meeting
 from .models import Recording, RecordingActivity, RecordingRetry, RecordingReuse, now
 from .privacy import can_process, lock_user
 from .schemas import ActivitySnapshot, RetryCommand, RunCommand
@@ -108,7 +110,20 @@ def retry(recording_id: UUID, body: RetryCommand, user: Owner, session: DB) -> A
     record, row = rows(session, query.with_for_update(of=RecordingActivity))
     require_retryable(record, row, body)
     record.status, record.error_code, record.attempts, record.next_run_at = "queued", None, 0, now()
+    if free.cloud():
+        from sqlalchemy import text
+
+        amount = session.scalar(
+            text("SELECT amount FROM free_usage WHERE owner=:u AND resource=:r AND operation=:k"),
+            {"u": user, "r": free.AUDIO, "k": str(record.id)},
+        )
+        if amount is None:
+            raise HTTPException(409, "duration_unavailable_for_retry")
+        free.audio_budget(
+            session, record, int(amount), meeting=session.get(Meeting, record.id) is not None, add_bytes=0
+        )
     row.run_id, row.generation = body.command_id, row.generation + 1
+    row.started_at, row.finished_at = None, None
     row.sequence, row.attempt, row.cancel_requested, row.events = 0, 0, False, []
     observe(row, "queued")
     result = snapshot(record, row)

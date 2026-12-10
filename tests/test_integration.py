@@ -98,6 +98,11 @@ def test_lifecycle_and_tenant_boundaries(tmp_path, monkeypatch, caplog):
     assert upload(client, first, media + b"x", key).status_code == 409
     with Session(engine()) as session, session.begin():
         assert pipeline.process(session, UUID(rid)) == ("ready", None)
+    assert client.get("/api/v1/memories", headers=first).json() == []
+    seg = client.get(f"/api/v1/recordings/{rid}/transcript", headers=first).json()["segments"][0]
+    confirm = {"segment_id": seg["id"], "quote": seg["text"]}
+    assert client.post(f"/api/v2/conversations/{rid}/memory", headers=second, json=confirm).status_code == 404
+    assert client.post(f"/api/v2/conversations/{rid}/memory", headers=first, json=confirm).status_code == 200
     with Session(engine()) as session, session.begin():
         assert pipeline.process(session, UUID(rid)) is None
         object_key = session.get(Recording, UUID(rid)).object_key
@@ -156,6 +161,8 @@ def test_lifecycle_and_tenant_boundaries(tmp_path, monkeypatch, caplog):
     assert client.post("/api/v1/search", headers=second, json=question).json() == []
     memory = client.post("/api/v1/search", headers=first, json=question).json()[0]
     mp = f"/api/v1/memories/{memory['id']}"
+    assert client.get(mp + "/related", headers=second).status_code == 404
+    assert client.get(mp + "/related", headers=first).json() == []
     assert client.delete(mp, headers=second).status_code == 404
     edit = client.patch(mp, headers=first, json={"summary": "Updated by owner"})
     assert edit.json()["evidence"] == "user_edited"

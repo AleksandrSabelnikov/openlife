@@ -34,13 +34,13 @@ from openlife.schemas import Source
 )
 def test_external_endpoint_rejects_unsafe_address(url):
     with pytest.raises(ProviderError):
-        endpoint(url, "chat/completions", local=False)
+        endpoint(url, "chat/completions")
 
 
 def test_external_endpoint_pins_dns(monkeypatch):
     rows = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("1.1.1.1", 443))]
     monkeypatch.setattr(socket, "getaddrinfo", lambda *_a, **_k: rows)
-    url, headers, extensions = endpoint("https://gateway.example/v1", "chat/completions", local=False)
+    url, headers, extensions = endpoint("https://gateway.example/v1", "chat/completions")
     assert (url.host, headers["Host"], extensions["sni_hostname"]) == (
         "1.1.1.1",
         "gateway.example",
@@ -48,25 +48,12 @@ def test_external_endpoint_pins_dns(monkeypatch):
     )
     rows.append((socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.168.1.1", 443)))
     with pytest.raises(ProviderError):
-        endpoint("https://gateway.example/v1", "chat/completions", local=False)
-    assert endpoint("http://127.0.0.1:9800/v1", "chat/completions", local=True)[0].port == 9800
+        endpoint("https://gateway.example/v1", "chat/completions")
     with pytest.raises(ProviderError):
-        endpoint("http://example.com/v1", "chat/completions", local=True)
+        endpoint("http://example.com/v1", "chat/completions")
 
 
 def test_retries_stream_usage_without_following_redirects(monkeypatch):
-    base = "http://127.0.0.1:18082/v1"
-    monkeypatch.setattr(
-        llm,
-        "settings",
-        lambda: SimpleNamespace(
-            llm_mode="local",
-            local_llm_url=base,
-            llm_model="test",
-            llm_timeout_seconds=2,
-            llm_retries=1,
-        ),
-    )
     called = []
 
     def respond(request):
@@ -81,9 +68,27 @@ def test_retries_stream_usage_without_following_redirects(monkeypatch):
             200, headers={"Content-Type": "text/event-stream"}, stream=httpx.ByteStream(raw.encode())
         )
 
+    def endpoint_stub(base, route):
+        assert base == "http://100.64.1.1:8000/v1"
+        return httpx.URL(f"{base}/{route}"), {}, {}
+
     Client = httpx.AsyncClient
     monkeypatch.setattr(
         llm.httpx, "AsyncClient", lambda **kwargs: Client(transport=httpx.MockTransport(respond), **kwargs)
+    )
+    monkeypatch.setattr(llm, "endpoint", endpoint_stub)
+    monkeypatch.setattr(
+        llm,
+        "settings",
+        lambda: SimpleNamespace(
+            llm_mode="external",
+            llm_url="http://100.64.1.1:8000/v1",
+            llm_model="test",
+            llm_timeout_seconds=2,
+            llm_retries=1,
+            compatible_key=None,
+            compatible_key_file=None,
+        ),
     )
 
     async def collect():
@@ -94,13 +99,15 @@ def test_retries_stream_usage_without_following_redirects(monkeypatch):
 
 
 def test_remote_whisper_accepts_only_pinned_tailnet_transcription_routes():
-    url = "http://100.66.171.116:8091/v1/transcriptions"
-    assert asr_url(url).host == "100.66.171.116"
+    # Fictitious Tailnet-CIDR address: the validator only pins the /10 range,
+    # so the test never references a real infrastructure host.
+    url = "http://100.64.0.10:8091/v1/transcriptions"
+    assert asr_url(url).host == "100.64.0.10"
     assert consent_scope(url) != consent_scope(url.replace(":8091", ":9001"))
     for unsafe in (
         "http://127.0.0.1:8091/v1/transcriptions",
-        "http://m4-ai-d-gpu01:8091/v1/transcriptions",
-        "http://100.66.171.116:8091/v1/models",
+        "http://asr-node.tailnet:8091/v1/transcriptions",
+        "http://100.64.0.10:8091/v1/models",
         f"{url}?override=true",
         url.replace("://", "://someone@"),
     ):
@@ -141,13 +148,20 @@ def test_cancellation_closes_provider_stream(monkeypatch):
         llm,
         "settings",
         lambda: SimpleNamespace(
-            llm_mode="local",
-            local_llm_url="http://127.0.0.1:18082/v1",
+            llm_mode="external",
+            llm_url="http://100.64.1.1:8000/v1",
             llm_model="test",
             llm_timeout_seconds=30,
             llm_retries=1,
+            compatible_key=None,
+            compatible_key_file=None,
         ),
     )
+
+    def endpoint_stub(base, route):
+        return httpx.URL(f"{base}/{route}"), {}, {}
+
+    monkeypatch.setattr(llm, "endpoint", endpoint_stub)
 
     async def scenario():
         started = asyncio.Event()

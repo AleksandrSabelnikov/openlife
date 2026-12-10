@@ -29,6 +29,7 @@ from .models import (
     Memory,
     Notification,
     Recording,
+    RecordingActivity,
     Task,
     TranscriptSegment,
     User,
@@ -186,10 +187,39 @@ def conversations(
     offset: int = Query(0, ge=0, le=10_000),
     since: AwareDatetime | None = None,
     until: AwareDatetime | None = None,
+    title: str = Query("", max_length=120),
+    created_since: AwareDatetime | None = None,
+    created_until: AwareDatetime | None = None,
+    bookmarked_only: bool = False,
 ):
     if since and until and since >= until:
         raise HTTPException(422, "invalid_time_range")
     stmt = select(Recording).where(Recording.user_id == user)
+    if title.strip():
+        fallback = (
+            select(func.substr(Memory.summary, 1, 120))
+            .join(TranscriptSegment, TranscriptSegment.id == Memory.segment_id)
+            .where(
+                Memory.user_id == user,
+                Memory.evidence == "asr_excerpt",
+                TranscriptSegment.user_id == user,
+                TranscriptSegment.recording_id == Recording.id,
+            )
+            .order_by(TranscriptSegment.position)
+            .limit(1)
+            .scalar_subquery()
+        )
+        stmt = stmt.where(
+            func.coalesce(func.nullif(Recording.title, ""), fallback, "Разговор").icontains(
+                title.strip(), autoescape=True
+            )
+        )
+    if created_since:
+        stmt = stmt.where(Recording.created_at >= created_since)
+    if created_until:
+        stmt = stmt.where(Recording.created_at < created_until)
+    if bookmarked_only:
+        stmt = stmt.where(Recording.id.in_(select(Bookmark.recording_id).where(Bookmark.user_id == user)))
     if since:
         stmt = stmt.where(Recording.recorded_at >= since)
     if until:
@@ -221,16 +251,28 @@ def conversations(
             select(Bookmark.recording_id).where(Bookmark.user_id == user, Bookmark.recording_id.in_(ids))
         ).all()
     )
-    return [
-        conversation_row(
-            session,
-            user,
-            r,
-            title=titles.get(r.id),
-            speaker_count=speakers.get(r.id, 0),
-            task_count=stats.get(r.id, 0),
-            bookmarked=r.id in bookmarks,
+    phases = {
+        row.recording_id: ("cancel_requested" if row.cancel_requested else row.events[-1]["stage"])
+        for row in session.scalars(
+            select(RecordingActivity).where(
+                RecordingActivity.recording_id.in_([r.id for r in records if r.status == "queued"])
+            )
         )
+        if row.events or row.cancel_requested
+    }
+    return [
+        {
+            **conversation_row(
+                session,
+                user,
+                r,
+                title=titles.get(r.id),
+                speaker_count=speakers.get(r.id, 0),
+                task_count=stats.get(r.id, 0),
+                bookmarked=r.id in bookmarks,
+            ),
+            "phase": phases.get(r.id),
+        }
         for r in records
     ]
 
@@ -500,9 +542,7 @@ def search_global(body: GlobalQuery, user: Owner, session: DB):
             for m in moments
         ]
 
-    memory_hits = hybrid(
-        session, user, body.query, limit=body.limit, dense=settings().embedding_provider == "local"
-    )
+    memory_hits = hybrid(session, user, body.query, limit=body.limit, dense=True)
     if memory_hits:
         results["memory"] = memory_hits
     return {k: v for k, v in results.items() if v}
@@ -649,7 +689,7 @@ def admin_overview(user: Owner, session: DB):
         "storage_bytes": storage_bytes,
         "audio_seconds": audio_seconds,
         "models": {
-            "asr": {"remote_url": cfg.remote_asr_url, "local_model": cfg.whisper_model},
+            "asr": {"remote_url": cfg.remote_asr_url},
             "embedding": {
                 "provider": cfg.embedding_provider,
                 "model": cfg.embedding_model,
@@ -670,6 +710,7 @@ def admin_users(user: Owner, session: DB):
         {
             "id": row.id,
             "email": row.email,
+            "blocked": row.blocked,
             "name": row.name,
             "is_admin": row.is_admin,
             "created_at": row.created_at,
@@ -683,8 +724,9 @@ def admin_users(user: Owner, session: DB):
 def admin_jobs(user: Owner, session: DB, limit: int = Query(50, ge=1, le=200)):
     admin_only(user, session)
     rows = session.execute(
-        select(Recording, User.email)
+        select(Recording, User.email, RecordingActivity.started_at, RecordingActivity.finished_at)
         .join(User, User.id == Recording.user_id)
+        .outerjoin(RecordingActivity, RecordingActivity.recording_id == Recording.id)
         .order_by(Recording.created_at.desc())
         .limit(limit)
     ).all()
@@ -697,8 +739,9 @@ def admin_jobs(user: Owner, session: DB, limit: int = Query(50, ge=1, le=200)):
             "attempts": r.attempts,
             "created_at": r.created_at,
             "duration_seconds": r.duration_seconds,
+            "processing_seconds": (finished - started).total_seconds() if finished and started else None,
         }
-        for r, email in rows
+        for r, email, started, finished in rows
     ]
 
 
@@ -707,6 +750,17 @@ async def admin_models(user: Owner, session: DB):
     admin_only(user, session)
     cfg = settings()
     probe: dict[str, dict] = {}
+    if cfg.remote_asr_url:
+        from .remote_asr import MODEL, asr_url
+
+        try:
+            async with httpx.AsyncClient(timeout=5, trust_env=False, follow_redirects=False) as client:
+                res = await client.get(asr_url(cfg.remote_asr_url).copy_with(path="/v1/models"))
+                probe["asr"] = {
+                    "available": res.status_code == 200 and {r["id"] for r in res.json()["data"]} == {MODEL}
+                }
+        except (httpx.HTTPError, KeyError, TypeError, ValueError):
+            probe["asr"] = {"available": False}
     if cfg.embedding_provider == "compatible":
         try:
             from .models_gateway import embedding_provider
@@ -723,12 +777,10 @@ async def admin_models(user: Owner, session: DB):
         except Exception:  # noqa: BLE001
             probe["embedding"] = {"available": False}
     if cfg.llm_mode != "off":
-        base = cfg.local_llm_url if cfg.llm_mode == "local" else (cfg.llm_url or cfg.compatible_url)
-        local = cfg.llm_mode == "local"
+        base = cfg.llm_url or cfg.compatible_url
         try:
-            url, headers, extensions = endpoint(base, "models", local=local)
-            if not local:
-                headers.update(authorization())
+            url, headers, extensions = endpoint(base, "models")
+            headers.update(authorization())
             async with httpx.AsyncClient(timeout=8, trust_env=False, follow_redirects=False) as client:
                 response = await client.get(url, headers=headers, extensions=extensions)
             probe["llm"] = {"available": response.status_code == 200, "status": response.status_code}
@@ -781,6 +833,8 @@ def admin_health(user: Owner, session: DB):
             cfg.redis_url.get_secret_value(), socket_timeout=2, socket_connect_timeout=2
         ) as redis:
             checks["redis"] = "ok" if redis.ping() else "fail"
+            checks["scheduler"] = "ok" if redis.exists("openlife:health:scheduler") else "unknown"
+            checks["worker"] = "ok" if redis.exists("openlife:health:worker") else "unknown"
     except Exception:  # noqa: BLE001
         checks["redis"] = "fail"
     try:
@@ -821,6 +875,8 @@ class AgentRun(BaseModel):
 
 @router.post("/agents/run")
 async def agent_run(body: AgentRun, user: Owner, request: Request):
+    if settings().deployment_mode == "cloud":
+        raise HTTPException(403, "agent_not_enabled")
     from .agent import run_agent
 
     run_id = str(uuid4())

@@ -1,0 +1,12 @@
+services:
+  worker:
+    image: ${OPENLIFE_SPEAKER_IMAGE:-openlife-speaker-worker:local}
+    build:
+      context: .
+      args:
+        WITH_DIARIZATION: "true"
+    environment:
+      OPENLIFE_DIARIZATION_SEGMENTATION: /models/speakers/segmentation.onnx
+      OPENLIFE_DIARIZATION_EMBEDDING: /models/speakers/embedding.onnx
+    volumes:
+      - ${OPENLIFE_SPEAKER_MODELS_DIR:?Specify a directory containing the two speaker models}:/models/speakers:ro

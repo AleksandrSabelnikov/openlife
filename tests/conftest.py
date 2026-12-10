@@ -18,6 +18,7 @@ def _ensure_unit_env():
     os.environ.setdefault("OPENLIFE_S3_ENDPOINT", "http://127.0.0.1:9000")
     os.environ.setdefault("OPENLIFE_S3_ACCESS_KEY", "unit")
     os.environ.setdefault("OPENLIFE_S3_SECRET_KEY", "unit")
+    os.environ.setdefault("OPENLIFE_COMPATIBLE_URL", "http://127.0.0.1:9/v1")
 
 
 _ensure_unit_env()

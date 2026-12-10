@@ -17,6 +17,10 @@ RULES = {
     "person": ("entity", r"(?<![\w@])@[^\W_][\w-]+|\b(?:mr\.|ms\.|mrs\.|dr\.|named|зовут)\s+\w+"),
     "open_question": ("semantic", r"\?$|\b(?:open question|still unclear|открытый вопрос|пока неясно)\b"),
     "task": ("task", r"\b(?:todo|action item|i (?:need|plan|have) to|we need to|нужно|надо|задача)\b"),
+    "risk": ("episodic", r"\b(?:risk|blocker|риск|блокер)\b"),
+    "commitment": ("episodic", r"\b(?:i promise|i commit to|обещаю|обязуюсь)\b"),
+    "recommendation": ("semantic", r"\b(?:i recommend|рекомендую)\b"),
+    "moment": ("episodic", r"\b(?:important point|важный момент)\b"),
 }
 PATTERNS = {kind: (family, re.compile(pattern, re.IGNORECASE)) for kind, (family, pattern) in RULES.items()}
 NEGATION = re.compile(r"\b(?:not|no|never|не|нет|никогда)\b", re.IGNORECASE)

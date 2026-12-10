@@ -139,8 +139,6 @@ def dispatch(name, args, session, user):
         raise ValueError("invalid time range")
     if name == "search_memory":
         # The MCP grant is read-only and does not authorize sending a client's query off-host.
-        from .config import settings
-
         return hybrid(
             session,
             user,
@@ -148,7 +146,7 @@ def dispatch(name, args, session, user):
             since=args.since,
             until=args.until,
             limit=args.limit,
-            dense=settings().embedding_provider == "local",
+            dense=True,
         )
     if name == "get_conversation":
         result = conversation(session, user, args.recording_id, max_segments=100)

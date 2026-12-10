@@ -7,3 +7,8 @@
 **/dist
 .ruff_cache
 .pytest_cache
+docs
+mobile/docs
+meetings/qa/*-results.json
+.env.*
+!.env.example

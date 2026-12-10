@@ -23,7 +23,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg
-          uv sync --locked --python 3.12 --extra worker
+          uv sync --locked --python 3.12
       - name: Lint, unit tests and source secret scan
         run: |
           uv run --locked ruff check .
@@ -31,8 +31,14 @@ jobs:
           uv run --locked pytest -m 'not integration and not real_ai'
           bash scripts/check-secrets.sh
       - name: Database, S3 and integration tests
+        env:
+          OPENLIFE_LOCAL_DB_PORT: 55432
+          OPENLIFE_LOCAL_REDIS_PORT: 56379
+          OPENLIFE_LOCAL_S3_PORT: 59000
         run: |
           python3 scripts/configure.py
+          # Disposable CI only. Production signup always verifies the address by mail.
+          printf '\nOPENLIFE_TEST_AUTH=true\nOPENLIFE_COMPATIBLE_URL=http://127.0.0.1:9/v1\n' >> .env
           docker compose -p openlife-ci-test -f compose.yaml -f compose.test.yaml up -d --wait db redis s3
           bash scripts/test-env.sh uv run --locked alembic upgrade head
           bash scripts/test-env.sh uv run --locked alembic downgrade base

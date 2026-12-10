@@ -70,27 +70,18 @@ def test_webhook_pinned_target_non_default_port_host(monkeypatch):
     assert headers["Host"] == "example.com:8443"
 
 
-def test_llm_endpoint_local_requires_loopback():
-    url, headers, extensions = endpoint("http://127.0.0.1:18082/v1", "chat/completions", local=True)
-    assert str(url) == "http://127.0.0.1:18082/v1/chat/completions"
-    assert headers == {} and extensions == {}
-    for base in ("http://10.0.0.5/v1", "http://example.com/v1"):
-        with pytest.raises(ProviderError):
-            endpoint(base, "models", local=True)
-
-
 def test_llm_endpoint_public_http_requires_tailnet(monkeypatch):
     monkeypatch.setattr(socket, "getaddrinfo", fake_addrinfo(GLOBAL))
     with pytest.raises(ProviderError, match="tailnet"):
-        endpoint("http://example.com/v1", "models", local=False)
+        endpoint("http://example.com/v1", "models")
     monkeypatch.setattr(socket, "getaddrinfo", fake_addrinfo("100.64.0.5"))
-    url, headers, _ = endpoint("http://hermes.tailnet/v1", "models", local=False)
+    url, headers, _ = endpoint("http://hermes.tailnet/v1", "models")
     assert url.host == "100.64.0.5" and headers["Host"] == "hermes.tailnet"
 
 
 def test_llm_endpoint_https_pins_ip_and_preserves_sni(monkeypatch):
     monkeypatch.setattr(socket, "getaddrinfo", fake_addrinfo(GLOBAL))
-    url, headers, extensions = endpoint("https://gateway.example/v1", "models", local=False)
+    url, headers, extensions = endpoint("https://gateway.example/v1", "models")
     assert url.host == GLOBAL
     assert headers["Host"] == "gateway.example"
     assert extensions["sni_hostname"] == "gateway.example"

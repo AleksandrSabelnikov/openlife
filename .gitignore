@@ -27,3 +27,8 @@ playwright-report/
 .vscode/
 .DS_Store
 *.log
+
+# Приватные отчёты, скриншоты и результаты ручных проверок
+/docs/
+/mobile/docs/
+/meetings/qa/*-results.json

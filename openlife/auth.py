@@ -43,7 +43,7 @@ def verify(session: Session, email: str, password: str) -> User:
         passwords.verify(user.password_hash if user else dummy, password)
     except VerifyMismatchError:
         raise HTTPException(401, "invalid_credentials") from None
-    if user is None:
+    if user is None or user.blocked:
         raise HTTPException(401, "invalid_credentials")
     if passwords.check_needs_rehash(user.password_hash):
         user.password_hash = passwords.hash(password)
@@ -53,7 +53,7 @@ def verify(session: Session, email: str, password: str) -> User:
 def login_session(session: DB, bearer: Bearer) -> Login:
     if bearer and len(bearer.credentials) == 43:
         row = session.get(Login, digest(bearer.credentials))
-        if row is not None and row.expires_at > now():
+        if row is not None and row.expires_at > now() and not session.get(User, row.user_id).blocked:
             return row
     raise HTTPException(401, "authentication_required", headers={"WWW-Authenticate": "Bearer"})
 

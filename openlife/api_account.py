@@ -1,9 +1,4 @@
-"""Account lifecycle: password recovery, sessions, profile, onboarding, deletion.
-
-Self-hosted mechanism (documented in README): without SMTP the reset request
-returns the one-time token in the response body, and the first registered user
-becomes the operator (``is_admin``).
-"""
+"""Account lifecycle, verified password recovery and sessions."""
 
 import secrets
 from datetime import timedelta
@@ -14,11 +9,12 @@ from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from . import mail
+from . import free, mail, otp
 from .auth import DB, LoginSession, Owner, digest, passwords, verify
 from .config import settings
-from .models import Login, PasswordReset, User, now
+from .models import EmailOtp, Login, PasswordReset, Recording, User, now
 from .privacy import lock_user, purge
+from .schemas import OtpRequest
 
 router = APIRouter(prefix="/api/v1")
 
@@ -29,22 +25,22 @@ class ResetRequest(BaseModel):
 
 class ResetApply(BaseModel):
     token: str = Field(min_length=32, max_length=128)
-    password: str = Field(min_length=12, max_length=256)
+    password: str = Field(min_length=8, max_length=256)
+
+
+class ResetVerify(ResetRequest):
+    code: str = Field(pattern=r"^[0-9]{6}$")
 
 
 class ChangePassword(BaseModel):
     current: str = Field(min_length=1, max_length=256)
-    password: str = Field(min_length=12, max_length=256)
+    password: str = Field(min_length=8, max_length=256)
 
     @model_validator(mode="after")
     def not_same(self):
         if self.current == self.password:
             raise ValueError("new password must differ")
         return self
-
-
-class VerifyEmail(BaseModel):
-    token: str = Field(min_length=32, max_length=128)
 
 
 class ProfileUpdate(BaseModel):
@@ -75,34 +71,48 @@ def issue_login(session: Session, user_id: UUID, request: Request) -> str:
     return token
 
 
-@router.post("/auth/forgot", status_code=202)
-def forgot(body: ResetRequest, session: DB, request: Request):
+@router.post("/auth/otp", status_code=202)
+def otp_send(body: OtpRequest, session: DB):
+    """Issue a six-digit code by e-mail.
+
+    The response is an empty 202 whether or not the address is registered, so
+    the endpoint cannot be used for account enumeration. Only explicitly configured local test
+    stacks may return the code without SMTP.
+    """
+    if body.purpose == "register" and not free.controls(session)["registration"]:
+        raise HTTPException(403, "registration_disabled")
+    code = otp.issue(session, body.email, body.purpose)
+    session.commit()
+    if code is None:
+        return Response(status_code=202)
+    return {"code": code}
+
+
+@router.post("/auth/reset/verify")
+def verify_reset(body: ResetVerify, session: DB, response: Response):
+    """Exchange the e-mail challenge for a short-lived, single-use reset token."""
+    try:
+        otp.verify(session, body.email, "reset", body.code)
+    except HTTPException:
+        session.commit()  # Keep the challenge's failed-attempt count.
+        raise
     user = session.scalar(select(User).where(User.email == body.email.casefold()))
-    if user is not None:
-        token = secrets.token_urlsafe(32)
-        session.add(
-            PasswordReset(
-                token_hash=digest(token),
-                user_id=user.id,
-                expires_at=now() + timedelta(hours=1),
-            )
-        )
-        session.commit()
-        if mail.configured():
-            link = f"{settings().public_url}/reset-password?token={token}"
-            try:
-                mail.send(user.email, "OpenLife: сброс пароля", f"Ссылка (1 час): {link}")
-            except OSError:
-                pass  # e-mail is best-effort; the user can retry
-        else:
-            # Documented self-hosted mode: the requester receives the link directly.
-            return {"reset_token": token}
-    return Response(status_code=202)
+    if user is None:
+        raise HTTPException(409, "otp_invalid")
+    token = secrets.token_urlsafe(32)
+    session.add(
+        PasswordReset(token_hash=digest(token), user_id=user.id, expires_at=now() + timedelta(minutes=10))
+    )
+    session.commit()
+    response.headers["Cache-Control"] = "no-store"
+    return {"reset_token": token}
 
 
 @router.post("/auth/reset")
 def reset(body: ResetApply, session: DB):
-    row = session.scalar(select(PasswordReset).where(PasswordReset.token_hash == digest(body.token)))
+    row = session.scalar(
+        select(PasswordReset).where(PasswordReset.token_hash == digest(body.token)).with_for_update()
+    )
     if row is None or row.used_at is not None or row.expires_at <= now():
         raise HTTPException(409, "reset_link_invalid")
     user = session.get(User, row.user_id)
@@ -110,7 +120,17 @@ def reset(body: ResetApply, session: DB):
         raise HTTPException(409, "reset_link_invalid")
     user.password_hash = passwords.hash(body.password)
     row.used_at = now()
+    session.execute(delete(Login).where(Login.user_id == user.id))
     session.commit()
+    if mail.configured():
+        try:
+            mail.send(
+                user.email,
+                "OpenLife: пароль изменён",
+                "Пароль вашей учётной записи изменён. Если это были не вы, восстановите доступ и смените пароль ещё раз.",
+            )
+        except OSError:
+            pass  # best-effort notification
     return {"status": "reset"}
 
 
@@ -148,30 +168,24 @@ def logout_all(current: LoginSession, session: DB):
     return {"status": "logged_out"}
 
 
-@router.post("/auth/verify", status_code=202)
-def verify_email(body: VerifyEmail, session: DB):
-    # Verification links reuse the reset-token table shape: a one-time token for the user.
-    row = session.scalar(select(PasswordReset).where(PasswordReset.token_hash == digest(body.token)))
-    if row is None or row.used_at is not None or row.expires_at <= now():
-        raise HTTPException(409, "verify_link_invalid")
-    user = session.get(User, row.user_id)
-    if user is not None:
-        user.email_verified = True
-    row.used_at = now()
-    session.commit()
-    return Response(status_code=202)
-
-
 @router.get("/settings/profile")
 def profile(user: Owner, session: DB):
     row = session.get(User, user)
     return {
+        "id": row.id,
         "name": row.name,
         "email": row.email,
         "is_admin": row.is_admin,
         "onboarding": row.onboarding,
         "email_verified": row.email_verified,
     }
+
+
+@router.get("/auth/export.zip")
+def export_account(user: Owner):
+    from .account_export import archive
+
+    return archive(user)
 
 
 @router.put("/settings/profile")
@@ -195,9 +209,11 @@ def onboarding(body: OnboardingUpdate, user: Owner, session: DB):
 @router.delete("/auth/account", status_code=204)
 def delete_account(current: LoginSession, session: DB):
     lock_user(session, current.user_id)
-    while purge(session, User.id == current.user_id):
+    while purge(session, Recording.user_id == current.user_id):
         session.flush()
     session.execute(delete(Login).where(Login.user_id == current.user_id))
-    session.delete(session.get(User, current.user_id))
+    row = session.get(User, current.user_id)
+    session.execute(delete(EmailOtp).where(EmailOtp.email == row.email))
+    session.delete(row)
     session.commit()
     return Response(status_code=204)

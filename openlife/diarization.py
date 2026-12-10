@@ -9,7 +9,7 @@ from .config import settings
 class SherpaDiarization:
     """Recording-local pseudonyms; speaker vectors exist only in the ONNX process memory."""
 
-    def __init__(self, segmentation: str, embedding: str):
+    def __init__(self, segmentation: str, embedding: str, count: int = -1):
         import sherpa_onnx as sx
 
         cfg = sx.OfflineSpeakerDiarizationConfig(
@@ -17,7 +17,7 @@ class SherpaDiarization:
                 pyannote=sx.OfflineSpeakerSegmentationPyannoteModelConfig(model=segmentation), num_threads=2
             ),
             embedding=sx.SpeakerEmbeddingExtractorConfig(model=embedding, num_threads=2),
-            clustering=sx.FastClusteringConfig(num_clusters=-1, threshold=0.5),
+            clustering=sx.FastClusteringConfig(num_clusters=count, threshold=0.5),
             min_duration_on=0.35,
             min_duration_off=0.25,
         )

@@ -7,6 +7,10 @@ export type Segment = { id: string; start: number; end: number; text: string; sp
 export type Transcript = { language: string; provider: string; segments: Segment[] }
 export type Source = { recording_id: string; segment_id: string; start: number; end: number; quote: string }
 export type Memory = { id: string; observed_at: string; summary: string; evidence: string; source: Source }
+export type Insight = {
+  id: string; kind: string; family: string; value: string; version: number
+  evidence: string; polarity: string; source: Source; sources: Source[]; possible_conflict: boolean
+}
 export type Task = {
   id: string; description: string; status: string; origin?: string; source: Source | null
   deadline?: string | null; assignee?: string | null; priority?: string
@@ -16,6 +20,7 @@ export type Answer = { kind: 'asr_excerpts' | 'no_matching_sources'; citations: 
 
 // v2 product surface
 export type Conversation = {
+  phase?:string|null
   id: string; title: string; recorded_at: string; created_at: string; status: string
   duration_seconds?: number | null; speakers: number; tasks: number; bookmarked: boolean; size_bytes: number
 }
@@ -25,7 +30,7 @@ export type DayView = {
   conversations: Conversation[]
 }
 export type Mark = { id: string; start: number; end: number; label: string | null }
-export type Profile = { name: string | null; email: string; is_admin: boolean; onboarding: number; email_verified: boolean }
+export type Profile = { id?: string; name: string | null; email: string; is_admin: boolean; onboarding: number; email_verified: boolean }
 export type SessionInfo = { created_at: string; user_agent: string | null; expires_at: string; current: boolean }
 export type NotificationItem = { id: string; kind: string; payload: Record<string, unknown>; created_at: string; read: boolean }
 export type WebhookRow = { id: string; url: string; events: string[]; secret?: string; active?: boolean; created_at?: string }
@@ -40,8 +45,8 @@ export type AdminOverview = {
   users: number; recordings: Record<string, number>; storage_bytes: number; audio_seconds: number
   models: Record<string, Record<string, unknown>>
 }
-export type AdminUser = { id: string; email: string; name: string | null; is_admin: boolean; created_at: string; recordings: number }
-export type AdminJob = { id: string; user: string; status: string; error_code: string | null; attempts: number; created_at: string; duration_seconds: number | null }
+export type AdminUser = { id: string; email: string; name: string | null; is_admin: boolean; blocked?:boolean; created_at: string; recordings: number }
+export type AdminJob = { id: string; user: string; status: string; error_code: string | null; attempts: number; created_at: string; duration_seconds: number | null; processing_seconds?:number|null }
 export type AdminModels = { models: Record<string, Record<string, unknown>>; probe: Record<string, { available: boolean; status?: number }> }
 export type AdminUsage = {
   recordings: number; audio_seconds: number; storage_bytes: number
@@ -55,13 +60,22 @@ export type SearchResults = {
   memory?: { summary: string; evidence: string; source: Source }[]
 }
 
+export function apiError(detail: unknown,status:number):string {
+  if(typeof detail==='string')return detail
+  if(detail && typeof detail==='object' && 'code' in detail && detail.code==='free_limit_reached') {
+    const d=detail as {resource?:string;resets_at?:string}
+    const labels:Record<string,string>={storage_bytes:'место для записей',transcription_seconds_monthly:'время распознавания',max_recording_seconds:'длина одной записи',ai_requests_monthly:'запросы AI',protocol_generations_monthly:'генерации протокола'}
+    return `Достигнут лимит: ${labels[d.resource??'']??'ресурс'}.${d.resets_at?' Обновится '+d.resets_at+' (UTC).':''}`
+  }
+  return `HTTP ${status}`
+}
 export async function request<T>(path: string, token?: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers)
   if (token) headers.set('Authorization', `Bearer ${token}`)
   const response = await fetch(`/api/v1${path}`, { ...init, headers, cache: 'no-store' })
   if (!response.ok) {
     const body = await response.json().catch(() => null)
-    throw new Error(typeof body?.detail === 'string' ? body.detail : `HTTP ${response.status}`)
+    throw new Error(apiError(body?.detail,response.status))
   }
   return response.status === 204 ? undefined as T : (await response.json()) as T
 }
@@ -72,10 +86,10 @@ export async function v2<T>(token: string, path: string, init: RequestInit = {})
   const response = await fetch(`/api/v2${path}`, { ...init, cache: 'no-store', headers })
   if (!response.ok) {
     const body = await response.json().catch(() => null)
-    const detail = typeof body?.detail === 'string' ? body.detail : `HTTP ${response.status}`
+    const detail = apiError(body?.detail,response.status)
     throw new Error(detail)
   }
-  return (await response.json()) as T
+  return response.status === 204 ? undefined as T : (await response.json()) as T
 }
 
 export const json = (method: string, body: unknown): RequestInit =>
@@ -140,6 +154,62 @@ export function uploadRecording(
     xhr.onloadend = () => signal.removeEventListener('abort', abort)
     signal.addEventListener('abort', abort, { once: true })
     xhr.send(file)
+  })
+}
+
+// Meetings workspace upload: length-framed manifest (info + files) followed by
+// the raw files in playback order. Server normalizes and concatenates.
+export function uploadMeeting(
+  token: string, info: object, files: File[], key: string, signal: AbortSignal,
+  onProgress: (percent: number) => void,
+): Promise<{ id: string; status: string; reused: boolean }> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    const abort = () => xhr.abort()
+    if (signal.aborted) { reject(new DOMException('Cancelled', 'AbortError')); return }
+    const manifest = new TextEncoder().encode(JSON.stringify({ info, files: files.map(f => ({ name: f.name, size: f.size, type: f.type })) }))
+    const head = new DataView(new ArrayBuffer(4)); head.setUint32(0, manifest.length)
+    xhr.open('POST', '/api/v2/meetings/upload')
+    xhr.responseType = 'json'
+    xhr.setRequestHeader('Authorization', `Bearer ${token}`)
+    xhr.setRequestHeader('Content-Type', 'application/vnd.openlife.meeting')
+    xhr.setRequestHeader('Idempotency-Key', key)
+    xhr.upload.onprogress = event => { if (event.lengthComputable) onProgress(Math.round(event.loaded * 100 / event.total)) }
+    xhr.upload.onload = () => onProgress(100)
+    xhr.onload = () => {
+      if (xhr.status === 201 && xhr.response?.id) resolve(xhr.response)
+      else reject(new Error(apiError(xhr.response?.detail,xhr.status)))
+    }
+    xhr.onerror = () => reject(new Error('network'))
+    xhr.onabort = () => reject(new DOMException('Cancelled', 'AbortError'))
+    xhr.onloadend = () => signal.removeEventListener('abort', abort)
+    signal.addEventListener('abort', abort, { once: true })
+    xhr.send(new Blob([head.buffer, manifest, ...files]))
+  })
+}
+
+// Import one of the owner's ready recordings into a meetings workspace.
+export function importMeeting(
+  token: string, sourceId: string, info: object, key: string, signal: AbortSignal,
+): Promise<{ id: string; status: string }> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    const abort = () => xhr.abort()
+    if (signal.aborted) { reject(new DOMException('Cancelled', 'AbortError')); return }
+    xhr.open('POST', `/api/v2/meetings/import/${sourceId}`)
+    xhr.responseType = 'json'
+    xhr.setRequestHeader('Authorization', `Bearer ${token}`)
+    xhr.setRequestHeader('Content-Type', 'application/json')
+    xhr.setRequestHeader('Idempotency-Key', key)
+    xhr.onload = () => {
+      if (xhr.status === 201 && xhr.response?.id) resolve(xhr.response)
+      else reject(new Error(apiError(xhr.response?.detail,xhr.status)))
+    }
+    xhr.onerror = () => reject(new Error('network'))
+    xhr.onabort = () => reject(new DOMException('Cancelled', 'AbortError'))
+    xhr.onloadend = () => signal.removeEventListener('abort', abort)
+    signal.addEventListener('abort', abort, { once: true })
+    xhr.send(JSON.stringify(info))
   })
 }
 

@@ -1,7 +1,13 @@
+import io
 import ipaddress
 import json
 import math
+import sys
 import wave
+from array import array
+from collections import Counter
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
 
@@ -11,21 +17,26 @@ MODEL = "large-v3-turbo"
 TAILNET = ipaddress.ip_network("100.64.0.0/10")
 
 
-def asr_url(value: str) -> httpx.URL:
+def asr_url(value: str, private_ips=None) -> httpx.URL:
     try:
         url = httpx.URL(value)
     except httpx.InvalidURL:
         raise ValueError("invalid remote ASR URL") from None
+    ip = ipaddress.ip_address(url.host)
+    if private_ips is None and ip not in TAILNET:
+        from .config import settings
+
+        private_ips = settings().private_provider_ips
     if (
         url.scheme not in {"http", "https"}
-        or ipaddress.ip_address(url.host) not in TAILNET
+        or (ip not in TAILNET and ip not in (private_ips or ()))
         or not url.port
         or url.path != "/v1/transcriptions"
         or url.userinfo
         or url.query
         or url.fragment
     ):
-        raise ValueError("remote ASR requires an explicit Tailnet IP, port and /v1/transcriptions")
+        raise ValueError("remote ASR requires an allowed private IP, explicit port and /v1/transcriptions")
     return url
 
 
@@ -43,35 +54,114 @@ def json_response(response):
     return json.loads(body)
 
 
+def chunk_ranges(wav, seconds):
+    """Partition PCM by exact frames, choosing a low-energy 100 ms window near each cut."""
+    rate, total = wav.getframerate(), wav.getnframes()
+    start = 0
+    while start < total:
+        end = total
+        if total - start > (seconds + 5) * rate:
+            target = start + seconds * rate
+            left = target - 3 * rate
+            wav.setpos(left)
+            pcm = array("h", wav.readframes(6 * rate))
+            if sys.byteorder != "little":
+                pcm.byteswap()
+            step = rate // 10
+            offset = min(
+                range(0, len(pcm) - step + 1, step),
+                key=lambda i: (sum(abs(x) for x in pcm[i : i + step]), abs(left + i + step // 2 - target)),
+            )
+            end = left + offset + step // 2
+        yield start, end
+        start = end
+
+
+def wav_part(path, start, end):
+    buffer = io.BytesIO()
+    with wave.open(str(path)) as src, wave.open(buffer, "wb") as dst:
+        dst.setparams(src.getparams())
+        src.setpos(start)
+        dst.writeframes(src.readframes(end - start))
+    buffer.seek(0)
+    return buffer
+
+
 class TailnetWhisper:
+    language_hint: str | None = None
     name = f"tailnet-whisper:{MODEL}"
 
-    def __init__(self, url: str):
+    def __init__(self, url: str, *, read_timeout: float = 600):
         self.url = asr_url(url)
+        self.read_timeout = read_timeout
 
     def transcribe(self, path: Path):
         from .config import settings
-        from .models_gateway import Segment
 
-        with wave.open(str(path), "rb") as wav:
-            duration = wav.getnframes() / wav.getframerate()
-        with httpx.Client(
-            timeout=httpx.Timeout(600, connect=5, pool=5), trust_env=False, follow_redirects=False
-        ) as client:
+        cfg = settings()
+        with (
+            wave.open(str(path)) as wav,
+            httpx.Client(
+                timeout=httpx.Timeout(self.read_timeout, connect=5, pool=5),
+                trust_env=False,
+                follow_redirects=False,
+            ) as client,
+        ):
+            rate, total = wav.getframerate(), wav.getnframes()
             with client.stream("GET", self.url.copy_with(path="/v1/models")) as response:
                 ids = {row["id"] for row in json_response(response)["data"]}
             if ids != {MODEL}:
                 raise ValueError("unexpected remote ASR model")
-            with (
-                path.open("rb") as audio,
-                client.stream(
-                    "POST",
-                    self.url,
-                    files={"file": ("audio.wav", audio, "audio/wav")},
-                    data={"vad_filter": "true", "beam_size": str(settings().remote_asr_beam_size)},
-                ) as response,
+            seconds = max(10, cfg.remote_asr_chunk_seconds) if cfg.remote_asr_chunk_seconds else 0
+            if (
+                not seconds
+                or total <= (seconds + 5) * rate
+                or (wav.getnchannels(), wav.getsampwidth(), rate) != (1, 2, 16000)
             ):
-                data = json_response(response)
+                with path.open("rb") as audio:
+                    return self._request(client, audio, total / rate, cfg.remote_asr_beam_size)
+
+            def part(start, end):
+                with wav_part(path, start, end) as audio:
+                    return self._request(client, audio, (end - start) / rate, cfg.remote_asr_beam_size)
+
+            languages = Counter()
+            segments = []
+            ranges = iter(chunk_ranges(wav, seconds))
+            pending = {}
+            with ThreadPoolExecutor(max_workers=cfg.remote_asr_parallel_chunks) as pool:
+                while True:
+                    while len(pending) < cfg.remote_asr_parallel_chunks:
+                        bounds = next(ranges, None)
+                        if bounds is None:
+                            break
+                        if self.checkpoint:
+                            self.checkpoint()
+                        pending[pool.submit(part, *bounds)] = bounds[0] / rate
+                    if not pending:
+                        break
+                    done, _ = wait(pending, return_when=FIRST_COMPLETED)
+                    for future in done:
+                        offset = pending.pop(future)
+                        language, local = future.result()
+                        languages[language] += sum(s.end - s.start for s in local)
+                        segments.extend(replace(s, start=s.start + offset, end=s.end + offset) for s in local)
+            return max(languages, key=lambda k: (languages[k], k)), sorted(
+                segments, key=lambda s: (s.start, s.end)
+            )
+
+    checkpoint = None
+
+    def _request(self, client, audio, duration, beam_size):
+        from .models_gateway import Segment
+
+        fields = {"vad_filter": "true", "beam_size": str(beam_size)}
+        if self.language_hint:
+            fields["language"] = self.language_hint
+        with client.stream(
+            "POST", self.url, files={"file": ("audio.wav", audio, "audio/wav")}, data=fields
+        ) as response:
+            data = json_response(response)
         language = data["language"]
         if (
             not isinstance(language, str)
@@ -88,13 +178,18 @@ class TailnetWhisper:
             if (
                 not math.isfinite(start)
                 or not math.isfinite(end)
-                or end > duration + 0.15
-                or not 0 <= start < end
                 or not isinstance(text, str)
                 or "\x00" in text
                 or len(text) > 10000
             ):
                 raise ValueError("invalid remote ASR segment")
-            if text.strip() and start < duration:
-                segments.append(Segment(start, min(duration, end), text.strip()))
+            # Whisper hallucinates on low-signal audio (silence, tones,
+            # ambience): short phrases whose end time far exceeds the real
+            # duration. Such segments are dropped or clamped, never fatal —
+            # a no-speech recording must still finish, not fail the pipeline.
+            start, end = max(0.0, start), min(duration, end)
+            if end <= start:
+                continue
+            if text.strip():
+                segments.append(Segment(start, end, text.strip()))
         return language, sorted(segments, key=lambda item: (item.start, item.end))

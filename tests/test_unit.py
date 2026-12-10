@@ -12,7 +12,7 @@ from openlife.models_gateway import vectors
 def wav(path, seconds):
     with wave.open(str(path), "wb") as file:
         file.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
-        file.writeframes(b"\x00\x00" * 8000 * seconds)
+        file.writeframes(b"\x01\x10\xff\xef" * 4000 * seconds)
     return path
 
 

@@ -70,6 +70,7 @@ class Attempt:
                 # The original connection/claim was lost before this independent write.
                 return None
             if not row.cancel_requested:
+                row.started_at = row.started_at or now()
                 row.attempt += 1  # Durable even if the worker dies before settling the recording.
                 observe(row, "normalizing")
             return cls(bind, recording_id, row.run_id, row.attempt, row.cancel_requested)

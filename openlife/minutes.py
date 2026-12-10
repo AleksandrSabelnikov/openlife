@@ -94,8 +94,9 @@ def draft(session, user, recording_id):
     }
 
 
-def word_bytes(doc):
+def word_bytes(doc, style="classic"):
     ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+    rel_ns = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
     ET.register_namespace("w", ns)
 
     def el(parent, tag, **attrs):
@@ -103,30 +104,113 @@ def word_bytes(doc):
 
     root = ET.Element(f"{{{ns}}}document")
     body = el(root, "body")
+    links = ET.Element("Relationships", xmlns="http://schemas.openxmlformats.org/package/2006/relationships")
 
-    def paragraph(text, size="22", bold=False):
-        p = el(body, "p")
-        el(el(p, "pPr"), "spacing", after="110")
-        r = el(p, "r")
+    compact = style == "compact"
+
+    def paragraph(
+        text,
+        size="22",
+        bold=False,
+        color="242424",
+        keep_next=False,
+        band=False,
+        url=None,
+        parent=body,
+        rule=False,
+    ):
+        p = el(parent, "p")
+        props = el(p, "pPr")
+        if keep_next:
+            el(props, "keepNext")
+        if rule:
+            el(el(props, "pBdr"), "bottom", val="single", sz="6", space="6", color="252525")
+        if band:
+            el(props, "shd", val="clear", fill="242424" if band == "dark" else "F1F1F1")
+        el(props, "spacing", after="70" if compact else "140")
+        if band:
+            el(props, "ind", left="180", right="180")
+        if url:
+            rel_id = f"rId{len(links) + 1}"
+            ET.SubElement(
+                links,
+                "Relationship",
+                Id=rel_id,
+                Type=rel_ns + "/hyperlink",
+                Target=url,
+                TargetMode="External",
+            )
+            anchor = ET.SubElement(p, f"{{{ns}}}hyperlink", {f"{{{rel_ns}}}id": rel_id})
+        else:
+            anchor = p
+        r = el(anchor, "r")
         style = el(r, "rPr")
+        el(style, "rFonts", ascii="Calibri", hAnsi="Calibri", cs="Calibri")
         if bold:
             el(style, "b")
+        el(style, "color", val=color)
         el(style, "sz", val=size)
+        if url:
+            el(style, "u", val="single")
         el(r, "t").text = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]", "", text)
 
-    paragraph(doc["title"], "36", True)
-    paragraph(doc["note"])
+    def table(headers, rows, widths):
+        tbl = el(body, "tbl")
+        props = el(tbl, "tblPr")
+        el(props, "tblW", type="pct", w="5000")
+        if headers:
+            borders = el(props, "tblBorders")
+            for edge in ("top", "left", "bottom", "right", "insideH", "insideV"):
+                el(borders, edge, val="single", sz="4", color="DDDDDD")
+        grid = el(tbl, "tblGrid")
+        for width in widths:
+            el(grid, "gridCol", w=width)
+        values = ([headers] if headers else []) + rows
+        for index, row in enumerate(values):
+            tr = el(tbl, "tr")
+            head = bool(headers) and index == 0
+            if head:
+                el(el(tr, "trPr"), "tblHeader")
+            for i, cell in enumerate(row):
+                tc = el(tr, "tc")
+                cell_props = el(tc, "tcPr")
+                el(cell_props, "tcW", w=widths[i], type="dxa")
+                if head:
+                    el(cell_props, "shd", val="clear", fill="242424")
+                for line in cell.splitlines() or [""]:
+                    paragraph(line, "19", bold=head, color="FFFFFF" if head else "242424", parent=tc)
+
+    if doc.get("label"):
+        paragraph(doc["label"], "21", True, keep_next=True, rule=True)
+    paragraph(doc["title"], "28" if compact else "40", True, keep_next=True)
+    paragraph(doc["note"], "19", color="515A64")
+    if doc.get("facts"):
+        table([], doc["facts"], ["4700", "4700"])
     for section in doc["sections"]:
-        if not section["items"]:
+        if not section["items"] and not section.get("rows"):
             continue
-        paragraph(section["title"], "28", True)
+        paragraph(section["title"], "23" if compact else "27", True, keep_next=True)
+        if section.get("highlight"):
+            paragraph("Ключевой фрагмент", "18", True, keep_next=True, band=True)
+            paragraph(section["highlight"], "22", True, band=True)
+        if section.get("rows"):
+            table(section["headers"], section["rows"], ["5100", "2700", "1600"])
         for item in section["items"]:
-            paragraph((item["status"] + ": " if item["status"] else "") + item["text"])
+            url = item.get("url")
+            paragraph(
+                (item["status"] + ": " if item["status"] else "") + item["text"],
+                "18" if url else "22",
+                color="555555" if url else "242424",
+                url=url,
+            )
         if section["limited"]:
             paragraph("Приведена выборка; полный текст — в расшифровке.", "18")
+    if doc.get("closing"):
+        paragraph(doc["closing"], "18", color="555555", rule=True)
     sect = el(body, "sectPr")
     el(sect, "pgSz", w="11906", h="16838")
-    el(sect, "pgMar", top="1134", right="1134", bottom="1134", left="1134")
+    margin = "850" if compact else "1134"
+    el(sect, "pgMar", top=margin, right=margin, bottom=margin, left=margin)
     data = BytesIO()
     with ZipFile(data, "w", ZIP_DEFLATED) as z:
         z.writestr(
@@ -141,6 +225,10 @@ def word_bytes(doc):
             '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
         )
         z.writestr("word/document.xml", ET.tostring(root, encoding="utf-8", xml_declaration=True))
+        if len(links):
+            z.writestr(
+                "word/_rels/document.xml.rels", ET.tostring(links, encoding="utf-8", xml_declaration=True)
+            )
     return data.getvalue()
 
 

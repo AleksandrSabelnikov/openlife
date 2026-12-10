@@ -4,15 +4,107 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
     <meta name="description" content="OpenLife — память о ваших разговорах: запись, расшифровка, решения и поручения." />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="theme-color" content="#101113" />
+    <link rel="icon" type="image/svg+xml" sizes="any" href="/favicon.svg?v=audio-lines" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="theme-color" content="#101011" />
     <title>OpenLife</title>
-    <link rel="preload" as="font" type="font/woff2" crossorigin href="/fonts/onest-cyrillic.woff2" />
-    <link rel="preload" as="font" type="font/woff2" crossorigin href="/fonts/onest-latin.woff2" />
+    <link rel="preload" as="font" type="font/woff2" crossorigin href="/fonts/inter-cyrillic.woff2" />
+    <link rel="preload" as="font" type="font/woff2" crossorigin href="/fonts/inter-latin.woff2" />
     <link rel="preload" as="font" type="font/woff2" crossorigin href="/fonts/jbmono-cyrillic.woff2" />
     <script src="/theme.js"></script>
+    <style>
+      /* OpenLife boot scene (spec §boot): the brand lockup — the mark
+         draws itself in as a single stroke (the same three brand paths,
+         stroked, no fill), then the wordmark reveals left-to-right with a
+         controlled mask edge. Self-contained on purpose: it must paint
+         before the app bundle loads. Tokens mirror styles.css. */
+      :root { --boot-bg: #111111; --boot-ink: #f5f5f5; }
+      :root[data-theme='light'] { --boot-bg: #e5e5e7; --boot-ink: #101010; }
+      html, body { margin: 0; background: var(--boot-bg); }
+      /* The noscript note must read even when the app CSS never loads
+         (JavaScript is off, so the preloaded stylesheet is never applied). */
+      noscript { display: block; padding: 1rem; color: var(--boot-ink); font: 14px/1.5 system-ui, sans-serif; }
+      #ol-boot {
+        position: fixed; inset: 0; z-index: 9999;
+        display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px;
+        background: var(--boot-bg);
+        pointer-events: none; /* never blocks the app underneath */
+        transition: opacity 220ms ease;
+      }
+      #ol-boot.done { opacity: 0; }
+      /* Brand lockup: the mark draws itself in (one line, no fill — the
+         same three brand paths as openlife-mark-*.svg, stroked), then the
+         wordmark reveals with the controlled mask edge. The scene never
+         holds for the animation: boot.js fades it on openlife:ready. */
+      .ol-lockup { display: flex; align-items: center; gap: 14px; }
+      .ol-mark { width: 76px; flex: none; color: var(--boot-ink); }
+      .ol-stroke {
+        stroke-dasharray: 1; stroke-dashoffset: 1;
+        animation: ol-draw 900ms cubic-bezier(0.65, 0, 0.35, 1) forwards;
+      }
+      .ol-stroke-2 { animation-delay: 300ms; animation-duration: 620ms; }
+      .ol-stroke-3 { animation-delay: 520ms; animation-duration: 500ms; }
+      @keyframes ol-draw { to { stroke-dashoffset: 0; } }
+      .ol-word {
+        display: grid; width: 280px; aspect-ratio: 693.6 / 189.4;
+        /* The reveal: an invisible edge sweeps the wordmark left to right.
+           fill-mode forwards keeps the full name still on long loads. */
+        clip-path: inset(0 100% 0 0);
+        animation: ol-reveal 760ms cubic-bezier(0.45, 0, 0.2, 1) 420ms forwards;
+      }
+      .ol-word img { grid-area: 1 / 1; width: 100%; height: 100%; display: block; }
+      /* Monochrome theme variants of the SAME brand wordmark:
+         white word on the dark background, black on light. */
+      .ol-word .theme-img--black { display: none; }
+      :root[data-theme='light'] .ol-word .theme-img--white { display: none; }
+      :root[data-theme='light'] .ol-word .theme-img--black { display: block; }
+      @keyframes ol-reveal {
+        from { clip-path: inset(0 100% 0 0); }
+        to { clip-path: inset(0 0 0 0); }
+      }
+      #ol-boot .ol-boot-error { display: none; text-align: center; }
+      #ol-boot.error .ol-boot-error { display: block; }
+      #ol-boot .ol-boot-msg { margin: 0; color: var(--boot-ink); opacity: 0.75; font: 14px/1.5 -apple-system, 'Segoe UI', system-ui, sans-serif; }
+      #ol-boot button {
+        pointer-events: auto; cursor: pointer;
+        margin-top: 4px; padding: 9px 22px; min-height: 44px;
+        border-radius: 100px; border: 1px solid color-mix(in srgb, var(--boot-ink) 30%, transparent);
+        background: transparent; color: var(--boot-ink);
+        font: 500 14px/1 -apple-system, 'Segoe UI', system-ui, sans-serif;
+      }
+      #ol-boot button:hover { background: color-mix(in srgb, var(--boot-ink) 8%, transparent); }
+      @media (max-width: 640px) { .ol-word { width: 190px; } .ol-mark { width: 54px; } .ol-lockup { gap: 10px; } }
+      @media (prefers-reduced-motion: reduce) {
+        #ol-boot { transition: none; }
+        .ol-stroke { animation: none; stroke-dashoffset: 0; }
+        .ol-word { animation: none; clip-path: none; }
+      }
+    </style>
   </head>
   <body>
+    <div id="ol-boot" aria-hidden="true">
+      <div class="ol-lockup">
+        <svg class="ol-mark" viewBox="21 14 325 249" aria-hidden="true" focusable="false">
+          <g transform="translate(-7 -11)" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">
+            <path class="ol-stroke" pathLength="1"
+                  d="M60 197 C40 186 30 166 30 140 V122 C30 69 73 27 126 27 H222 C262 27 294 56 294 96 C294 136 261 168 221 168 C195 168 176 151 150 151 C121 151 98 175 98 202 V230 L71 258 V202 C71 159 106 124 150 124 C184 124 202 141 222 141 C247 141 266 120 266 96 C266 73 247 56 222 56 H126 C88 56 58 86 58 123 V140 C58 152 61 161 67 168 C63 178 61 187 60 197 Z"/>
+            <path class="ol-stroke ol-stroke-2" pathLength="1"
+                  d="M71 203 C71 159 106 124 150 124 C184 124 202 141 222 141 C238 141 249 134 258 122 L279 139 C265 157 244 168 221 168 C195 168 176 151 150 151 C121 151 98 175 98 202 V230 L71 258 Z"/>
+            <path class="ol-stroke ol-stroke-3" pathLength="1"
+                  d="M298 78 C329 88 351 119 351 153 C351 201 312 240 263 240 H137 C120 240 111 245 86 266 C79 272 71 269 71 259 V203 H98 V231 C109 220 122 213 137 213 H263 C297 213 324 186 324 153 C324 136 318 122 307 110 C307 99 304 87 298 78 Z"/>
+          </g>
+        </svg>
+        <div class="ol-word">
+        <img src="/openlife-word-white.svg" alt="" class="theme-img--white" />
+        <img src="/openlife-word-black.svg" alt="" class="theme-img--black" />
+      </div>
+      </div>
+      <div class="ol-boot-error">
+        <p class="ol-boot-msg">Не удалось загрузить приложение.</p>
+        <button type="button" class="ol-boot-retry">Перезагрузить</button>
+      </div>
+    </div>
+    <script src="/boot.js"></script>
     <div id="root"></div>
     <noscript>Для записи, загрузки аудио и получения протокола включите JavaScript в браузере.</noscript>
     <script type="module" src="/src/main.tsx"></script>

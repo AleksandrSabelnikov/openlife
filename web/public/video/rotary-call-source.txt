@@ -1,0 +1,7 @@
+rotary-call.mp4 / rotary-call.webp
+A Female Person Answering a Telephone — MART PRODUCTION, Pexels.
+https://www.pexels.com/video/a-female-person-answering-a-telephone-8869788/
+https://www.pexels.com/license/
+Edited: resized to 1280px, audio removed, poster extracted.
+rotary-call-loop.mp4: source frames 100–303 forward, then 302–101 backward (25 fps).
+Both the direction change and the loop seam use adjacent frames without repeating an endpoint.

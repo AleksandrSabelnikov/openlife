@@ -41,6 +41,10 @@ def test_audio_to_grounded_answer(filename, sha256, expected, question):
         assert client.get("/readyz").status_code == 200
         auth, _ = account(client)
         consent(client, auth)
+        scope = client.get("/api/v2/asr/config", headers=auth).raise_for_status().json()["scope"]
+        client.put(
+            "/api/v2/asr/consent", headers=auth, json={"accepted": True, "scope": scope}
+        ).raise_for_status()
         key = uuid4().hex
         result = upload(client, auth, data, key)
         assert result.status_code == 202, result.text
@@ -56,12 +60,21 @@ def test_audio_to_grounded_answer(filename, sha256, expected, question):
                 time.sleep(2)
             assert row["status"] == "ready", row
             transcript = client.get(f"{path}/transcript", headers=auth).json()
-            assert transcript["provider"].startswith("faster-whisper:")
+            assert transcript["provider"].startswith("tailnet-whisper:")
             assert transcript["language"] == "en"
             assert any(
                 expected in item["text"].lower() and item["end"] > item["start"]
                 for item in transcript["segments"]
             ), transcript
+            for seg in transcript["segments"]:
+                assert (
+                    client.post(
+                        f"/api/v2/conversations/{rid}/memory",
+                        headers=auth,
+                        json={"segment_id": seg["id"], "quote": seg["text"]},
+                    ).status_code
+                    == 200
+                )
             events = client.get("/api/v1/timeline", headers=auth).json()
             assert events and all(item["evidence"] == "reported_speech" for item in events)
             memories = client.get("/api/v1/memories", headers=auth).json()

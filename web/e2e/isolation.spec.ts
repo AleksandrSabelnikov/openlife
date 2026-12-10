@@ -1,24 +1,8 @@
 import { expect, test } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
-import { CORPUS, register, tokenOf } from './helpers'
+import { CORPUS, register, tokenOf, uploadAndOpen } from './helpers'
 
 const url = process.env.OPENLIFE_E2E_URL ?? 'http://localhost:8080'
-
-async function uploadAndWait(page: import('@playwright/test').Page, file: string): Promise<string> {
-  await page.goto(`${url}/app/upload`)
-  await page.getByLabel('Аудиофайл').setInputFiles(file)
-  // Consent is granted during onboarding; the privacy state loads asynchronously,
-  // so wait for the settled state — the upload button enabled.
-  await expect(page.getByRole('button', { name: 'Загрузить', exact: true })).toBeEnabled({ timeout: 15000 })
-  const receipt = page.waitForResponse(r => r.request().method() === 'POST' && r.url().endsWith('/api/v1/recordings'))
-  await page.getByRole('button', { name: 'Загрузить', exact: true }).click()
-  expect((await receipt).status()).toBe(202)
-  const token = await tokenOf(page)
-  const id = ((await (await page.request.get(`${url}/api/v1/recordings`, { headers: { Authorization: `Bearer ${token}` } })).json()) as { id: string }[])[0].id
-  const doc = page.getByRole('region', { name: 'Черновик протокола' })
-  await expect(doc.getByRole('button', { name: 'Скачать DOCX' })).toBeEnabled({ timeout: 165000 })
-  return id
-}
 
 test('two users are fully isolated: lists, detail API, transcripts', async ({ browser }) => {
   test.setTimeout(420000)
@@ -27,7 +11,7 @@ test('two users are fully isolated: lists, detail API, transcripts', async ({ br
   const ctxB = await browser.newContext(); const pageB = await ctxB.newPage()
 
   await register(pageA, `${randomUUID()}@iso-a.example.test`)
-  const idA = await uploadAndWait(pageA, file)
+  const idA = await uploadAndOpen(pageA, file)
 
   await register(pageB, `${randomUUID()}@iso-b.example.test`)
   await pageA.goto(`${url}/app/conversations`)
@@ -36,7 +20,7 @@ test('two users are fully isolated: lists, detail API, transcripts', async ({ br
   await expect(pageA.locator('.conv-card')).toHaveCount(1)
   await expect(pageB.locator('.conv-card')).toHaveCount(0)
 
-  const idB = await uploadAndWait(pageB, file)
+  const idB = await uploadAndOpen(pageB, file)
   const tokenB = await tokenOf(pageB)
 
   // B's list shows exactly one conversation; A's detail is unreachable for B.

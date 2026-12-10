@@ -41,16 +41,16 @@ test('password change works and the old password stops working', async ({ page }
   expect(newLogin.status()).toBe(200)
 })
 
-test('self-hosted password reset: forgot returns a token, reset applies it', async ({ page }) => {
+test('local test password reset exchanges a code for a scoped token', async ({ page }) => {
   const email = `${randomUUID()}@reset.example.test`
   const pass = randomUUID()
   const newPass = randomUUID()
   await expect((await page.request.post(`${url}/api/v1/auth/register`, { data: { email, password: pass } })).status()).toBe(201)
-  const forgot = await page.request.post(`${url}/api/v1/auth/forgot`, { data: { email } })
-  expect(forgot.status()).toBe(202)
-  const body = await forgot.json() as { reset_token?: string }
-  // SMTP is not configured in this stack: the self-hosted mechanism returns the token.
-  expect(body.reset_token).toBeTruthy()
+  const sent = await page.request.post(`${url}/api/v1/auth/otp`, {data:{email,purpose:'reset'}})
+  expect(sent.status()).toBe(202)
+  const verified = await page.request.post(`${url}/api/v1/auth/reset/verify`, {data:{email,code:(await sent.json()).code}})
+  expect(verified.ok()).toBe(true)
+  const body = await verified.json()
   const reset = await page.request.post(`${url}/api/v1/auth/reset`, { data: { token: body.reset_token, password: newPass } })
   expect(reset.status()).toBe(200)
   const login = await page.request.post(`${url}/api/v1/auth/login`, { data: { email, password: newPass } })

@@ -1,0 +1,9 @@
+# Как отправить изменение с проверками
+
+1. Создайте ветку от актуального `main`: `git switch -c feature/название`.
+2. Для локальных проверок нужны Git, uv, Node 22, FFmpeg и Docker. Установите зависимости: `uv sync --locked --python 3.12` и `npm --prefix web ci`.
+3. Один раз в своём клоне включите `git config --local core.hooksPath .githooks`. Если у вас уже есть собственные hooks, вызовите `bash scripts/check-fast.sh` из существующего `pre-push`.
+4. Отметьте только файлы вашей задачи (`git add <файл>`), проверьте `git diff --cached`, сделайте commit и `git push -u origin HEAD`. Перед push запускаются Ruff, проверка форматирования, backend unit-тесты, скан секретов, сборка Web и Vitest. Любая ошибка останавливает push. Отдельный запуск: `bash scripts/check-fast.sh`.
+5. Откройте pull request в `main`. GitHub Actions повторяет fast-проверки уже для отправленного кода. Для обязательного контроля владелец репозитория один раз настраивает **Settings → Rules → Rulesets → main**: Require a pull request before merging, Require status checks to pass → `fast`. Выберите проверку после первого запуска workflow. Локальный hook сам по себе не защищает `main`.
+
+Для изменений API и БД: `bash scripts/test-free-core.sh -q` на одноразовых томах. Проверка с настоящим ASR, SMTP и восстановлением описана в [руководстве Free V1](deploy/FREE_V1.md); выполняйте её в разрешённом тестовом контуре. Отправка кода не выкладывает сервис автоматически.

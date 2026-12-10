@@ -7,11 +7,22 @@ from sqlalchemy.orm import Session
 
 from .config import settings
 from .db import engine
+from .meeting_models import Meeting
 from .models import Notification, Recording
-from .pipeline import process
+from .pipeline import process_with_task_count
 from .technical import log
 
 dramatiq.set_broker(RedisBroker(url=settings().redis_url.get_secret_value(), namespace="openlife"))
+
+
+@dramatiq.actor(queue_name="audio", max_retries=0)
+def health_probe():
+    from redis import Redis
+
+    with Redis.from_url(
+        settings().redis_url.get_secret_value(), socket_timeout=2, socket_connect_timeout=2
+    ) as redis:
+        redis.set("openlife:health:worker", "1", ex=90)
 
 
 @dramatiq.actor(queue_name="audio", max_retries=0, time_limit=3_600_000)
@@ -20,7 +31,7 @@ def process_audio(record_id: str):
     status, error, tasks_created, user_id = None, None, 0, None
     try:
         with Session(engine()) as session, session.begin():
-            result = process(session, uid)
+            result = process_with_task_count(session, uid)
             if result:
                 status, error, tasks_created = result
                 user_id = session.scalar(select(Recording.user_id).where(Recording.id == uid))
@@ -42,7 +53,14 @@ def process_audio(record_id: str):
 def notify(recording_id: UUID, user_id, kind: str, payload: dict):
     try:
         with Session(engine()) as session, session.begin():
-            session.add(Notification(user_id=user_id, kind=kind, payload=payload))
+            corporate = session.get(Meeting, recording_id) is not None
+            session.add(
+                Notification(
+                    user_id=user_id, kind=kind, payload={**payload, "recording_id": str(recording_id)}
+                )
+            )
+        if corporate:
+            return  # Meetings proposals are not forwarded to a personal webhook.
         from .webhook import deliver
 
         deliver(user_id, kind, {"recording_id": str(recording_id), **payload})

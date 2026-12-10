@@ -29,11 +29,19 @@ export type Theme = 'dark' | 'light' | 'system'
 
 export function loadTheme(): Theme {
   const value = localStorage.getItem(THEME_KEY)
-  return value === 'light' || value === 'system' ? value : 'dark'
+  return value === 'dark' || value === 'light' || value === 'system' ? value : 'light'
 }
 
 export function applyTheme(theme: Theme) {
+  // Crossfade window: the class eases surface colors for 300ms and is then
+  // removed, so the transition cost never persists. On first boot the
+  // theme is resolved before paint (theme.js), so the fade is invisible.
+  const root = document.documentElement
+  root.classList.add('theme-fade')
+  window.setTimeout(() => root.classList.remove('theme-fade'), 320)
   const resolved = theme === 'system' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : theme
   document.documentElement.dataset.theme = resolved
   localStorage.setItem(THEME_KEY, theme)
+  // Widgets outside the settings page (sidebar theme toggle) stay in sync.
+  window.dispatchEvent(new Event('openlife:themechange'))
 }

@@ -1,60 +1,78 @@
-import { useCallback, useEffect, useState } from 'react'
+import { SectionSkeleton } from './motion/components'
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
+import { motion } from 'motion/react'
+import { AudioLines } from 'lucide-react'
 import { request, v2, type NotificationItem, type Profile } from './api'
 import { applyTheme, clearSession, loadSession, loadTheme, saveSession } from './session'
 import { match, navigate, usePath } from './router'
-import { OpMark, Wordmark } from './brand'
-import { Icon } from './icons'
-import { recorder } from './recorder'
+import { Icon, type IconName } from './icons'
 import { SearchModal } from './search'
-import { Landing, LegalPage } from './features/site'
-import { ForgotPasswordPage, LoginPage, OnboardingPage, RegisterPage, ResetPasswordPage } from './features/auth'
-import { TodayPage } from './features/today'
+import { LegalPage } from './features/site'
+import { AuthPage } from './features/entry/AuthPage'
+import { Welcome } from './features/welcome'
+const TodayPage = lazy(() => import('./features/today').then(m => ({ default: m.TodayPage })))
 import { ConversationsPage } from './features/conversations'
 import { ConversationDetail } from './features/detail'
 import { UploadPage } from './features/upload'
-import { RecorderPage } from './features/record'
-import { MemoryPage } from './features/memory'
-import { TasksPage } from './features/tasks'
-import { AiPage } from './features/ai'
+const RecorderPage = lazy(() => import('./features/record').then(m => ({ default: m.RecorderPage })))
+const MemoryPage = lazy(() => import('./features/memory').then(m => ({default:m.MemoryPage})))
 import { SettingsPage } from './features/settings'
-import { AdminPage } from './features/admin'
+const AdminPage = lazy(() => import('./features/admin').then(m => ({ default: m.AdminPage })))
+const PlaygroundPage = import.meta.env.DEV ? lazy(() => import('./features/playground').then(m => ({ default: m.PlaygroundPage }))) : null
 
-const NAV = [
-  { to: '/app', label: 'Сегодня' },
-  { to: '/app/conversations', label: 'Разговоры' },
-  { to: '/app/upload', label: 'Загрузка' },
-  { to: '/app/record', label: 'Запись' },
-  { to: '/app/memory', label: 'Память' },
-  { to: '/app/tasks', label: 'Задачи' },
-  { to: '/app/ai', label: 'Диалоги' },
-  { to: '/app/settings', label: 'Настройки' },
+// The left sidebar carries every section; it collapses to an icon rail on
+// desktop (preference persisted). Upload and record stay reachable as
+// functional actions (Today page, conversation archive).
+const NAV: Array<{ to: string; label: string; icon: IconName }> = [
+  { to: '/app', label: 'Главная', icon: 'home' },
+  { to: '/app/conversations', label: 'Разговоры', icon: 'chat' },
+  { to: '/app/favorites', label: 'Избранное', icon: 'bookmark' },
 ]
-
 export function App() {
+  const [picked, setPicked] = useState<File[]>([])
   const path = usePath()
+  const startUpload = (files: File[]) => { setPicked(files); navigate('/app/upload') }
   const [token, setToken] = useState<string>(() => loadSession()?.token ?? '')
   const [profile, setProfile] = useState<Profile | null>(null)
-  const [profileVer, setProfileVer] = useState(0)
   const [searchOpen, setSearchOpen] = useState(false)
+  const [navOpen, setNavOpen] = useState(false)
+  const [collapsed, setCollapsed] = useState<boolean>(() => localStorage.getItem('openlife.sidebar') === 'collapsed')
+  const [isDesktop, setIsDesktop] = useState<boolean>(() => matchMedia('(min-width: 901px)').matches)
 
-  useEffect(() => { applyTheme(loadTheme()) }, [])
-
-  // Login events from the auth screens persist the token across refreshes.
   useEffect(() => {
-    const onLogin = (e: Event) => {
-      const t = (e as CustomEvent).detail as string
-      saveSession(t); setToken(t)
-    }
-    window.addEventListener('openlife:login', onLogin)
-    return () => window.removeEventListener('openlife:login', onLogin)
+    applyTheme(loadTheme())
+    if (localStorage.getItem('openlife.bg') === 'off') document.documentElement.dataset.bg = 'off'
   }, [])
+
+  // The sidebar collapse preference persists across refreshes.
+  useEffect(() => { localStorage.setItem('openlife.sidebar', collapsed ? 'collapsed' : 'expanded') }, [collapsed])
+
+  // The toast stack docks at the center of the right panel, whose left edge
+  // follows the sidebar (240px expanded / 72px rail / none on mobile).
+  // Publish the state on <html> so the CSS can place the stack.
+  useEffect(() => {
+    document.documentElement.dataset.toastAnchor = isDesktop ? (collapsed ? 'rail' : 'wide') : 'mobile'
+  }, [collapsed, isDesktop])
+
+  // The rail only applies on desktop; on mobile the sidebar is a drawer.
+  useEffect(() => {
+    const mq = matchMedia('(min-width: 901px)')
+    const onChange = () => setIsDesktop(mq.matches)
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }, [])
+
+  const enter = (value: string) => {
+    saveSession(value); setToken(value)
+    if (!path.startsWith('/app') && path !== '/admin') navigate('/app', true)
+  }
 
   const logout = useCallback(async () => {
     try { await request('/auth/logout', token, { method: 'POST' }) } catch { /* token is dropped anyway */ }
     clearSession(); setToken(''); setProfile(null); navigate('/')
   }, [token])
 
-  // Profile drives the onboarding redirect and the admin link.
+  // Profile supplies the account menu and operator navigation.
   useEffect(() => {
     if (!token) { setProfile(null); return }
     const c = new AbortController()
@@ -62,12 +80,7 @@ export function App() {
       .then(p => { if (!c.signal.aborted) setProfile(p) })
       .catch(() => { if (!c.signal.aborted) setProfile({ name: null, email: '', is_admin: false, onboarding: 4, email_verified: false }) })
     return () => c.abort()
-  }, [token, profileVer])
-
-  const onboardingDone = useCallback(() => {
-    setProfile(p => (p ? { ...p, onboarding: 4 } : p))
-    setProfileVer(n => n + 1)
-  }, [])
+  }, [token])
 
   // Ctrl+K / Cmd+K opens global search; Esc closes it.
   useEffect(() => {
@@ -81,50 +94,59 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [token])
 
-  // New users walk the four onboarding steps before the app.
-  useEffect(() => {
-    if (!token || !profile) return
-    if (profile.onboarding >= 4) return
-    if (path.startsWith('/onboarding')) return
-    if (!path.startsWith('/app') && path !== '/admin') return
-    navigate('/onboarding', true)
-  }, [token, profile, path])
-
   const cleanPath = path.split('?')[0]
-  const resetToken = new URLSearchParams(path.split('?')[1] ?? '').get('token')
 
+  useEffect(() => { if (cleanPath !== '/app/upload') setPicked([]) }, [cleanPath])
+
+  // The marketing landing is gone: "/" is the login screen itself, so a
+  // signed-in visitor hitting it goes straight to the app.
+  useEffect(() => {
+    if (token && cleanPath === '/app/live') navigate('/app/record', true)
+    else if (token && cleanPath === '/app/devices') navigate('/app/settings', true)
+    else if (token && (cleanPath === '/' || cleanPath === '/onboarding')) navigate('/app', true)
+  }, [token, cleanPath])
+
+  // The mobile drawer closes on route change and on Escape.
+  useEffect(() => { setNavOpen(false) }, [cleanPath])
+  useEffect(() => {
+    if (!navOpen) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setNavOpen(false) }
+    window.addEventListener('keydown', onKey)
+    const prev = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = prev }
+  }, [navOpen])
+
+  // Unauthenticated visitors get the entry screens on this port (8080 is the
+  // single auth front since 09.12.2026); legal pages stay reachable for
+  // direct links.
   let page: React.ReactNode
+  if (cleanPath === '/welcome') return <Welcome done={() => navigate(token ? '/app' : '/', true)} />
   if (!token) {
-    page =
-      cleanPath === '/' ? <Landing />
-      : cleanPath === '/login' ? <LoginPage />
-      : cleanPath === '/register' ? <RegisterPage />
-      : cleanPath === '/forgot-password' ? <ForgotPasswordPage />
-      : cleanPath === '/reset-password' ? <ResetPasswordPage tokenFromUrl={resetToken} />
-      : cleanPath === '/terms' ? <LegalPage kind="terms" />
-      : cleanPath === '/privacy-policy' ? <LegalPage kind="privacy" />
-      : cleanPath === '/contact' ? <LegalPage kind="contact" />
-      : <Landing loggedIn={false} />
+    if (cleanPath === '/terms') page = <LegalPage kind="terms" />
+    else if (cleanPath === '/privacy-policy') page = <LegalPage kind="privacy" />
+    else if (cleanPath === '/contact') page = <LegalPage kind="contact" />
+    else page = <AuthPage done={enter} />
     return <>{page}</>
   }
 
-  const wide = cleanPath.startsWith('/app/conversations/') || cleanPath.startsWith('/app/upload')
+  const wide = cleanPath === '/app' || cleanPath === '/app/settings' || cleanPath.startsWith('/app/conversations/') || cleanPath.startsWith('/app/upload')
   const conversationMatch = match('/app/conversations/:id', cleanPath)
   page =
-    cleanPath === '/' ? <Landing loggedIn />
-    : cleanPath === '/onboarding' ? <OnboardingPage token={token} onComplete={onboardingDone} />
-    : cleanPath === '/app' ? <TodayPage token={token} />
+    cleanPath === '/' ? <TodayPage onFiles={startUpload} token={token} />
+    : cleanPath === '/app' ? <TodayPage onFiles={startUpload} token={token} />
     : cleanPath === '/app/conversations' ? <ConversationsPage token={token} />
+    : cleanPath === '/app/favorites' ? <ConversationsPage key="favorites" token={token} favorites />
     : conversationMatch ? (
       <ConversationDetail key={conversationMatch.id} token={token} id={conversationMatch.id} />
     )
-    : cleanPath === '/app/upload' ? <UploadPage token={token} onLogout={() => void logout()} />
+    : cleanPath === '/app/upload' ? <UploadPage initialFiles={picked} token={token} onLogout={() => void logout()} />
     : cleanPath === '/app/record' ? <RecorderPage token={token} onOpenRecorded={id => navigate(`/app/conversations/${id}`)} />
-    : cleanPath === '/app/memory' ? <MemoryPage token={token} />
-    : cleanPath === '/app/tasks' ? <TasksPage token={token} />
-    : cleanPath === '/app/ai' ? <AiPage token={token} />
+    : cleanPath === '/app/timeline' ? <ConversationsPage token={token} />
     : cleanPath === '/app/settings' ? <SettingsPage token={token} onLogout={() => void logout()} onProfile={setProfile} />
+    : cleanPath === '/app/settings/memory' ? <MemoryPage token={token}/>
     : cleanPath === '/admin' ? <AdminPage token={token} />
+    : cleanPath === '/design-system' && PlaygroundPage ? <PlaygroundPage />
     : cleanPath === '/terms' ? <LegalPage kind="terms" />
     : cleanPath === '/privacy-policy' ? <LegalPage kind="privacy" />
     : cleanPath === '/contact' ? <LegalPage kind="contact" />
@@ -132,14 +154,28 @@ export function App() {
 
   return (
     <>
-      <div className="app-shell">
-        <TopBar token={token} profile={profile} path={cleanPath}
-          onSearch={() => setSearchOpen(true)} onLogout={() => void logout()} />
-        <main className="content">
-          <div className={wide ? 'wide' : undefined}>{page}</div>
-        </main>
+      {navOpen && <div className="sidebar-scrim" aria-hidden onClick={() => setNavOpen(false)} />}
+      <div className={'app-shell' + (navOpen ? ' sidebar-open' : '')}>
+        <Sidebar
+          path={cleanPath} profile={profile}
+          collapsed={collapsed} isDesktop={isDesktop}
+          onToggle={() => setCollapsed(v => !v)}
+          onNavigate={() => setNavOpen(false)}
+          onSearch={() => setSearchOpen(true)}
+          onLogout={() => void logout()} />
+        <div className="app-main">
+          <TopBar token={token} path={cleanPath} onSearch={() => setSearchOpen(true)} onMenu={() => setNavOpen(v => !v)} />
+          <main className="content">
+            <div className={wide ? 'wide' : undefined}>
+              <div key={cleanPath} className="route-view"><Suspense fallback={<SectionSkeleton />}>{page}</Suspense></div>
+            </div>
+          </main>
+        </div>
       </div>
       <SearchModal token={token} open={searchOpen} onClose={() => setSearchOpen(false)} />
+      {cleanPath === '/app' && profile?.onboarding === 0 && <Welcome token={token} done={() => {
+        setProfile(p => p && {...p, onboarding: 4})
+      }}/>}
     </>
   )
 }
@@ -149,31 +185,27 @@ function NotFound() {
     <div className="empty" style={{ maxWidth: 680 }}>
       <h1 style={{ fontSize: '2rem' }}>404</h1>
       <p>Такой страницы нет.</p>
-      <div className="line-actions"><button className="solid" onClick={() => navigate('/app')}>К «Сегодня»</button></div>
+      <div className="line-actions"><button className="solid" onClick={() => navigate('/app')}>К «Главная»</button></div>
     </div>
   )
 }
 
-function TopBar({ token, profile, path, onSearch, onLogout }: {
-  token: string; profile: Profile | null; path: string
-  onSearch: () => void; onLogout: () => void
+function TopBar({ token, path, onSearch, onMenu }: {
+  token: string
+  path: string
+  onSearch: () => void; onMenu: () => void
 }) {
-  const [menuOpen, setMenuOpen] = useState(false)
   const [notifs, setNotifs] = useState<NotificationItem[]>([])
   const [unread, setUnread] = useState(0)
   const [bellOpen, setBellOpen] = useState(false)
-  const [rec, setRec] = useState(recorder.snapshot)
-
-  useEffect(() => recorder.subscribe(setRec), [])
-
   useEffect(() => {
-    if (!menuOpen && !bellOpen) return
+    if (!bellOpen) return
     const close = (e: PointerEvent) => {
-      if (!(e.target as Element | null)?.closest?.('[data-pop]')) { setMenuOpen(false); setBellOpen(false) }
+      if (!(e.target as Element | null)?.closest?.('[data-pop]')) setBellOpen(false)
     }
     document.addEventListener('pointerdown', close)
     return () => document.removeEventListener('pointerdown', close)
-  }, [menuOpen, bellOpen])
+  }, [bellOpen])
 
   // Notifications: poll while the app is open, refetch on focus.
   useEffect(() => {
@@ -205,30 +237,29 @@ function TopBar({ token, profile, path, onSearch, onLogout }: {
     return n.kind
   }
 
-  const active = (to: string) => (to === '/app' ? path === '/app' : path.startsWith(to))
-
   return (
     <header className="topbar">
       <div className="topbar-grid">
         <div className="topbar-left">
-          <button className="icon-btn" style={{ width: 'auto', padding: '0 .8rem', gap: '.5rem' }} onClick={onSearch} aria-label="Поиск (Ctrl+K)">
-            <Icon name="search" size={16} />
-            <span className="search-kbd" style={{ display: 'none' }}>Ctrl K</span>
+          <button className="icon-btn topbar-menu" onClick={onMenu} aria-label="Меню разделов">
+            <Icon name="menu" size={20} />
           </button>
+          <div className="topbar-title">
+            <span className="topbar-h1">{sectionTitle(path)}</span>
+            <span className="topbar-date">{new Date().toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', weekday: 'long' })}</span>
+          </div>
         </div>
-        <button className="topbar-logo" onClick={() => navigate('/app')} aria-label="OpenLife, «Сегодня»">
-          <OpMark size={26} /><Wordmark />
-        </button>
         <div className="topbar-right">
-          {rec.state !== 'idle' && (
-            <button className="rec-pill" onClick={() => navigate('/app/record')} aria-label="Идёт запись, открыть">
-              <span className={'rec-dot' + (rec.state === 'paused' ? ' paused' : '')} />
-              {rec.state === 'uploading' ? `Передача${rec.progress != null ? ` ${rec.progress}%` : ''}` : fmtTimer(rec.seconds)}
-            </button>
-          )}
+          {path !== '/app' && path !== '/app/upload' && path !== '/app/record' && !path.startsWith('/app/conversations') && <button className="solid add-new" aria-label="Прикрепить файл" onClick={() => navigate('/app/upload')}>
+            <Icon name="upload" size={15} />
+            <span className="add-new-label">Прикрепить файл</span>
+          </button>}
+          <button className="icon-btn" onClick={onSearch} aria-label="Поиск (Ctrl+K)" title="Поиск (Ctrl+K)">
+            <Icon name="search" size={19} />
+          </button>
           <div data-pop style={{ position: 'relative' }}>
             <button className="icon-btn" aria-label={`Уведомления${unread ? `, непрочитанных: ${unread}` : ''}`}
-              onClick={() => { setBellOpen(v => !v); setMenuOpen(false) }}>
+              onClick={() => setBellOpen(v => !v)}>
               <Icon name="bell" size={19} />
               {unread > 0 && <span className="dot-badge">{unread > 9 ? '9+' : unread}</span>}
             </button>
@@ -251,44 +282,134 @@ function TopBar({ token, profile, path, onSearch, onLogout }: {
               </div>
             )}
           </div>
-          <div data-pop style={{ position: 'relative' }}>
-            <button className="avatar-btn" aria-label="Меню аккаунта" aria-expanded={menuOpen}
-              onClick={() => { setMenuOpen(v => !v); setBellOpen(false) }}>
-              {(profile?.name ?? profile?.email ?? '?').trim().slice(0, 1).toUpperCase()}
-            </button>
-            {menuOpen && (
-              <div className="popover right" role="menu" aria-label="Меню аккаунта">
-                <p className="pop-meta" style={{ padding: '.5rem .7rem .2rem' }}>{profile?.email}</p>
-                <button role="menuitem" className="pop-item" onClick={() => { navigate('/app/settings'); setMenuOpen(false) }}>
-                  <Icon name="user" size={17} /> Профиль и настройки
-                </button>
-                {profile?.is_admin && (
-                  <button role="menuitem" className="pop-item" onClick={() => { navigate('/admin'); setMenuOpen(false) }}>
-                    <Icon name="admin" size={17} /> Админ
-                  </button>
-                )}
-                <div className="pop-sep" />
-                <button role="menuitem" className="pop-item" onClick={() => { setMenuOpen(false); onLogout() }}>
-                  <Icon name="close" size={17} /> Выйти
-                </button>
-              </div>
-            )}
-          </div>
         </div>
       </div>
-      <nav className="nav-row" aria-label="Разделы">
-        {NAV.map(item => (
-          <a key={item.to} href={item.to} aria-current={active(item.to) ? 'page' : undefined}
-            onClick={e => { e.preventDefault(); navigate(item.to) }}>
-            {item.label}
-          </a>
-        ))}
-      </nav>
     </header>
   )
 }
 
-function fmtTimer(v: number) {
-  const m = Math.floor(v / 60), s = v % 60
-  return `${m}:${String(s).padStart(2, '0')}`
+// Left sidebar: brand, search, every section and the account at the bottom.
+// Desktop: collapsible into an icon rail (toggle next to the brand).
+// Mobile: slide-in drawer opened from the top bar.
+function Sidebar({ path, profile, collapsed, isDesktop, onToggle, onNavigate, onSearch, onLogout }: {
+  path: string; profile: Profile | null
+  collapsed: boolean; isDesktop: boolean
+  onToggle: () => void; onNavigate: () => void
+  onSearch: () => void; onLogout: () => void
+}) {
+  const [menuOpen, setMenuOpen] = useState(false)
+  useEffect(() => {
+    if (!menuOpen) return
+    const close = () => setMenuOpen(false)
+    window.addEventListener('resize', close)
+    return () => window.removeEventListener('resize', close)
+  }, [menuOpen])
+  const active = (to: string) => (to === '/app' ? path === '/app' : path.startsWith(to))
+  const go = (to: string) => (e: React.MouseEvent) => { e.preventDefault(); navigate(to); onNavigate() }
+
+  // Close the account popover on outside click.
+  useEffect(() => {
+    if (!menuOpen) return
+    const close = (e: PointerEvent) => {
+      if (!(e.target as Element | null)?.closest?.('[data-pop]')) setMenuOpen(false)
+    }
+    document.addEventListener('pointerdown', close)
+    return () => document.removeEventListener('pointerdown', close)
+  }, [menuOpen])
+
+  const displayName = profile?.name?.trim() || profile?.email || 'Пользователь'
+  const initial = displayName.trim().slice(0, 1).toUpperCase()
+
+  return (
+    <aside className="sidebar" {...(isDesktop && collapsed ? { 'data-collapsed': '' } : {})}>
+      <div className="sidebar-head">
+        {/* In the rail the logo itself is the expand button; expanded it
+            navigates home. The toggle chevron stays beside it only when open. */}
+        <button className={'sidebar-brand' + (collapsed ? ' is-rail' : '')}
+          onClick={collapsed ? onToggle : () => { navigate('/app'); onNavigate() }}
+          aria-label={collapsed ? 'Развернуть меню' : 'OpenLife, «Главная»'}
+          title={collapsed ? 'Развернуть меню' : 'Главная'}>
+          <span className="brand-mark" aria-hidden="true">
+            <AudioLines size={22} />
+          </span>
+          <span className="brand-word" aria-hidden="true">openlife</span>
+        </button>
+        <div className="sidebar-head-actions">
+          <button className="icon-btn sidebar-toggle" onClick={onToggle}
+            aria-label="Свернуть меню" aria-expanded={!collapsed}
+            title="Свернуть меню">
+            <Icon name="panel" size={18} />
+          </button>
+          <button className="icon-btn sidebar-close" onClick={onNavigate} aria-label="Закрыть меню">
+            <Icon name="close" size={18} />
+          </button>
+        </div>
+      </div>
+      <button className="sidebar-search" onClick={onSearch} aria-label="Поиск (Ctrl+K)" title="Поиск (Ctrl+K)">
+        <Icon name="search" size={16} />
+        <span className="sidebar-search-label">Поиск…</span>
+        <span className="search-kbd">Ctrl K</span>
+      </button>
+      <div className="sidebar-label">Разделы</div>
+      <nav className="sidebar-nav" aria-label="Разделы">
+        {NAV.map(item => {
+          const isActive = active(item.to)
+          return (
+            <a key={item.to} href={item.to} className="side-item" title={item.label}
+              aria-current={isActive ? 'page' : undefined} onClick={go(item.to)}>
+              {isActive && (
+                <motion.div className="side-active-pill" layoutId="nav-pill" initial={false}
+                  transition={{ type: 'spring', stiffness: 420, damping: 34 }} />
+              )}
+              <Icon name={item.icon} size={18} /><span>{item.label}</span>
+            </a>
+          )
+        })}
+      </nav>
+      <div className="sidebar-foot">
+        <div className="sidebar-sep" aria-hidden />
+        <div data-pop className="sidebar-user">
+          <button className="su-btn" aria-label="Меню аккаунта" aria-haspopup="menu" aria-expanded={menuOpen}
+            onClick={() => { if (isDesktop && collapsed) onToggle(); setMenuOpen(v => !v) }}>
+            <span className="su-avatar">{initial}</span>
+            <span className="su-text">
+              <span className="su-name">{displayName}</span>
+              {profile?.name?.trim() && profile?.email && <span className="su-sub">{profile.email}</span>}
+            </span>
+            <Icon name="down" size={16} className={'su-chev' + (menuOpen ? ' open' : '')} />
+          </button>
+        {menuOpen && (
+          <div data-pop className="popover account-menu" role="menu" aria-label="Меню аккаунта">
+            <p className="pop-meta" style={{ padding: '.5rem .7rem .2rem' }}>{profile?.email || displayName}</p>
+            <button role="menuitem" className="pop-item" onClick={() => { setMenuOpen(false); navigate('/app/settings'); onNavigate() }}>
+              <Icon name="user" size={17} /> Профиль и настройки
+            </button>
+            <div className="pop-sep" />
+            <button role="menuitem" className="pop-item" onClick={() => { setMenuOpen(false); onLogout() }}>
+              <Icon name="close" size={17} /> Выйти
+            </button>
+          </div>
+        )}
+        </div>
+      </div>
+    </aside>
+  )
+}
+
+// Section context shown in the compact header (name + date on the left).
+function sectionTitle(path: string): string {
+  if (path === '/app') return 'Сегодня'
+  if (path.startsWith('/app/conversations')) return 'Разговоры'
+  if (path === '/app/favorites') return 'Избранное'
+  if (path === '/app/record') return 'Запись разговора'
+  if (path === '/app/timeline') return 'Разговоры'
+  if (path === '/app/settings/memory') return 'Персональная память'
+  if (path.startsWith('/app/upload')) return 'Загрузка'
+  if (path.startsWith('/app/memory')) return 'Память'
+  if (path.startsWith('/app/tasks')) return 'Задачи'
+  if (path.startsWith('/app/ai')) return 'Диалоги'
+  if (path.startsWith('/app/settings')) return 'Настройки'
+  if (path.startsWith('/admin')) return 'Админ.'
+  if (path.startsWith('/design-system')) return 'Playground'
+  return 'OpenLife'
 }

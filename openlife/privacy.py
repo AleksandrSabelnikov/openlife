@@ -10,14 +10,14 @@ from .models import Consent, Login, ObjectDeletion, Recording, RetentionPolicy, 
 
 def policy_version():
     cfg = settings()
-    if cfg.embedding_provider == "local":
-        return "001-local"
     scope = hashlib.sha256(f"{cfg.compatible_url}|{cfg.embedding_model}".encode()).hexdigest()[:16]
     return f"001-external-{scope}"
 
 
 def lock_user(session: Session, user_id):
-    return session.scalar(select(User.id).where(User.id == user_id).with_for_update())
+    # Serialize owner mutations without waiting on the KEY SHARE lock that
+    # PostgreSQL takes when a worker inserts a derived row with a user FK.
+    return session.scalar(select(User.id).where(User.id == user_id).with_for_update(key_share=True))
 
 
 def can_process(session: Session, user_id) -> bool:
@@ -26,6 +26,8 @@ def can_process(session: Session, user_id) -> bool:
 
 
 def purge(session: Session, *conditions, limit: int = 100, skip_locked: bool = False) -> int:
+    from . import free
+
     recordings = session.scalars(
         select(Recording)
         .where(*conditions)
@@ -34,7 +36,12 @@ def purge(session: Session, *conditions, limit: int = 100, skip_locked: bool = F
         .with_for_update(skip_locked=skip_locked)
     ).all()
     for record in recordings:
-        session.add(ObjectDeletion(object_key=record.object_key))
+        free.settle(session, record.user_id, record.id, False)
+        session.add(
+            ObjectDeletion(
+                object_key=record.object_key, storage_owner=record.user_id, storage_bytes=record.size_bytes
+            )
+        )
         session.add(ObjectDeletion(object_key=f"recordings/{record.user_id}/{record.id}/peaks.json"))
         session.delete(record)
     return len(recordings)

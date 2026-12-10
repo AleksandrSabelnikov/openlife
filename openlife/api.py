@@ -1,7 +1,5 @@
 import hashlib
-import secrets
 import time
-from datetime import timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Annotated
@@ -17,24 +15,25 @@ from sqlalchemy import delete, func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from . import mail, storage
+from . import free, mail, otp, storage
 from .api_account import router as account_router
 from .api_activity import IdempotencyKey
 from .api_activity import router as activity_router
 from .api_product import router as product_router
 from .api_v2 import router as v2
-from .auth import DB, LoginSession, Owner, digest, issue, passwords, verify
+from .auth import DB, LoginSession, Owner, issue, passwords, verify
 from .config import settings
 from .db import engine
+from .free_api import router as free_router
 from .ingestion import ingest
 from .mcp import router as mcp_router
 from .media import router as media_router
 from .models import (
     ChatTurn,
     Consent,
+    Entity,
     Event,
     Memory,
-    PasswordReset,
     Recording,
     RetentionPolicy,
     Task,
@@ -44,7 +43,7 @@ from .models import (
     now,
 )
 from .models_gateway import embedding_provider, vectors
-from .models_v2 import AccessGrant, ChatConsent, RemoteASRConsent
+from .models_v2 import AccessGrant, ChatConsent, Insight, RemoteASRConsent
 from .privacy import can_process, lock_user, policy_version, purge
 from .schemas import (
     Answer,
@@ -68,6 +67,7 @@ from .schemas import (
 from .technical import log
 
 app = FastAPI(title="OpenLife", version="0.1.0", docs_url=None, redoc_url=None)
+app.add_middleware(free.OperationContext)
 api = APIRouter(prefix="/api/v1")
 PageSize = Annotated[int, Query(ge=1, le=100)]
 Offset = Annotated[int, Query(ge=0, le=100_000)]
@@ -93,6 +93,23 @@ async def invalid_request(_request: Request, _exc: RequestValidationError):
 @app.get("/healthz")
 def health():
     return {"status": "alive"}
+
+
+@app.get("/readyz")
+def ready(session: DB):
+    cfg = settings()
+    try:
+        if not session.scalar(text("SELECT version_num FROM alembic_version")):
+            raise RuntimeError
+        with Redis.from_url(
+            cfg.redis_url.get_secret_value(), socket_timeout=2, socket_connect_timeout=2
+        ) as redis:
+            if not redis.ping():
+                raise RuntimeError
+        storage.s3().head_bucket(Bucket=cfg.s3_bucket)
+    except Exception:  # noqa: BLE001 - multiple dependency SDKs, one public code
+        raise HTTPException(503, "dependencies_unavailable") from None
+    return {"status": "ready"}
 
 
 @app.get("/metrics")
@@ -145,16 +162,27 @@ def metrics(session: DB) -> Response:
 
 @api.post("/auth/register", status_code=201)
 def register(body: Credentials, session: DB) -> Token:
-    if not settings().allow_registration:
+    if not free.controls(session)["registration"]:
         raise HTTPException(403, "registration_disabled")
-    # Serialize first-user registration: without the lock, two concurrent
-    # registrations on an empty database could both claim the operator role.
-    session.execute(text("SELECT pg_advisory_xact_lock(748472)"))
+    if not mail.configured() and not settings().test_auth:
+        raise HTTPException(503, "otp_send_failed")
+    if mail.configured() and body.email_otp is None:
+        raise HTTPException(409, "otp_required")
+    if body.email_otp is not None:
+        try:
+            otp.verify(session, body.email, "register", body.email_otp)
+        except HTTPException:
+            # Persist failed attempts and invalidated codes, then reject.
+            session.commit()
+            raise
     user = User(
         email=body.email.casefold(),
         password_hash=passwords.hash(body.password),
-        is_admin=session.scalar(select(func.count()).select_from(User)) == 0,
-        email_verified=not mail.configured(),
+        name=body.name,
+        is_admin=False,
+        # Reaches here only with a verified code (SMTP mode) or in
+        # an explicitly enabled, isolated test stack.
+        email_verified=True,
     )
     session.add(user)
     try:
@@ -166,23 +194,6 @@ def register(body: Credentials, session: DB) -> Token:
             ]
         )
         token = issue(session, user.id)
-        if mail.configured():
-            verify_token = secrets.token_urlsafe(32)
-            session.add(
-                PasswordReset(
-                    token_hash=digest(verify_token),
-                    user_id=user.id,
-                    expires_at=now() + timedelta(hours=24),
-                )
-            )
-            try:
-                mail.send(
-                    user.email,
-                    "OpenLife: подтверждение почты",
-                    f"Ссылка (24 часа): {settings().public_url}/verify-email?token={verify_token}",
-                )
-            except OSError:
-                pass  # best-effort; the account works in the meantime
         session.commit()
     except IntegrityError:
         raise HTTPException(409, "registration_conflict") from None
@@ -497,9 +508,28 @@ def update_memory(memory_id: UUID, body: MemoryUpdate, user: Owner, session: DB)
 
 @api.delete("/memories/{memory_id}", status_code=204)
 def delete_memory(memory_id: UUID, user: Owner, session: DB):
-    session.delete(owned(session, Memory, user, memory_id))
+    lock_user(session, user)
+    memory = owned(session, Memory, user, memory_id)
+    session.execute(delete(Insight).where(Insight.user_id == user, Insight.segment_id == memory.segment_id))
+    session.execute(delete(Entity).where(Entity.user_id == user, Entity.segment_id == memory.segment_id))
+    session.delete(memory)
     session.commit()
     return Response(status_code=204)
+
+
+@api.get("/memories/{memory_id}/related")
+def related_memories(memory_id: UUID, user: Owner, session: DB) -> list[MemoryView]:
+    reference = owned(session, Memory, user, memory_id)
+    if reference.embedding is None:
+        return []
+    distance = Memory.embedding.cosine_distance(reference.embedding)
+    stmt = (
+        sourced(Memory, user)
+        .where(Memory.id != memory_id, Memory.embedding_model == reference.embedding_model, distance <= 0.7)
+        .order_by(distance, Memory.id)
+        .limit(5)
+    )
+    return [memory_view(*r) for r in session.execute(stmt)]
 
 
 @api.get("/tasks")
@@ -558,6 +588,7 @@ def update_task(task_id: UUID, body: TaskUpdate, user: Owner, session: DB) -> Ta
         row.deadline = body.deadline
     if "assignee" in body.model_fields_set:
         row.assignee = body.assignee
+        row.meeting_assignee_id = None  # free-text override, not a speaker identity
     if body.priority is not None:
         row.priority = body.priority
     result = task_view(row, segment)
@@ -596,6 +627,7 @@ def answer(body: SearchQuery, user: Owner, session: DB) -> Answer:
 
 app.include_router(api)
 app.include_router(account_router)
+app.include_router(free_router)
 app.include_router(v2)
 app.include_router(product_router)
 app.include_router(activity_router)

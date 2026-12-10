@@ -1,0 +1,380 @@
+"""Recording-local editorial overlay. IDs in `sources` always refer to immutable ASR segments."""
+
+import re
+from copy import deepcopy
+from datetime import date
+from typing import Literal
+from uuid import UUID, uuid4
+
+from fastapi import HTTPException
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from sqlalchemy import select
+
+from .extract import SENTENCE_BOUNDARY
+from .intelligence import analyze
+from .models import Task, TranscriptSegment
+from .models_v2 import SpeakerTurn
+
+SECTIONS = [
+    "Организация",
+    "Номер протокола",
+    "Дата и время",
+    "Место",
+    "Председатель",
+    "Секретарь",
+    "Участники",
+    "Краткое содержание",
+    "Цель",
+    "Повестка",
+    "Ход обсуждения",
+    "Решения",
+    "Отклонённые предложения",
+    "Обязательства",
+    "Поручения",
+    "Открытые вопросы",
+    "Риски",
+    "Следующие шаги",
+    "Следующая встреча",
+    "Согласование",
+]
+
+
+class Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+
+class Person(Strict):
+    id: UUID = Field(default_factory=uuid4)
+    first: str = Field(min_length=1, max_length=100)
+    last: str = Field(default="", max_length=100)
+    position: str = Field(default="", max_length=120)
+    organization: str = Field(default="", max_length=160)
+    role: str = Field(default="", max_length=100)
+
+
+class Template(Strict):
+    name: str = Field(min_length=1, max_length=100)
+    sections: list[str] = Field(min_length=1, max_length=30)
+    required: list[str] = Field(default_factory=list, max_length=30)
+    analysis: bool = True
+
+
+def template_spec(obj):
+    spec = Template.model_validate(obj)
+    if (
+        any(not s.strip() or len(s) > 100 for s in spec.sections)
+        or len(set(spec.sections)) != len(spec.sections)
+        or not set(spec.required) <= set(spec.sections)
+    ):
+        raise HTTPException(422, "invalid_sections")
+    return spec.model_dump()
+
+
+# Meetings store a snapshot of their template; changes here affect new uploads only.
+BUILTINS = {
+    "0": template_spec(
+        dict(
+            name="Стандарт",
+            sections=[
+                "Номер протокола",
+                "Дата и время",
+                "Участники",
+                "Краткое содержание",
+                "Цель",
+                "Решения",
+                "Поручения",
+                "Открытые вопросы",
+            ],
+            required=["Дата и время"],
+        )
+    ),
+    "1": template_spec(
+        dict(
+            name="Дейлик",
+            sections=["Дата и время", "Что сделано", "Планы", "Блокеры"],
+            required=["Дата и время"],
+        )
+    ),
+    "2": template_spec(dict(name="Детальный", sections=SECTIONS, required=["Дата и время"])),
+}
+
+
+class Info(Strict):
+    title: str = Field(min_length=1, max_length=120)
+    description: str = Field(default="", max_length=3000)
+    date: AwareDatetime
+    project: str = Field(default="", max_length=160)
+    organization: str = Field(default="", max_length=160)
+    language: Literal["auto", "ru", "en", "mixed"] = "auto"
+    template: str = Field(default="0", max_length=64)
+    speaker_count: int | None = Field(default=None, ge=1, le=64)
+    participants: list[Person] = Field(default_factory=list, max_length=100)
+    analysis: bool = True
+    informed: Literal[True] | None = None  # Accepted for older clients.
+
+
+def machine(db, m):
+    return list(
+        db.scalars(
+            select(TranscriptSegment)
+            .where(TranscriptSegment.user_id == m.user_id, TranscriptSegment.recording_id == m.recording_id)
+            .order_by(TranscriptSegment.position)
+        )
+    )
+
+
+def transcript(m, source):
+    rows = []
+    for s in source:
+        sid = str(s.id)
+        default = [
+            dict(id=sid, start=s.start, end=s.end, text=s.text, speaker=s.speaker or "", sources=[sid])
+        ]
+        for r in m.edits.get("s:" + sid, default):
+            rows.append(
+                {
+                    **r,
+                    "anchor": sid,
+                    "speaker": m.edits.get("voice_alias", {}).get(r["speaker"], r["speaker"]),
+                }
+            )
+    return rows
+
+
+def people(m):
+    return m.edits.get("people", m.info["participants"])
+
+
+def person_name(p):
+    return (p["first"] + " " + p["last"]).strip()
+
+
+def participant_id(name, roster):
+    matches = [p for p in roster if name and person_name(p) == name]
+    return UUID(str(matches[0]["id"])) if len(matches) == 1 else None
+
+
+def explicit_assignment(text, roster):
+    """Conservative suggestions: only labelled owners and ISO deadlines in the same segment."""
+    matches = [
+        p
+        for p in roster
+        if re.search(
+            r"(?:\bответственн(?:ый|ая)|\bисполнитель|\bassignee|\bowner)\s*[:—-]\s*"
+            + re.escape(person_name(p))
+            + r"(?=$|[\s.,;!?])",
+            text,
+            re.I,
+        )
+    ]
+    found = re.search(r"(?:\bсрок|\bдо|\bdeadline|\bdue(?: by)?)\s*[:—-]?\s*(\d{4}-\d\d-\d\d)\b", text, re.I)
+    deadline = None
+    if found:
+        try:
+            deadline = date.fromisoformat(found[1])
+        except ValueError:
+            pass
+    owner = person_name(matches[0]) if len(matches) == 1 else None
+    return owner, deadline
+
+
+def groups(db, m):
+    return [
+        {"start": r.start, "end": r.end, "speaker": m.edits.get("voice_alias", {}).get(r.label, r.label)}
+        for r in db.scalars(
+            select(SpeakerTurn)
+            .where(SpeakerTurn.user_id == m.user_id, SpeakerTurn.recording_id == m.recording_id)
+            .order_by(SpeakerTurn.start)
+        )
+    ]
+
+
+def task_rows(db, m):
+    stmt = (
+        select(Task, TranscriptSegment)
+        .join(TranscriptSegment, Task.segment_id == TranscriptSegment.id)
+        .where(
+            Task.user_id == m.user_id,
+            TranscriptSegment.user_id == m.user_id,
+            TranscriptSegment.recording_id == m.recording_id,
+        )
+        .order_by(TranscriptSegment.position)
+    )
+    return [
+        {
+            "id": str(t.id),
+            "text": t.description,
+            "assignee": t.assignee or "",
+            "deadline": str(t.deadline or ""),
+            "status": t.status,
+            "priority": t.priority,
+            "start": s.start,
+            "source": str(s.id),
+            **m.edits.get("task:" + str(t.id), {}),
+        }
+        for t, s in db.execute(stmt)
+    ]
+
+
+DAILY_CUES = {
+    "completed": re.compile(
+        r"^(?:(?:вчера|сегодня|я|мы)\s+){0,2}(?:сделал[аи]?|завершил[аи]?|закончил[аи]?|исправил[аи]?|(?:we|i) (?:finished|completed))\b",
+        re.I,
+    ),
+    "next_steps": re.compile(
+        r"^(?:(?:сегодня|завтра|я|мы)\s+){0,2}(?:планирую|планируем|сделаю|сделаем|(?:i|we) plan to)\b", re.I
+    ),
+}
+
+
+def observations(rows):
+    out = []
+    for r in rows:
+        for ob in analyze(r["text"]):
+            if ob.kind in ("topic", "project"):
+                continue
+            kind = ob.kind
+            if kind in ("decision", "agreement") and (
+                ob.polarity == "negated"
+                or re.search(r"\b(?:если|может|предлагаю|if|might|propose)\b", ob.value, re.I)
+            ):
+                kind = "discussion"
+            out.append(
+                dict(
+                    kind=kind,
+                    text=ob.value,
+                    source=r["sources"][0],
+                    sources=r["sources"],
+                    start=r["start"],
+                    speaker=r["speaker"],
+                )
+            )
+        for pattern, kind in [
+            (r"\b(?:отклонили|отвергли|rejected|declined)\b", "rejected"),
+            (r"\b(?:предлагаю|предложили|suggest|propose)\b", "proposal"),
+        ]:
+            if re.search(pattern, r["text"], re.I):
+                out.append(
+                    dict(
+                        kind=kind,
+                        text=r["text"],
+                        source=r["sources"][0],
+                        sources=r["sources"],
+                        start=r["start"],
+                        speaker=r["speaker"],
+                    )
+                )
+        # A standup update can contain progress and plans in the very same ASR segment.
+        for sentence in SENTENCE_BOUNDARY.split(r["text"]):
+            for kind, pattern in DAILY_CUES.items():
+                if pattern.match(sentence.strip()) and not sentence.rstrip().endswith("?"):
+                    out.append(
+                        dict(
+                            kind=kind,
+                            text=sentence.strip(),
+                            source=r["sources"][0],
+                            sources=r["sources"],
+                            start=r["start"],
+                            speaker=r["speaker"],
+                        )
+                    )
+    return out
+
+
+def attributed_protocol(m, rows, protocol):
+    """Resolve speakers from the edited transcript, never from an assignee's name."""
+    if protocol.get("status") not in ("draft", "review"):
+        return protocol
+    names = {p["id"]: person_name(p) for p in people(m)}
+    by_source = {}
+    for row in rows:
+        for source in row["sources"]:
+            by_source.setdefault(source, set()).add(row["speaker"])
+
+    def author(ref):
+        voices = by_source.get(ref.get("source"), set())
+        voice = ref.get("speaker")
+        if voice not in voices:
+            voice = next(iter(voices)) if len(voices) == 1 else None
+        if not voice:
+            return "Спикер не определён"
+        return names.get(m.edits.get("mapping", {}).get(voice)) or re.sub(
+            r"^speaker-(\d+)$", r"Спикер \1", voice
+        )
+
+    doc = deepcopy(protocol)
+    for task in doc.get("tasks", []):
+        task["author"] = author(task)
+    for section, refs in doc.get("refs", {}).items():
+        lines = doc["fields"].get(section, "").splitlines()
+        if len(lines) == len(refs):
+            # Manual prose has no source refs. Keep the underlying quotes intact.
+            doc["fields"][section] = "\n".join(
+                f"{author(ref)}: {ref['text']}"
+                if line == ref["text"] or line.endswith(f": {ref['text']}")
+                else line
+                for line, ref in zip(lines, refs)
+            )
+    return doc
+
+
+def generate(m, rows, tasks, analysis=None):
+    roster = {p["id"]: person_name(p) for p in people(m)}
+    names = {label: roster.get(pid) for label, pid in m.edits.get("mapping", {}).items()}
+    data = {s: "" for s in m.info["template_spec"]["sections"]}
+    refs = {s: [] for s in data}
+    fixed = {
+        "Организация": m.info["organization"],
+        "Дата и время": m.info["date"],
+        "Участники": "\n".join(person_name(p) for p in people(m)),
+        "Цель": m.info["description"],
+    }
+    for k, v in fixed.items():
+        if k in data:
+            data[k] = v
+    kinds = {
+        "agenda": "Повестка",
+        "goal": "Цель",
+        "next_steps": "Следующие шаги",
+        "discussion": "Ход обсуждения",
+        "proposal": "Ход обсуждения",
+        "rejected": "Отклонённые предложения",
+        "summary": "Ход обсуждения",
+        "decision": "Решения",
+        "agreement": "Решения",
+        "commitment": "Обязательства",
+        "open_question": "Открытые вопросы",
+        "risk": "Риски",
+        "recommendation": "Следующие шаги",
+    }
+    if "Блокеры" in data:
+        kinds.update(
+            completed="Что сделано", next_steps="Планы", commitment="Планы", task="Планы", risk="Блокеры"
+        )
+    if m.info["analysis"]:
+        evidence = analysis if analysis is not None else [*m.edits.get("ai", []), *observations(rows)]
+        if "Краткое содержание" in data:
+            highlights = []
+            seen = set()
+            for kind in ("decision", "agreement", "goal", "open_question", "summary"):
+                for ob in evidence:
+                    if ob["kind"] == kind and ob["source"] not in seen and len(highlights) < 3:
+                        highlights.append(ob)
+                        seen.add(ob["source"])
+            refs["Краткое содержание"] = sorted(highlights, key=lambda r: r["start"])
+            data["Краткое содержание"] = "\n".join(r["text"] for r in refs["Краткое содержание"])
+        for ob in evidence:
+            k = kinds.get(ob["kind"])
+            if (
+                k not in data
+                or len(refs[k]) >= 100
+                or any(r["source"] == ob["source"] and r["text"] == ob["text"] for r in refs[k])
+            ):
+                continue
+            name = names.get(ob.get("speaker"))
+            data[k] += ("\n" if data[k] else "") + (f"{name}: " if name else "") + ob["text"]
+            refs[k].append(ob)
+    if "Поручения" in data:
+        data["Поручения"] = "\n".join(t["text"] for t in tasks)
+        refs["Поручения"] = [{k: t[k] for k in ("text", "source", "start")} for t in tasks]
+    return {"status": "draft", "fields": data, "refs": refs, "tasks": deepcopy(tasks)}

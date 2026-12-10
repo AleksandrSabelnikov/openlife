@@ -1,16 +1,12 @@
 name: openlife
 x-backend: &backend
   build: .
-  image: openlife-backend:local
-  env_file: .env
+  image: ${OPENLIFE_BACKEND_IMAGE:-openlife-backend:local}
+  env_file: ${OPENLIFE_ENV_FILE:-.env}
   init: true
   security_opt: [no-new-privileges:true]
   cap_drop: [ALL]
   read_only: true
-  volumes:
-    - models:/models
-  tmpfs:
-    - /tmp:mode=1777,size=512m
 services:
   db:
     image: pgvector/pgvector:pg16
@@ -53,6 +49,8 @@ services:
       retries: 30
   migrate:
     <<: *backend
+    tmpfs:
+      - /tmp:mode=1777,size=512m
     command: [sh, -c, "alembic upgrade head && python -m openlife.storage"]
     depends_on:
       db: {condition: service_healthy}
@@ -60,9 +58,9 @@ services:
   api:
     <<: *backend
     restart: unless-stopped
-    # Allow two full-size streamed uploads to be staged concurrently.
-    tmpfs:
-      - /tmp:mode=1777,size=768m
+    # Stage large uploads and decoded tracks on disk rather than in RAM.
+    volumes:
+      - /tmp
     command: [uvicorn, "openlife.api:app", --host, 0.0.0.0, --no-access-log, --no-proxy-headers]
     depends_on: &dependencies
       migrate: {condition: service_completed_successfully}
@@ -75,15 +73,14 @@ services:
   worker:
     <<: *backend
     restart: unless-stopped
-    # Two concurrent jobs: each holds the original (320 MiB) plus up to two
-    # hours of mono 16 kHz PCM (~220 MiB) until the pipeline releases it.
-    # DB row leases (skip-locked) keep duplicate delivery safe.
-    tmpfs:
-      - /tmp:mode=1777,size=1152m
+    volumes:
+      - /tmp
     command: [dramatiq, openlife.worker, --processes, "2", --threads, "1"]
     depends_on: *dependencies
   scheduler:
     <<: *backend
+    tmpfs:
+      - /tmp:mode=1777,size=512m
     restart: unless-stopped
     command: [python, -m, openlife.scheduler]
     depends_on: *dependencies
@@ -102,4 +99,3 @@ services:
 volumes:
   postgres:
   objects:
-  models:

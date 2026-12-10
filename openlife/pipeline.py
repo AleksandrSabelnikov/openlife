@@ -1,18 +1,21 @@
 import json
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import storage
+from . import free, storage
 from .activity import Attempt, Cancelled, observe
 from .audio import AudioTooLong, InvalidAudio, normalize, peaks
 from .config import settings
-from .diarization import diarizer, speaker_for
+from .diarization import SherpaDiarization, diarizer, speaker_for
 from .extract import extract
 from .intelligence import analyze, fingerprint
+from .meeting_domain import explicit_assignment, generate, participant_id, task_rows, transcript
+from .meeting_models import Meeting
 from .models import (
     Entity,
     Event,
@@ -32,17 +35,27 @@ from .remote_asr import TailnetWhisper, consent_scope
 
 
 def process(session: Session, record_id):
+    """Public processing result: status and error, or None for a skipped delivery."""
+    outcome = process_with_task_count(session, record_id)
+    return outcome[:2] if outcome else None
+
+
+def process_with_task_count(session: Session, record_id):
     claim = session.execute(
         select(Recording, RecordingActivity.run_id, RecordingActivity.attempt)
         .join(RecordingActivity)
         .where(Recording.id == record_id)
-        .with_for_update(of=Recording, skip_locked=True)
+        # Exclusive worker claim, compatible with FK references from upload receipts.
+        .with_for_update(of=Recording, skip_locked=True, key_share=True)
         .execution_options(populate_existing=True)
     ).one_or_none()
     if claim is None:
         return
     record, run_id, previous_attempt = claim
     if record.status != "queued" or not can_process(session, record.user_id):
+        return
+    if not free.worker_slot(session):
+        record.next_run_at = now() + timedelta(seconds=5)
         return
     run = Attempt.start(session, record.id, run_id, previous_attempt)
     if run is None:
@@ -74,25 +87,66 @@ def process(session: Session, record_id):
         if activity.cancel_requested:
             status, error = "cancelled", None
     record.status, record.error_code = status, error
+    if status != "queued" and free.cloud():
+        delivered = (
+            status == "ready"
+            and session.scalar(
+                select(TranscriptSegment.id)
+                .where(
+                    TranscriptSegment.recording_id == record.id, TranscriptSegment.user_id == record.user_id
+                )
+                .limit(1)
+            )
+            is not None
+        )
+        free.settle(session, record.user_id, record.id, delivered)
     if status == "queued":
         record.next_run_at = now() + timedelta(seconds=30 * run.number)
         observe(activity, "queued")
     else:
         activity.sequence += 1
+        activity.finished_at = now()
     return record.status, record.error_code, tasks_created
 
 
 def derive(session: Session, record: Recording, run: Attempt) -> int:
+    meeting = session.get(Meeting, record.id)
     with TemporaryDirectory(prefix="openlife-audio-") as tmp:
         source, wav = Path(tmp) / "input", Path(tmp) / "normalized.wav"
         storage.download(record.object_key, source)
         run.checkpoint()
-        measured, format_name = normalize(source, wav, settings().max_audio_seconds)
-        source.unlink()
+        if meeting and meeting.info.get("upload_digest"):
+            # Meeting uploads are assembled by our importer as canonical mono s16 WAV.
+            import wave
+
+            with wave.open(str(source)) as prepared:
+                n = prepared.getnframes()
+                if (
+                    (prepared.getnchannels(), prepared.getsampwidth(), prepared.getframerate())
+                    != (1, 2, 16000)
+                    or n <= 0
+                    or source.stat().st_size != 44 + 2 * n
+                ):
+                    raise InvalidAudio
+                if n > settings().max_audio_seconds * 16000:
+                    raise AudioTooLong
+            measured, format_name = n // 16000, "wav"
+            source.replace(wav)
+        else:
+            measured, format_name = normalize(source, wav, settings().max_audio_seconds)
+            source.unlink()
         record.duration_seconds, record.media_format = measured, format_name or None
+        silent = False
         try:
             wave_path = Path(tmp) / "peaks.json"
-            wave_path.write_text(json.dumps(peaks(wav)))
+            envelope = peaks(wav)
+            # Unrounded digital silence check below; a very quiet speaker is not silence.
+            if not any(envelope):
+                import wave
+
+                with wave.open(str(wav)) as reader:
+                    silent = not any(any(block) for block in iter(lambda: reader.readframes(32768), b""))
+            wave_path.write_text(json.dumps(envelope))
             storage.upload(
                 f"recordings/{record.user_id}/{record.id}/peaks.json", wave_path, "application/json"
             )
@@ -108,18 +162,49 @@ def derive(session: Session, record: Recording, run: Attempt) -> int:
         asr = (
             TailnetWhisper(cfg.remote_asr_url)
             if grant and grant.scope == consent_scope(cfg.remote_asr_url)
-            else asr_provider()
+            else (None if silent else asr_provider())
         )
-        language, segments = asr.transcribe(wav)
-        run.checkpoint()
-        provider_diar = diarizer()
-        turns = []
-        if provider_diar is not None:
-            run.checkpoint("diarizing")
-            turns = provider_diar.speakers(wav)
+        if meeting and isinstance(asr, TailnetWhisper) and meeting.info["language"] in ("ru", "en"):
+            asr.language_hint = meeting.info["language"]
+        if isinstance(asr, TailnetWhisper):
+            asr.checkpoint = run.checkpoint
+        count_hint = meeting.info.get("speaker_count") if meeting else None
+
+        def identify():
+            try:
+                provider = (
+                    SherpaDiarization(cfg.diarization_segmentation, cfg.diarization_embedding, count_hint)
+                    if count_hint and cfg.diarization_segmentation and cfg.diarization_embedding
+                    else diarizer()
+                )
+                turns = provider.speakers(wav) if provider else []
+                return provider, turns, ("ready" if turns else "inconclusive" if provider else "disabled")
+            except (OSError, ImportError, ValueError, RuntimeError):
+                return None, [], "failed"
+
+        # GPU recognition and CPU speaker analysis read the same normalized audio independently.
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pending = (
+                pool.submit(identify)
+                if not silent and cfg.diarization_segmentation and cfg.diarization_embedding
+                else None
+            )
+            language, segments = ("und", []) if silent else asr.transcribe(wav)
+            run.checkpoint()
+            provider_diar, turns, speaker_status = None, [], "no_speech"
+            if segments:
+                run.checkpoint("diarizing")
+                provider_diar, turns, speaker_status = pending.result() if pending else identify()
+        if meeting is not None:
+            meeting.info = {**meeting.info, "speaker_status": speaker_status}
     run.checkpoint("extracting" if segments else "saving")
     session.add(
-        Transcript(recording_id=record.id, user_id=record.user_id, language=language, provider=asr.name)
+        Transcript(
+            recording_id=record.id,
+            user_id=record.user_id,
+            language=language,
+            provider="digital-silence" if silent else asr.name,
+        )
     )
     session.flush()
     origin_recording = {"recording_id": record.id, "user_id": record.user_id}
@@ -142,59 +227,81 @@ def derive(session: Session, record: Recording, run: Attempt) -> int:
             speaker=speaker_for(item.start, item.end, turns) if provider_diar is not None else item.speaker,
         )
         session.add(segment)
-        chunks.append((segment, extract(item.text), analyze(item.text) if cfg.conversation_v2 else []))
+        chunks.append((segment, extract(item.text)))
     session.flush()
-    if not chunks:
-        return
-    run.checkpoint("embedding")
-    provider = embedding_provider()
-    for offset in range(0, len(chunks), 32):
-        if offset:
-            run.checkpoint()
-        batch = chunks[offset : offset + 32]
-        embeddings = vectors(provider, [segment.text for segment, _, _ in batch])
-        # Earlier batches can be flushed inside the savepoint; only the last save/commit
-        # can make any artifact visible. Keep just one batch of vectors in memory.
-        run.checkpoint("saving" if offset + len(batch) == len(chunks) else None)
-        memories = []
-        for (segment, excerpt, observations), vector in zip(batch, embeddings, strict=True):
-            origin = {"user_id": record.user_id, "segment_id": segment.id}
-            timestamp = record.recorded_at + timedelta(seconds=segment.start)
-            for row in observations:
+    if meeting is not None:
+        run.checkpoint("saving")
+        count = 0
+        for segment, excerpt in chunks:
+            if meeting.info["analysis"] and excerpt.task:
+                assignee, deadline = explicit_assignment(segment.text, meeting.info["participants"])
                 session.add(
-                    Insight(
-                        **origin,
-                        observed_at=timestamp,
-                        kind=row.kind,
-                        family=row.family,
-                        value=row.value,
-                        fingerprint=fingerprint(row.value),
-                        polarity=row.polarity,
+                    Task(
+                        user_id=record.user_id,
+                        segment_id=segment.id,
+                        description=excerpt.task,
+                        assignee=assignee,
+                        meeting_assignee_id=participant_id(assignee, meeting.info["participants"]),
+                        deadline=deadline,
                     )
                 )
-            memory = Memory(
+                count += 1
+        if not meeting.protocol:
+            session.flush()
+            rows = transcript(meeting, [segment for segment, _ in chunks])
+            meeting.protocol = generate(meeting, rows, task_rows(session, meeting))
+        return count
+    run.checkpoint("saving")
+    count = 0
+    for segment, excerpt in chunks:
+        origin = {"user_id": record.user_id, "segment_id": segment.id}
+        session.add(
+            Event(
+                **origin,
+                occurred_at=record.recorded_at + timedelta(seconds=segment.start),
+                description=segment.text,
+            )
+        )
+        if excerpt.task:
+            session.add(Task(**origin, description=excerpt.task))
+            count += 1
+    return count
+
+
+def remember_segment(session, segment, record):
+    """Called only after the owner confirms this exact source quote."""
+    existing = session.scalar(
+        select(Memory).where(Memory.user_id == record.user_id, Memory.segment_id == segment.id)
+    )
+    if existing:
+        return existing.id
+    origin = {"user_id": record.user_id, "segment_id": segment.id}
+    timestamp = record.recorded_at + timedelta(seconds=segment.start)
+    excerpt = extract(segment.text)
+    provider = embedding_provider()
+    (vector,) = vectors(provider, [segment.text])
+    memory = Memory(
+        **origin,
+        observed_at=timestamp,
+        summary=excerpt.summary,
+        embedding_model=provider.name,
+        embedding=vector,
+    )
+    session.add(memory)
+    for row in analyze(segment.text):
+        session.add(
+            Insight(
                 **origin,
                 observed_at=timestamp,
-                summary=excerpt.summary,
-                embedding_model=provider.name,
-                embedding=vector,
+                kind=row.kind,
+                family=row.family,
+                value=row.value,
+                fingerprint=fingerprint(row.value),
+                polarity=row.polarity,
             )
-            session.add_all([memory, Event(**origin, occurred_at=timestamp, description=segment.text)])
-            if excerpt.task:
-                session.add(Task(**origin, description=excerpt.task))
-            for name in excerpt.entities:
-                session.add(Entity(**origin, kind="mention" if name.startswith("@") else "tag", label=name))
-            memories.append(memory)
-        session.flush()
-        session.add_all(
-            MemorySource(user_id=m.user_id, segment_id=m.segment_id, memory_id=m.id) for m in memories
         )
-    return (
-        session.scalar(
-            select(func.count())
-            .select_from(Task)
-            .join(TranscriptSegment, TranscriptSegment.id == Task.segment_id)
-            .where(Task.user_id == record.user_id, TranscriptSegment.recording_id == record.id)
-        )
-        or 0
-    )
+    for name in excerpt.entities:
+        session.add(Entity(**origin, kind="mention" if name.startswith("@") else "tag", label=name))
+    session.flush()
+    session.add(MemorySource(**origin, memory_id=memory.id))
+    return memory.id

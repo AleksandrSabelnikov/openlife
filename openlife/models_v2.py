@@ -21,6 +21,18 @@ from sqlalchemy.orm import Mapped, mapped_column
 from .models import Base, now, segment_fk
 
 
+class CaptureDevice(Base):
+    """A user-named authenticated client session, not a radio/hardware identity."""
+
+    __tablename__ = "capture_devices"
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    login_hash: Mapped[str] = mapped_column(ForeignKey("logins.token_hash", ondelete="CASCADE"), unique=True)
+    label: Mapped[str] = mapped_column(String(80))
+    platform: Mapped[str] = mapped_column(String(16))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
 def recording_fk():
     return ForeignKeyConstraint(
         ["recording_id", "user_id"], ["recordings.id", "recordings.user_id"], ondelete="CASCADE"
@@ -61,6 +73,7 @@ class Insight(Base):
         UniqueConstraint("id", "user_id"),
         UniqueConstraint("user_id", "segment_id", "kind", "fingerprint"),
         Index("ix_insight_owner_time", "user_id", "observed_at"),
+        Index("ix_insights_tsv", "tsv", postgresql_using="gin"),
     )
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
     user_id: Mapped[UUID] = mapped_column(Uuid)

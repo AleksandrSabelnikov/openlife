@@ -63,7 +63,7 @@ def _clip(value) -> str:
 def _run_tool(session: Session, user: UUID, name: str, args: dict):
     if name == "search_conversations":
         query = str(args.get("query", ""))[:200]
-        hits = hybrid(session, user, query, limit=5, dense=settings().embedding_provider == "local")
+        hits = hybrid(session, user, query, limit=5, dense=True)
         return [
             {
                 "recording_id": hit["source"].recording_id,
@@ -75,7 +75,7 @@ def _run_tool(session: Session, user: UUID, name: str, args: dict):
         ]
     if name == "search_memory":
         query = str(args.get("query", ""))[:200]
-        return hybrid(session, user, query, limit=5, dense=settings().embedding_provider == "local")
+        return hybrid(session, user, query, limit=5, dense=True)
     if name == "get_conversation":
         recording_id = UUID(str(args.get("recording_id", "")))
         result = conversation(session, user, recording_id, max_segments=20)

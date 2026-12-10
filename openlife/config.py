@@ -1,4 +1,5 @@
 from functools import lru_cache
+from ipaddress import IPv4Address, ip_network
 from typing import Literal
 
 import httpx
@@ -12,22 +13,35 @@ class Settings(BaseSettings):
     )
 
     database_url: SecretStr
+    deployment_mode: Literal["community", "cloud"] = "community"
+    # Explicit operator-selected LAN hosts, never supplied by a request.
+    private_provider_ips: list[IPv4Address] = Field(default_factory=list, max_length=16)
+    free_transcription_seconds_monthly: int = Field(10800, ge=0)
+    free_max_recording_seconds: int = Field(7200, ge=1, le=7200)
+    free_protocol_generations_monthly: int = Field(10, ge=0)
+    free_ai_requests_monthly: int = Field(20, ge=0)
+    free_storage_bytes: int = Field(1073741824, ge=0)
+    cloud_max_pending_jobs: int = Field(16, ge=1)
+    cloud_audio_budget_seconds_monthly: int | None = Field(None, ge=0)
+    cloud_parallel_jobs: int = Field(2, ge=1, le=32)
+    cloud_otp_hourly: int = Field(60, ge=1)
     redis_url: SecretStr
     s3_endpoint: str
     s3_access_key: SecretStr
     s3_secret_key: SecretStr
     s3_bucket: str = "openlife"
-    max_upload_bytes: int = Field(320 * 1024 * 1024, ge=1024, le=320 * 1024 * 1024)
+    max_upload_bytes: int = Field(1024**3, ge=1024, le=1024**3)
     max_audio_seconds: int = Field(3900, ge=1, le=7200)
     default_retention_days: int = Field(30, ge=1, le=3650)
     session_hours: int = Field(24, ge=1, le=168)
     allow_registration: bool = True
-    whisper_model: str = "tiny"
+    test_auth: bool = False  # Disposable test stacks only; never enable on a public server.
     remote_asr_url: str | None = None
+    remote_asr_chunk_seconds: int = Field(90, ge=0, le=600)
+    remote_asr_parallel_chunks: int = Field(2, ge=1, le=2)
     remote_asr_beam_size: int = Field(1, ge=1, le=5)
-    model_cache: str = ".local/models"
-    embedding_provider: Literal["local", "compatible"] = "local"
-    embedding_model: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+    embedding_provider: Literal["compatible"] = "compatible"
+    embedding_model: str = ""
     # Expected output dimension of the active provider. Used only to validate
     # provider vectors (openlife.models_gateway.vectors); the column is
     # dimensionless (migration 0008) and filters rows by embedding_model.
@@ -42,17 +56,18 @@ class Settings(BaseSettings):
     # Optional separate /v1 base for the reranker (defaults to compatible_url).
     rerank_url: str | None = None
     compatible_key_file: str | None = None
-    llm_mode: Literal["off", "local", "external"] = "off"
-    local_llm_url: str = "http://127.0.0.1:18082/v1"
+    llm_mode: Literal["off", "external"] = "off"
     llm_timeout_seconds: float = Field(45, gt=0, le=180)
+    llm_max_output_tokens: int = Field(1024, ge=128, le=2048)
     llm_retries: int = Field(1, ge=0, le=2)
     diarization_segmentation: str | None = None
     diarization_embedding: str | None = None
     conversation_v2: bool = True
-    # Optional e-mail channel (cloud mode). Without it the self-hosted mechanisms
-    # apply: first user is the operator, reset links are returned by the API.
+    # Without mail, public signup/recovery fail closed; existing users can still log in.
     smtp_host: str | None = None
     smtp_port: int = Field(587, ge=1, le=65535)
+    # Implicit TLS (port 465) instead of STARTTLS.
+    smtp_ssl: bool = False
     smtp_user: str | None = None
     smtp_password: SecretStr | None = None
     email_from: str | None = None
@@ -61,11 +76,22 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def check_provider(self):
+        if self.deployment_mode == "cloud" and "max_audio_seconds" not in self.model_fields_set:
+            self.max_audio_seconds = self.free_max_recording_seconds
+        if self.test_auth and self.deployment_mode == "cloud":
+            raise ValueError("Cloud requires email verification via SMTP")
+        if any(
+            not any(ip in ip_network(net) for net in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
+            for ip in self.private_provider_ips
+        ):
+            raise ValueError("only individual RFC1918 provider IPs may be configured")
+        if self.test_auth and httpx.URL(self.public_url).host not in {"localhost", "127.0.0.1", "::1"}:
+            raise ValueError("OPENLIFE_TEST_AUTH is only for local disposable installations")
         if self.remote_asr_url:
             from .remote_asr import asr_url
 
-            asr_url(self.remote_asr_url)
-        if self.embedding_provider == "compatible" and not self.compatible_url:
+            asr_url(self.remote_asr_url, self.private_provider_ips)
+        if self.embedding_model and not self.compatible_url:
             raise ValueError("compatible embedding provider requires OPENLIFE_COMPATIBLE_URL")
         if self.llm_mode != "off" and not self.llm_model:
             raise ValueError("LLM requires a model")

@@ -37,8 +37,9 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(Text)
     name: Mapped[str | None] = mapped_column(String(80))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
-    # Self-hosted operator: the first registered user (backfilled to the oldest consent holder).
+    # Operator privileges are assigned from the server console.
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
+    blocked: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     onboarding: Mapped[int] = mapped_column(Integer, default=0)
     email_verified: Mapped[bool] = mapped_column(Boolean, default=True)
 
@@ -105,6 +106,7 @@ class RecordingReuse(Base):
     user_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
     request_key: Mapped[str] = mapped_column(String(120), primary_key=True)
     recording_id: Mapped[UUID] = mapped_column(Uuid, index=True)
+    meeting_digest: Mapped[str | None] = mapped_column(String(64))
 
 
 class RecordingActivity(Base):
@@ -118,6 +120,8 @@ class RecordingActivity(Base):
     attempt: Mapped[int] = mapped_column(Integer)
     cancel_requested: Mapped[bool] = mapped_column(Boolean)
     events: Mapped[list[dict]] = mapped_column(JSONB)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class RecordingRetry(Base):
@@ -135,6 +139,8 @@ class RecordingRetry(Base):
 class ObjectDeletion(Base):
     __tablename__ = "object_deletions"
     object_key: Mapped[str] = mapped_column(String(160), primary_key=True)
+    storage_owner: Mapped[UUID | None] = mapped_column(Uuid)
+    storage_bytes: Mapped[int] = mapped_column(BigInteger, server_default="0")
     next_run_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
 
 
@@ -161,6 +167,7 @@ class TranscriptSegment(Base):
         ),
         UniqueConstraint("id", "user_id"),
         UniqueConstraint("recording_id", "position"),
+        Index("ix_transcript_segments_tsv", "tsv", postgresql_using="gin"),
     )
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
     user_id: Mapped[UUID] = mapped_column(Uuid, index=True)
@@ -208,7 +215,9 @@ class Memory(Base):
     embedding_model: Mapped[str] = mapped_column(String(256))
     # Dimensionless column (migration 0008): the vector's dimension is
     # provider-specific and rows are always filtered by embedding_model.
-    embedding: Mapped[list[float] | None] = mapped_column(Vector())
+    embedding: Mapped[list[float] | None] = mapped_column(
+        Vector(), comment="dimensionless; dimension comes from memories.embedding_model"
+    )
 
 
 class MemorySource(Base):
@@ -228,7 +237,7 @@ class MemorySource(Base):
 
 class Task(Base):
     __tablename__ = "tasks"
-    __table_args__ = (segment_fk(),)
+    __table_args__ = (segment_fk(), Index("ix_tasks_tsv", "tsv", postgresql_using="gin"))
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
     user_id: Mapped[UUID] = mapped_column(Uuid, index=True)
     segment_id: Mapped[UUID | None] = mapped_column(Uuid, unique=True)
@@ -236,7 +245,8 @@ class Task(Base):
     description: Mapped[str] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(24), default="suggested")
     deadline: Mapped[date | None] = mapped_column(Date)
-    assignee: Mapped[str | None] = mapped_column(String(80))
+    assignee: Mapped[str | None] = mapped_column(String(201))
+    meeting_assignee_id: Mapped[UUID | None] = mapped_column(Uuid)
     priority: Mapped[str] = mapped_column(String(8), default="normal")
     tsv: Mapped[str] = mapped_column(TSVECTOR, Computed("to_tsvector('simple', description)"))
 
@@ -255,6 +265,21 @@ class PasswordReset(Base):
     __tablename__ = "password_resets"
     token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class EmailOtp(Base):
+    """Six-digit e-mail code (registration confirmation / password reset)."""
+
+    __tablename__ = "email_otps"
+    __table_args__ = (Index("ix_email_otps_email_purpose", "email", "purpose"),)
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    email: Mapped[str] = mapped_column(String(254))
+    purpose: Mapped[str] = mapped_column(String(16))
+    code_hash: Mapped[str] = mapped_column(String(64))
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -286,8 +311,9 @@ class Notification(Base):
 
 class Webhook(Base):
     __tablename__ = "webhooks"
+    __table_args__ = (Index("ix_webhooks_user", "user_id"),)
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
-    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     url: Mapped[str] = mapped_column(String(500))
     events: Mapped[str] = mapped_column(String(160))
     secret: Mapped[str] = mapped_column(String(64))

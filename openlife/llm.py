@@ -19,7 +19,7 @@ class ProviderError(Exception):
 TAILNET = ipaddress.ip_network("100.64.0.0/10")
 
 
-def endpoint(base: str, route: str, *, local: bool) -> tuple[httpx.URL, dict, dict]:
+def endpoint(base: str, route: str) -> tuple[httpx.URL, dict, dict]:
     """Resolve once and connect to exactly that address, preserving HTTPS host verification.
 
     Plain HTTP is additionally allowed for Tailnet addresses (100.64.0.0/10),
@@ -34,20 +34,17 @@ def endpoint(base: str, route: str, *, local: bool) -> tuple[httpx.URL, dict, di
             or url.query
             or url.fragment
             or url.path.rstrip("/") != "/v1"
-            or url.scheme not in ({"http"} if local else {"http", "https"})
+            or url.scheme not in {"http", "https"}
         ):
             raise ProviderError("invalid_provider_endpoint")
         host = url.host
-        if local:
-            if host not in ("127.0.0.1", "::1"):
-                raise ProviderError("local_provider_requires_loopback")
-            return url.copy_with(path=f"/v1/{route}"), {}, {}
         port = url.port or 443
         addresses = {
             ipaddress.ip_address(row[4][0]) for row in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
         }
+        private_ips = settings().private_provider_ips
         if not addresses or any(
-            (not addr.is_global and addr not in TAILNET)
+            (not addr.is_global and addr not in TAILNET and addr not in private_ips)
             or addr.is_multicast
             or addr.is_reserved
             or getattr(addr, "ipv4_mapped", None) is not None
@@ -57,7 +54,7 @@ def endpoint(base: str, route: str, *, local: bool) -> tuple[httpx.URL, dict, di
             for addr in addresses
         ):
             raise ProviderError("nonpublic_provider_address")
-        if url.scheme == "http" and not all(addr in TAILNET for addr in addresses):
+        if url.scheme == "http" and not all(addr in TAILNET or addr in private_ips for addr in addresses):
             raise ProviderError("http_provider_requires_tailnet")
         ip = str(sorted(addresses, key=lambda addr: (addr.version, int(addr)))[0])
         authority = f"[{host}]" if ":" in host else host
@@ -141,17 +138,20 @@ async def bounded_lines(resp: httpx.Response) -> AsyncIterator[str]:
 
 
 async def completions(system: str, payload: dict) -> AsyncIterator[ProviderEvent]:
+    from .free import token_counts
+
+    counts = token_counts.get()
+    initial = dict(counts or {})
     cfg = settings()
     if cfg.llm_mode == "off":
         raise ProviderError("llm_disabled")
-    local = cfg.llm_mode == "local"
-    base = cfg.local_llm_url if local else (cfg.llm_url or cfg.compatible_url)
+    base = cfg.llm_url or cfg.compatible_url
     body = {
         "model": cfg.llm_model,
         "stream": True,
         "stream_options": {"include_usage": True},
         "temperature": 0,
-        "max_tokens": 480,
+        "max_tokens": cfg.llm_max_output_tokens if hasattr(cfg, "llm_max_output_tokens") else 480,
         "response_format": {"type": "json_object"},
         "messages": [
             {"role": "system", "content": system},
@@ -162,11 +162,8 @@ async def completions(system: str, payload: dict) -> AsyncIterator[ProviderEvent
     try:
         async with asyncio.timeout(cfg.llm_timeout_seconds):
             for attempt in range(cfg.llm_retries + 1):
-                url, headers, extensions = await asyncio.to_thread(
-                    endpoint, base, "chat/completions", local=local
-                )
-                if not local:
-                    headers.update(authorization())
+                url, headers, extensions = await asyncio.to_thread(endpoint, base, "chat/completions")
+                headers.update(authorization())
                 headers["Accept-Encoding"] = "identity"
                 async with httpx.AsyncClient(
                     timeout=httpx.Timeout(cfg.llm_timeout_seconds, connect=5),
@@ -192,6 +189,14 @@ async def completions(system: str, payload: dict) -> AsyncIterator[ProviderEvent
                                         return
                                     for event in decode_chunk(line):
                                         started = True
+                                        if event.usage:
+                                            if counts is not None:
+                                                counts.update(
+                                                    prompt_tokens=initial.get("prompt_tokens", 0)
+                                                    + event.usage.prompt_tokens,
+                                                    completion_tokens=initial.get("completion_tokens", 0)
+                                                    + event.usage.completion_tokens,
+                                                )
                                         yield event
                                 if not started:
                                     raise ProviderError("empty_provider_stream")

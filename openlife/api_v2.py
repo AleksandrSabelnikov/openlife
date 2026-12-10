@@ -12,16 +12,24 @@ from .auth import DB, Owner
 from .avatar import TRANSITIONS, AvatarEvent, State, transition
 from .chat import ChatQuery, Result, allowed, external_scope, run_chat, save_turn, sse
 from .config import settings
+from .devices import router as devices_router
 from .intelligence import fingerprint
+from .life_timeline import router as timeline_router
+from .meetings import router as meetings_router
 from .memory_v2 import conversation, hybrid, insights
 from .minutes import router as minutes_router
-from .models import now
+from .models import Recording, TranscriptSegment, now
 from .models_v2 import ChatConsent, Insight, InsightRevision, RemoteASRConsent, Speaker
 from .privacy import can_process, lock_user
+from .realtime import router as realtime_router
 from .remote_asr import MODEL, asr_url, consent_scope
 from .schemas import SearchQuery
 
 router = APIRouter(prefix="/api/v2")
+router.include_router(meetings_router)
+router.include_router(devices_router)
+router.include_router(realtime_router)
+router.include_router(timeline_router)
 router.include_router(minutes_router)
 
 
@@ -89,6 +97,45 @@ def rename(record_id: UUID, label: str, body: RenameSpeaker, user: Owner, sessio
     person.display_name = body.display_name
     session.commit()
     return {"label": label, "display_name": body.display_name}
+
+
+class ConfirmSource(BaseModel):
+    segment_id: UUID
+    quote: str = Field(min_length=1, max_length=10000)
+
+
+@router.post("/conversations/{record_id}/memory")
+def remember(record_id: UUID, body: ConfirmSource, user: Owner, session: DB):
+    import httpx
+
+    from .llm import ProviderError
+    from .pipeline import remember_segment
+
+    lock_user(session, user)
+    if not can_process(session, user):
+        raise HTTPException(403, "processing_consent_required")
+    rec = session.scalar(
+        select(Recording).where(
+            Recording.id == record_id, Recording.user_id == user, Recording.status == "ready"
+        )
+    )
+    seg = session.scalar(
+        select(TranscriptSegment).where(
+            TranscriptSegment.id == body.segment_id,
+            TranscriptSegment.recording_id == record_id,
+            TranscriptSegment.user_id == user,
+        )
+    )
+    if not rec or not seg:
+        raise HTTPException(404, "not_found")
+    if body.quote != seg.text or not seg.text.strip() or seg.start < 0 or seg.end <= seg.start:
+        raise HTTPException(409, "source_changed")
+    try:
+        ident = remember_segment(session, seg, rec)
+    except (ValueError, RuntimeError, OSError, httpx.HTTPError, ProviderError):
+        raise HTTPException(503, "memory_provider_unavailable") from None
+    session.commit()
+    return {"id": ident}
 
 
 @router.get("/memory")
@@ -259,6 +306,10 @@ async def chat(body: ChatQuery, user: Owner, request: Request):
                 if stage is None:
                     break
                 yield sse("stage", stage)
+            if isinstance(task.exception(), HTTPException):
+                error = task.exception()
+                yield sse("error", {"status": error.status_code, "detail": error.detail})
+                return
             result = task.result()
             await asyncio.to_thread(save_turn, user, body, result)
             yield sse("answer", result)
@@ -269,7 +320,7 @@ async def chat(body: ChatQuery, user: Owner, request: Request):
         finally:
             if not task.done():
                 task.cancel()
-            with suppress(asyncio.CancelledError):
+            with suppress(asyncio.CancelledError, HTTPException):
                 await task
 
     return StreamingResponse(stream(), media_type="text/event-stream", headers={"X-Accel-Buffering": "no"})

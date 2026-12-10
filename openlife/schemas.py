@@ -7,7 +7,16 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validato
 
 class Credentials(BaseModel):
     email: str = Field(max_length=254, pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
-    password: str = Field(min_length=12, max_length=256)
+    password: str = Field(min_length=8, max_length=256)
+    # Optional display name for registration; ignored on the login path.
+    name: str | None = Field(default=None, max_length=80)
+    # E-mail confirmation code; required at registration when SMTP is configured.
+    email_otp: str | None = Field(default=None, min_length=6, max_length=6, pattern=r"^\d{6}$")
+
+
+class OtpRequest(BaseModel):
+    email: str = Field(max_length=254, pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
+    purpose: Literal["register", "reset"]
 
 
 class Token(BaseModel):
@@ -37,6 +46,8 @@ class Row(BaseModel):
 
 
 class RecordingView(Row):
+    title: str | None = None
+    duration_seconds: int | None = None
     status: str
     error_code: str | None
     size_bytes: int

@@ -74,7 +74,7 @@ def test_meetings_lazy_workspace_for_classic_uploads():
     assert first.status_code == 200, first.text
     w = first.json()
     assert w["version"] == 1 and w["protocol"] == {} and w["rows"] == []
-    assert w["info"]["template_spec"]["name"] == "Стандарт"
+    assert w["info"]["template_spec"]["name"] == "Стандартная встреча"
     assert c.get(url, headers=a).json()["version"] == 1  # idempotent, no new version
 
     # The provisioned workspace is fully editable.

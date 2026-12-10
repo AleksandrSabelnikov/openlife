@@ -26,7 +26,7 @@ cleanup() {
 trap cleanup EXIT
 (cd "$tmp" && python3 "$root/scripts/configure.py")
 # Copy only model configuration. No real mailbox, database or object store in this deployment.
-grep -E '^OPENLIFE_(REMOTE_ASR_|COMPATIBLE_|EMBEDDING_|LLM_|RERANK)' .env >> "$OPENLIFE_ENV_FILE"
+grep -E '^OPENLIFE_(REMOTE_ASR_|COMPATIBLE_|EMBEDDING_|LLM_|RERANK|PRIVATE_PROVIDER_IPS=)' .env >> "$OPENLIFE_ENV_FILE"
 cat >> "$OPENLIFE_ENV_FILE" <<EOF
 OPENLIFE_SMTP_HOST=mailpit
 OPENLIFE_SMTP_PORT=1025

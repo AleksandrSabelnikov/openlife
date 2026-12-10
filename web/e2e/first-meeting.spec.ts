@@ -114,7 +114,8 @@ test('from a real confirmation letter to a downloadable meeting protocol', async
     const claims=await answer.json()
     expect(claims.length).toBeGreaterThan(0)
     expect(ws.rows.some((r:{sources:string[];text:string})=>r.sources.includes(claims[0].source)&&r.text.includes(claims[0].quote))).toBe(true)
-    expect((await usage()).used.ai_requests_monthly).toBe(1)
+    const spent = (await usage()).used.ai_requests_monthly
+    expect(spent).toBe(before.used.ai_requests_monthly + 1)
     const operator=await page.request.post(origin+'/api/v1/auth/login',{data:{email:'operator@journey.example.test',password:process.env.JOURNEY_OPERATOR_PASSWORD}})
     expect(operator.status()).toBe(200)
     const opContext=await page.context().browser()!.newContext()
@@ -125,7 +126,7 @@ test('from a real confirmation letter to a downloadable meeting protocol', async
     const owner=(await (await page.request.get(origin+'/api/v1/settings/profile',{headers})).json()).id
     await opPage.getByLabel('Для кого').selectOption(owner)
     await opPage.getByRole('combobox',{name:/^Ресурс/}).selectOption('ai_requests_monthly')
-    await opPage.getByLabel('Количество (секунды, байты или запросы)').fill('1')
+    await opPage.getByLabel('Количество (секунды, байты или запросы)').fill(String(spent))
     await opPage.getByLabel('Причина').fill('synthetic beta acceptance')
     await opPage.getByRole('button',{name:'Сохранить лимит',exact:true}).click()
     await expect.poll(async()=>(await usage()).remaining.ai_requests_monthly).toBe(0)

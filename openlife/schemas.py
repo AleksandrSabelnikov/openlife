@@ -56,7 +56,14 @@ class RecordingView(Row):
 
 
 ActivityStage = Literal[
-    "queued", "normalizing", "transcribing", "diarizing", "extracting", "embedding", "saving"
+    "queued",
+    "normalizing",
+    "transcribing",
+    "diarizing",
+    "extracting",
+    "embedding",
+    "structuring_protocol",
+    "saving",
 ]
 
 

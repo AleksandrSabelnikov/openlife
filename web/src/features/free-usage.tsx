@@ -25,7 +25,7 @@ function Counters({u}: { u: Usage }) {
 }
 
 export function FreeUsage({token}: { token: string }) {
-    type Consent = { provider: string; allowed: boolean; external_consent_scope: string | null }
+    type Consent = { provider: string; allowed: boolean; auto_protocol: boolean; external_consent_scope: string | null }
     const [consent, setConsent] = useState<Consent>()
     const [u, set] = useState<Usage>(), [err, fail] = useState(''), [busy, wait] = useState(false)
     useEffect(() => {
@@ -35,13 +35,14 @@ export function FreeUsage({token}: { token: string }) {
         return () => c.abort()
     }, [token])
 
-    async function changeConsent() {
+    async function changeConsent(autoProtocol?: boolean) {
         if (!consent?.external_consent_scope) return;
         wait(true);
         try {
             setConsent(await v2<Consent>(token, '/chat/consent', json('PUT', {
-                accepted: !consent.allowed,
-                scope: consent.external_consent_scope
+                accepted: autoProtocol === undefined ? !consent.allowed : true,
+                scope: consent.external_consent_scope,
+                auto_protocol: autoProtocol
             })))
         } catch {
             fail('Не удалось изменить согласие на обработку AI.')
@@ -79,10 +80,17 @@ export function FreeUsage({token}: { token: string }) {
     return <section className="setting"><h3>Использование</h3>{u &&
         <p>{u.mode === 'community' ? 'Community · самостоятельная установка' : 'Cloud Free · бесплатный план'}</p>}
         {u?.mode === 'cloud' && <Counters u={u}/>}
-        {consent?.external_consent_scope && <p>
+        {consent?.external_consent_scope && <><p>
             <button disabled={busy}
-                    onClick={() => void changeConsent()}>{consent.allowed ? 'Отозвать согласие на передачу фрагментов модели AI' : 'Разрешить передачу выбранных фрагментов модели AI'}</button>
-        </p>}
+                    onClick={() => void changeConsent()}>{consent.allowed ? 'Отозвать согласие на использование AI' : 'Разрешить передачу выбранных фрагментов модели AI'}</button>
+        </p>
+            <label className="consent-check">
+                <input type="checkbox" checked={consent.auto_protocol} disabled={busy}
+                       onChange={e => void changeConsent(e.target.checked)}/>
+                Автоматически формировать протокол после расшифровки
+            </label>
+            <p className="muted small">Согласие на передачу стенограмм новых записей настроенной модели AI. Можно отключить в любой момент.</p>
+        </>}
         <button disabled={busy} onClick={() => void download()}>Скачать мои данные</button>
         {err && <p role="alert">{err}</p>}</section>
 }

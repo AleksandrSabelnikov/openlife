@@ -351,11 +351,6 @@ export function createParticleOrb(canvas: HTMLCanvasElement, opts: { demo?: bool
 
   const ro = new ResizeObserver(resize)
   ro.observe(canvas)
-  const onTheme = () => {
-    palette()
-    if (reduced || state === 'disabled') stillFrame()
-  }
-  window.addEventListener('openlife:themechange', onTheme)
   const onVis = () => {
     if (document.hidden) stop()
     else if (state !== 'disabled') start()
@@ -403,7 +398,6 @@ export function createParticleOrb(canvas: HTMLCanvasElement, opts: { demo?: bool
     destroyed = true
     stop()
     ro.disconnect()
-    window.removeEventListener('openlife:themechange', onTheme)
     document.removeEventListener('visibilitychange', onVis)
   }
 

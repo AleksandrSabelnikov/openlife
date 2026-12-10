@@ -26,7 +26,7 @@ type WLine = {
     anchor: string
 }
 type WPerson = { id: string; first: string; last: string; position: string; organization: string; role: string }
-type WRef = { text: string; quote?: string; source: string; start: number; kind?: string }
+type WRef = { text: string; quote?: string; source: string; start: number; kind?: string; origin?: string }
 type WTask = WRef & {
     id: string;
     status: string;
@@ -36,6 +36,7 @@ type WTask = WRef & {
     priority: string;
     coassignees?: string[]
 }
+type ProtocolAction = Omit<WTask, 'start'> & {start: number | null}
 type WProtocol = { status?: string; fields?: Record<string, string>; refs?: Record<string, WRef[]>; tasks?: WTask[] }
 type WTemplate = { name: string; sections: string[]; required: string[]; analysis: boolean }
 type WS = {
@@ -53,6 +54,10 @@ type WS = {
         description: string;
         analysis: boolean;
         speaker_status?: string;
+        auto_protocol_fallback?: boolean;
+        auto_protocol_partial?: boolean;
+        auto_protocol_not_enabled?: boolean;
+        transcript_deleted?: boolean;
         tracks: { name: string; start: number; end: number }[];
         template_spec: WTemplate
     }
@@ -62,6 +67,7 @@ type WS = {
     mapping: Record<string, string>
     tasks: WTask[]
     protocol: WProtocol
+    protocol_actions?: ProtocolAction[]
     analysis: WRef[]
     comments: (WRef & { important: boolean })[]
 }
@@ -98,6 +104,9 @@ const OP_LABEL: Record<string, string> = {
     comment: 'Комментарий',
     protocol: 'Протокол',
     generate: 'Генерация протокола',
+    structured_protocol: 'Протокол по стенограмме',
+    delete_protocol: 'Протокол удалён',
+    delete_transcript: 'Расшифровка и протокол удалены',
     model_analysis: 'Анализ модели',
     task: 'Задача',
     archive: 'Архив',
@@ -110,6 +119,11 @@ const ERR_MAP: Record<string, string> = {
     invalid_meeting_edit: 'Не удалось применить правку. Проверьте значения.',
     nothing_to_undo: 'Отменять нечего — история правок пуста.',
     model_consent_required: 'Для этой модели требуется отдельное согласие в настройках.',
+    protocol_insufficient_evidence: 'В расшифровке недостаточно данных для протокола.',
+    protocol_transcript_too_long: 'Стенограмма слишком длинная для одного прогона. Текущий протокол не изменён.',
+    structured_protocol_unavailable: 'Не удалось сформировать протокол по стенограмме. Текущий протокол не изменён.',
+    protocol_deleted: 'Протокол удалён.',
+    transcript_deleted: 'Расшифровка и протокол удалены.',
     model_unavailable: 'Модель сейчас недоступна. Можно искать по цитатам.',
     recording_not_ready: 'Запись ещё обрабатывается.',
     not_found: 'Разговор не найден или уже удалён.',
@@ -143,7 +157,10 @@ export function ConversationDetail({token, id}: { token: string; id: string }) {
     const [ver, refresh] = useState(0)
     const [busy, setBusy] = useState('')
     const [marks, setMarks] = useState<Mark[]>([])
-    const [exportKind, setExportKind] = useState<'protocol' | 'transcript'>('protocol')
+    const [preferredExport, setExportKind] = useState<'protocol' | 'transcript'>('protocol')
+    const protocolDeleted = ws?.protocol.status === 'deleted'
+    const transcriptDeleted = ws?.info.transcript_deleted
+    const exportKind = protocolDeleted ? 'transcript' : preferredExport
     const [protocolFormat, setProtocolFormat] = useState('docx')
     const [transcriptFormat, setTranscriptFormat] = useState('txt')
     const fmt = exportKind === 'protocol' ? protocolFormat : transcriptFormat
@@ -230,7 +247,8 @@ export function ConversationDetail({token, id}: { token: string; id: string }) {
         setOpErr('')
         try {
             await v2(token, `/meetings/${id}/changes`, json('POST', {version: ws.version, op, data}))
-            setNotice(op === 'speaker_review' ? 'Проверка спикеров сохранена.' : '')
+            setNotice(op === 'speaker_review' ? 'Проверка спикеров сохранена.' : op === 'delete_protocol' ? 'Протокол удалён.'
+                : op === 'delete_transcript' ? 'Расшифровка и протокол удалены.' : '')
             reloadWs()
         } catch (e) {
             setOpErr(errText(e) || 'Не удалось сохранить изменения.')
@@ -418,9 +436,11 @@ export function ConversationDetail({token, id}: { token: string; id: string }) {
                         <span>{fmtStamp(a.record.recorded_at)}</span>
                         {a.record.duration_seconds ? <span>{fmtClock(a.record.duration_seconds)}</span> : null}
                         {a.record.size_bytes ? <span>{(a.record.size_bytes / 1048576).toFixed(1)} МиБ</span> : null}
-                        {ready && ws && <button className="time-chip" onClick={() => setTab('speakers')}>Спикеров
+                        {ready && ws && !transcriptDeleted && <button className="time-chip" onClick={() => setTab('speakers')}>Спикеров
                             в записи: {new Set([...ws.turns, ...ws.rows].map(t => t.speaker).filter(Boolean)).size} · Проверить имена</button>}
-                        <span className="status-pill">{describe(a)}</span>
+                        <span className="status-pill">{transcriptDeleted ? 'Только аудиозапись'
+                            : ready && (ws?.info.auto_protocol_fallback || ws?.info.auto_protocol_not_enabled) ? 'Расшифровка готова · базовый черновик'
+                            : ready && ws?.info.auto_protocol_partial ? 'Протокол готов частично' : describe(a)}</span>
                     </p>}
                 </div>
                 <div className="conv-actions">
@@ -433,13 +453,18 @@ export function ConversationDetail({token, id}: { token: string; id: string }) {
                     {ready && ws && <><button onClick={() => void save('archive', {archived: !ws.archived})} disabled={busy !== ''}>
                         {ws.archived ? 'Вернуть из архива' : 'В архив'}
                     </button>{ws.archived && <button onClick={() => void remove()}>Удалить</button>}</>}
+                    {ready && ws && !transcriptDeleted && <button disabled={busy !== ''} onClick={() => {
+                        if (confirm('Удалить расшифровку, протокол, их редакции и связанные задачи? Аудиозапись останется. Отменить удаление нельзя.')) {
+                            void save('delete_transcript', {})
+                        }
+                    }}>Удалить расшифровку и протокол</button>}
                     </div></fieldset>
-                    {ready && ws && (
+                    {ready && ws && !transcriptDeleted && (
                         <fieldset><legend>Скачать файл</legend><div className="conv-tools">
                             <label>Документ<select aria-label="Что скачать" value={exportKind}
                                     disabled={exporting}
                                     onChange={e => setExportKind(e.target.value === 'transcript' ? 'transcript' : 'protocol')}>
-                                <option value="protocol">Протокол</option>
+                                 {!protocolDeleted && <option value="protocol">Протокол</option>}
                                 <option value="transcript">Расшифровка</option>
                             </select></label>
                             <label>Формат<select aria-label="Формат экспорта" value={fmt} disabled={exporting}
@@ -504,7 +529,14 @@ export function ConversationDetail({token, id}: { token: string; id: string }) {
                 </div>
             )}
 
-            {ready && info && (
+            {ready && transcriptDeleted && <section className="card">
+                <h2>Осталась только аудиозапись</h2>
+                <p className="muted">Расшифровка, протокол и их редакции удалены.</p>
+                <Player audioRef={audioRef} playing={playing} current={current} duration={duration}
+                        speed={speed} peaks={peaks} marks={marks} onSeek={seek} onSpeed={toggleSpeed}/>
+            </section>}
+
+            {ready && info && !transcriptDeleted && (
                 <>
                     <div className="tabs" role="tablist" aria-label="Разделы разговора">
                         <button role="tab" aria-selected={tab === 'minutes'}
@@ -619,10 +651,6 @@ function Player({audioRef, playing, current, duration, speed, peaks, marks, onSe
             }
         }
         draw()
-        // Redraw on theme switch even while paused.
-        const mo = new MutationObserver(draw)
-        mo.observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme']})
-        return () => mo.disconnect()
     }, [peaks, current, duration])
 
     return (
@@ -689,7 +717,7 @@ function Builder({ws, busy, save, seek}: { ws: WS; busy: string; save: Save; see
         const summary = Object.entries(proto.fields ?? {})
             .filter(([name, text]) => ['Краткое содержание', 'Решения', 'Следующие шаги', 'Планы', 'Блокеры'].includes(name) && text.trim())
             .map(([name, text]) => `${name}\n${text}`)
-        const tasks = (proto.tasks ?? []).filter(t => !['dismissed', 'cancelled'].includes(t.status))
+        const tasks = (ws.protocol_actions ?? proto.tasks ?? []).filter(t => !['dismissed', 'cancelled'].includes(t.status))
             .map(t => `• ${t.author ? `${t.author}: ` : ''}${t.text}${t.assignee ? ` — ${t.assignee}` : ''}${t.deadline ? ` · до ${t.deadline}` : ''}`)
         if (tasks.length) summary.push(`Поручения\n${tasks.join('\n')}`)
         if (!summary.length) {setCopyStatus('В протоколе нет итогов для копирования.'); return}
@@ -701,10 +729,23 @@ function Builder({ws, busy, save, seek}: { ws: WS; busy: string; save: Save; see
         }
     }
 
+    if (proto.status === 'deleted') return <div className="protocol-workspace">
+        <p>Протокол удалён. Аудио и расшифровка остались в разговоре.</p>
+    </div>
+
     return (
         <div className="protocol-workspace">
+            {ws.info.auto_protocol_fallback && <p className="muted">Автоматический протокол не сформировался. Расшифровка и базовый черновик сохранены.</p>}
+            {ws.info.auto_protocol_partial && <p className="muted">Протокол сформирован частично. Готовые разделы сохранены; проверьте итог по расшифровке.</p>}
+            {ws.info.auto_protocol_not_enabled && <p className="muted">Автоматический протокол не был включён. Для новых записей его можно включить при загрузке или в настройках использования.</p>}
             <div className="line-actions start protocol-tools">
                 <button onClick={() => void copyNotes()}>Скопировать итоги</button>
+                <button disabled={busy !== ''} onClick={() => {
+                    if (confirm('Удалить протокол и все его редакции? Аудио, расшифровка и задачи останутся. Отменить удаление нельзя.')) {
+                        setEditing(false)
+                        void save('delete_protocol', {})
+                    }
+                }}>Удалить протокол</button>
                 {!locked ? <>
                     <button disabled={busy !== ''} onClick={() => setEditing(v => !v)}>{editing ? 'К просмотру' : 'Редактировать'}</button>
                     {editing && <button disabled={busy !== ''}
@@ -777,15 +818,18 @@ function Builder({ws, busy, save, seek}: { ws: WS; busy: string; save: Save; see
 }
 
 function ProtocolReadout({ws, seek}: {ws: WS; seek: (t: number, p?: boolean) => void}) {
-    const {fields = {}, refs = {}, tasks = []} = ws.protocol
+    const {fields = {}, refs = {}} = ws.protocol
+    const tasks = ws.protocol_actions ?? ws.protocol.tasks ?? []
     const lines = (name: string) => (fields[name] || '').split('\n').map(s => s.trim()).filter(Boolean)
     const summary = lines('Краткое содержание')
+    const summaryRefs = refs['Краткое содержание'] ?? []
+    const prose = summary.length > 0 && summaryRefs.every(ref => ref.origin === 'summary')
     const decisions = lines('Решения')
     const questions = lines('Открытые вопросы')
     const count = (name: string, value: number) => <div><dt>{name}</dt><dd>{String(value).padStart(2, '0')}</dd></div>
     const indexed = ['Участники', 'Краткое содержание', 'Решения', 'Поручения', 'Открытые вопросы']
     const extras = ws.info.template_spec.sections.filter(name => ![...indexed, 'Дата и время', 'Номер протокола'].includes(name))
-    const source = (ref: WRef, label: string) => <button className="time-chip" title={ref.text}
+    const source = (ref: Pick<WRef, 'text' | 'start'>, label: string) => <button className="time-chip" title={ref.text}
         aria-label={`Источник ${label}, ${fmtClock(ref.start)}`} onClick={() => seek(ref.start, true)}>{fmtClock(ref.start)}</button>
     const sources = (name: string) => !!refs[name]?.length && <div className="protocol-sources">
         <span>Источники</span>{refs[name].map((ref, i) => <span key={i}>{source(ref, name)}</span>)}
@@ -810,12 +854,10 @@ function ProtocolReadout({ws, seek}: {ws: WS; seek: (t: number, p?: boolean) => 
                     <b>{`${p.first} ${p.last}`.trim()}</b><small>{[p.position, p.role].filter(Boolean).join(' · ')}</small></li>
             )}</ul> : <p className="protocol-meta">Участники не указаны.</p>)}
         {section('02', 'Краткое содержание', <>
-            {summary.length ? <>
-                <aside className="protocol-highlight"><small>КЛЮЧЕВОЙ ФРАГМЕНТ</small><p className="protocol-text">{summary[0]}</p></aside>
-                {summary.length > 1 && <p className="protocol-text">{summary.slice(1).join('\n')}</p>}
-            </> : <p className="protocol-meta">Краткое содержание не заполнено.</p>}
+            {prose ? <aside className="protocol-highlight"><small>КОРОТКО О ВСТРЕЧЕ</small><p className="protocol-text">{summary.join('\n')}</p></aside>
+                : <p className="protocol-meta">Краткое описание ещё не сформировано.</p>}
             {sources('Краткое содержание')}
-            <dl className="protocol-metrics">{count('Решения', decisions.length)}{count('Поручения', tasks.length || lines('Поручения').length)}{count('Открытые вопросы', questions.length)}</dl>
+            <dl className="protocol-metrics">{count('Решения', decisions.length)}{count('Поручения', tasks.length)}{count('Открытые вопросы', questions.length)}</dl>
         </>)}
         {section('03', 'Принятые решения', decisions.length ? <>
             <ol className="protocol-decisions">{decisions.map((text, i) => <li key={i}>
@@ -828,13 +870,12 @@ function ProtocolReadout({ws, seek}: {ws: WS; seek: (t: number, p?: boolean) => 
             {!!tasks.length && <div className="protocol-table"><table className="wc-table">
                 <thead><tr><th scope="col">Поручение</th><th scope="col">Ответственный</th><th scope="col">Срок</th></tr></thead>
                 <tbody>{tasks.map(t => <tr key={t.id}>
-                    <td>{t.text}{t.author && <div className="muted small">Кто озвучил: {t.author}</div>} <div>{source(t, 'Поручения')}</div></td><td>{t.assignee || 'Не назначен'}</td><td>{t.deadline || 'Не указан'}</td>
+                    <td>{t.text}{t.author && <div className="muted small">Кто озвучил: {t.author}</div>}
+                        {t.start !== null && <div>{source({text: t.text, start: t.start}, 'Поручения')}</div>}</td>
+                    <td>{t.assignee || 'Не назначен'}</td><td>{t.deadline || 'Не указан'}</td>
                 </tr>)}</tbody>
             </table></div>}
-            {fields['Поручения']?.trim() && ![tasks.map(t => t.text).join('\n'), tasks.map(t => `${t.author}: ${t.text}`).join('\n')].includes(fields['Поручения'].trim())
-                ? <p className="protocol-text">{fields['Поручения']}</p>
-                : !tasks.length && <p className="protocol-meta">Поручения не зафиксированы.</p>}
-            {!tasks.length && sources('Поручения')}
+            {!tasks.length && <p className="protocol-meta">Поручения не зафиксированы.</p>}
         </>)}
         {section('05', 'Открытые вопросы', <>
             <p className={questions.length ? 'protocol-text' : 'protocol-meta'}>{questions.join('\n') || 'Открытые вопросы не зафиксированы.'}</p>

@@ -10,6 +10,7 @@ from fastapi import APIRouter, HTTPException, Response
 from sqlalchemy import select
 
 from .auth import DB, Owner
+from .meeting_models import Meeting
 from .models import Recording, Task, TranscriptSegment
 from .models_v2 import Insight
 
@@ -45,6 +46,9 @@ def draft(session, user, recording_id):
         raise HTTPException(404, "not_found")
     if status != "ready":
         raise HTTPException(409, "recording_not_ready")
+    workspace = session.get(Meeting, recording_id)
+    if workspace and workspace.protocol.get("status") == "deleted":
+        raise HTTPException(404, "protocol_deleted")
     sections = {key: [] for key in HEADINGS}
     seen, truncated = set(), set()
 
@@ -191,7 +195,7 @@ def word_bytes(doc, style="classic"):
             continue
         paragraph(section["title"], "23" if compact else "27", True, keep_next=True)
         if section.get("highlight"):
-            paragraph("Ключевой фрагмент", "18", True, keep_next=True, band=True)
+            paragraph("Коротко о встрече", "18", True, keep_next=True, band=True)
             paragraph(section["highlight"], "22", True, band=True)
         if section.get("rows"):
             table(section["headers"], section["rows"], ["5100", "2700", "1600"])

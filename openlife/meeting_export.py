@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 from xml.etree import ElementTree as E
 from zipfile import ZIP_DEFLATED, ZipFile
 
+from .meeting_domain import protocol_action_rows
 from .minutes import word_bytes
 
 
@@ -47,7 +48,7 @@ def task_table(tasks, rid):
             t["deadline"] or "Не определён",
             LABEL.get(t["status"], t["status"]),
             t["priority"],
-            link(rid, t["start"]),
+            link(rid, t["start"]) if t.get("start") is not None else "",
         ]
         for t in tasks
     ]
@@ -59,7 +60,7 @@ def clean(text):
 
 def docx(title, protocol, rid, style="classic", *, participants=(), meta=None):
     fields = protocol["fields"]
-    tasks = protocol["tasks"]
+    tasks = protocol_action_rows(protocol, participants)
     meta = meta or {}
 
     def lines(name):
@@ -85,7 +86,8 @@ def docx(title, protocol, rid, style="classic", *, participants=(), meta=None):
             for name, p in zip(roster, participants, strict=True)
         ]
     summary, decisions, questions = map(lines, ("Краткое содержание", "Решения", "Открытые вопросы"))
-    task_lines = lines("Поручения")
+    summary_refs = protocol.get("refs", {}).get("Краткое содержание", [])
+    summary_prose = summary and all(ref.get("origin") == "summary" for ref in summary_refs)
     task_rows = [
         [
             clean(
@@ -113,24 +115,19 @@ def docx(title, protocol, rid, style="classic", *, participants=(), meta=None):
         ]
         for t in tasks
     ]
-    todo_text = (
-        []
-        if task_lines in ([t["text"] for t in tasks], [f"{t.get('author')}: {t['text']}" for t in tasks])
-        else task_lines
-    )
     sections = [
         section("01 / Участники", [item(text) for text in people or ["Участники не указаны."]]),
         section(
             "02 / Краткое содержание",
             [
-                *[item(text) for text in (summary[1:] if summary else ["Краткое содержание не заполнено."])],
+                *([] if summary_prose else [item("Краткое описание ещё не сформировано.")]),
                 *sources("Краткое содержание"),
                 item(
-                    f"Решения: {len(decisions):02}    Поручения: {len(tasks) or len(task_lines):02}"
+                    f"Решения: {len(decisions):02}    Поручения: {len(tasks):02}"
                     f"    Открытые вопросы: {len(questions):02}"
                 ),
             ],
-            highlight=clean(summary[0]) if summary else None,
+            highlight=clean("\n".join(summary)) if summary_prose else None,
         ),
         section(
             "03 / Принятые решения",
@@ -145,12 +142,13 @@ def docx(title, protocol, rid, style="classic", *, participants=(), meta=None):
         section(
             "04 / Поручения и ответственные",
             [
-                *[item(text) for text in (todo_text or ([] if tasks else ["Поручения не зафиксированы."]))],
+                *([] if tasks else [item("Поручения не зафиксированы.")]),
                 *(
                     sources("Поручения")
                     or [
                         item("Источник · " + stamp(t["start"]).split(",")[0], link(rid, t["start"]))
                         for t in tasks
+                        if t.get("start") is not None
                     ]
                 ),
             ],
@@ -274,12 +272,12 @@ def render(fmt, title, rid, rows, protocol, participants, mapping, style="classi
         ), "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
     if fmt == "xlsx":
         return xlsx(
-            task_table(protocol["tasks"], rid)
+            task_table(protocol_action_rows(protocol, participants), rid)
         ), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     if fmt == "csv":
         buf = io.StringIO()
         writer = csv.writer(buf)
-        for row in task_table(protocol["tasks"], rid):
+        for row in task_table(protocol_action_rows(protocol, participants), rid):
             writer.writerow(
                 [
                     "'" + s
@@ -308,6 +306,17 @@ def render(fmt, title, rid, rows, protocol, participants, mapping, style="classi
             for i, r in enumerate(rows, 1)
         ) + "\n", "text/vtt" if fmt == "vtt" else "application/x-subrip"
     if fmt == "md":
+        fields = protocol["fields"].copy()
+        if "Поручения" in fields:
+            fields["Поручения"] = "\n".join(
+                f"- {t['text']} — {t['assignee'] or 'Не назначен'}; срок: {t['deadline'] or 'не указан'}"
+                + (
+                    f" · [Источник {stamp(t['start'])}]({link(rid, t['start'])})"
+                    if t.get("start") is not None
+                    else ""
+                )
+                for t in protocol_action_rows(protocol, participants)
+            )
         return "# " + title + "\n\n_Протокол OpenLife_\n\n" + "\n\n".join(
             "## "
             + s
@@ -317,7 +326,8 @@ def render(fmt, title, rid, rows, protocol, participants, mapping, style="classi
             + "\n".join(
                 f"[Источник {stamp(c['start'])}]({link(rid, c['start'])})"
                 for c in protocol.get("refs", {}).get(s, [])
+                if s != "Поручения"
             )
-            for s, v in protocol["fields"].items()
+            for s, v in fields.items()
         ), "text/markdown"
     return "\n\n".join(f"[{stamp(r['start'])}] {label(r)}: {r['text']}" for r in rows), "text/plain"

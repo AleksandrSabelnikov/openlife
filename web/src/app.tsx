@@ -3,7 +3,7 @@ import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { motion } from 'motion/react'
 import { AudioLines } from 'lucide-react'
 import { request, v2, type NotificationItem, type Profile } from './api'
-import { applyTheme, clearSession, loadSession, loadTheme, saveSession } from './session'
+import { clearSession, loadSession, saveSession } from './session'
 import { match, navigate, usePath } from './router'
 import { Icon, type IconName } from './icons'
 import { SearchModal } from './search'
@@ -39,20 +39,8 @@ export function App() {
   const [collapsed, setCollapsed] = useState<boolean>(() => localStorage.getItem('openlife.sidebar') === 'collapsed')
   const [isDesktop, setIsDesktop] = useState<boolean>(() => matchMedia('(min-width: 901px)').matches)
 
-  useEffect(() => {
-    applyTheme(loadTheme())
-    if (localStorage.getItem('openlife.bg') === 'off') document.documentElement.dataset.bg = 'off'
-  }, [])
-
   // The sidebar collapse preference persists across refreshes.
   useEffect(() => { localStorage.setItem('openlife.sidebar', collapsed ? 'collapsed' : 'expanded') }, [collapsed])
-
-  // The toast stack docks at the center of the right panel, whose left edge
-  // follows the sidebar (240px expanded / 72px rail / none on mobile).
-  // Publish the state on <html> so the CSS can place the stack.
-  useEffect(() => {
-    document.documentElement.dataset.toastAnchor = isDesktop ? (collapsed ? 'rail' : 'wide') : 'mobile'
-  }, [collapsed, isDesktop])
 
   // The rail only applies on desktop; on mobile the sidebar is a drawer.
   useEffect(() => {

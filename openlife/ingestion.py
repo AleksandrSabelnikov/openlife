@@ -81,6 +81,8 @@ def ingest(
                         Recording.sha256 == sha256,
                         Recording.size_bytes == size,
                         Recording.status.in_(("ready", "queued", "uploading")),
+                        Meeting.info["transcript_deleted"].astext.is_distinct_from("true"),
+                        Meeting.protocol["status"].astext.is_distinct_from("deleted"),
                     )
                     .order_by((Recording.status == "ready").desc(), Recording.created_at.desc(), Recording.id)
                     .limit(1)

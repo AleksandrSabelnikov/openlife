@@ -12,13 +12,12 @@ import {
     type SessionInfo,
     type WebhookRow
 } from '../api'
-import {applyTheme, type Theme} from '../session'
 import {Icon} from '../icons'
 import {SectionSkeleton, ErrorState} from '../motion/components'
 
 type Gpu = { available: boolean; enabled: boolean; scope: string | null; host: string | null; model: string | null }
 
-const categories = ['Аккаунт', 'Безопасность', 'Оформление', 'Записи и память', 'Использование', 'Интеграции'] as const
+const categories = ['Аккаунт', 'Безопасность', 'Записи и память', 'Использование', 'Интеграции'] as const
 
 export function SettingsPage({token, onLogout, onProfile}: {
     token: string; onLogout: () => void; onProfile: (p: Profile) => void
@@ -32,19 +31,6 @@ export function SettingsPage({token, onLogout, onProfile}: {
     const [err, setErr] = useState('')
     const [busy, setBusy] = useState(false)
     const [ver, refresh] = useState(0)
-    const [theme, setThemeState] = useState<Theme>(() => document.documentElement.dataset.theme as Theme || 'system')
-    const [bgOn, setBgOn] = useState<boolean>(() => document.documentElement.dataset.bg !== 'off')
-
-    function setTheme(t: Theme) {
-        applyTheme(t);
-        setThemeState(t)
-    }
-
-    function toggleBg(on: boolean) {
-        document.documentElement.dataset.bg = on ? '' : 'off'
-        localStorage.setItem('openlife.bg', on ? 'on' : 'off')
-        setBgOn(on)
-    }
 
     useEffect(() => {
         const c = new AbortController()
@@ -135,7 +121,7 @@ export function SettingsPage({token, onLogout, onProfile}: {
             <div className="page-intro">
                 <span className="kicker">НАСТРОЙКИ</span>
                 <h1>Настройки<span className="dot">.</span></h1>
-                <p className="muted">Управляйте аккаунтом, записями и внешним видом кабинета.</p>
+                <p className="muted">Управляйте аккаунтом, записями и интеграциями.</p>
             </div>
             {err && <ErrorState title={err} onRetry={() => refresh(n => n + 1)}/>}
 
@@ -180,25 +166,6 @@ export function SettingsPage({token, onLogout, onProfile}: {
                         <ChangePassword token={token} onDone={() => refresh(n => n + 1)}/>
                         <Sessions token={token} onLogout={onLogout}/>
                         <DeleteAccount token={token} onLogout={onLogout}/>
-                    </div>
-                    <div hidden={category !== 'Оформление'} className="settings-group">
-                        <div className="setting">
-                            <h3>Оформление</h3>
-                            <p className="muted">Тема и фон сохраняются в этом браузере.</p>
-                            <label className="set-row">Тема
-                                <span className="seg" role="group" aria-label="Тема">
-              {([['light', 'Светлая'], ['dark', 'Тёмная'], ['system', 'Системная']] as [Theme, string][]).map(([v, l]) => (
-                  <button key={v} type="button" aria-pressed={theme === v} className={theme === v ? 'on' : ''}
-                          onClick={() => setTheme(v)}>{l}</button>
-              ))}
-            </span>
-                            </label>
-                            <label className="set-row consent-check">
-                                <input type="checkbox" checked={bgOn} onChange={e => toggleBg(e.target.checked)}/>
-                                <span>Декоративный серебристый фон</span>
-                            </label>
-                        </div>
-
                     </div>
                     <div hidden={category !== 'Записи и память'} className="settings-group">
                         <div className="setting">

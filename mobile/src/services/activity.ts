@@ -20,6 +20,7 @@ export const stageName: Record<string, string> = {
   transcribing: 'Распознаём речь',
   diarizing: 'Разделяем голоса',
   extracting: 'Извлекаем наблюдения',
+  structuring_protocol: 'Формируем протокол по стенограмме',
   embedding: 'Индексируем память',
   saving: 'Сохраняем результат',
   retrying: 'Ожидание новой попытки',
@@ -43,6 +44,7 @@ export const STAGE_ORDER = [
   'transcribing',
   'diarizing',
   'extracting',
+  'structuring_protocol',
   'embedding',
   'saving',
 ] as const

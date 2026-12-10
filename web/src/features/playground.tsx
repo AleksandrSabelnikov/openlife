@@ -2,7 +2,6 @@
 // only here; the route is not advertised in the product navigation.
 
 import {useEffect, useRef, useState} from 'react'
-import {applyTheme, type Theme} from '../session'
 import {Icon} from '../icons'
 import {createVoiceWave, type VoiceWave} from '../motion/voice-wave'
 import {createParticleOrb, type DotGeometry, type OrbState, type ParticleOrb as OrbApi} from '../motion/particles'
@@ -31,12 +30,7 @@ const TYPE_SCALE: Array<[string, string, number, string]> = [
 ]
 
 export function PlaygroundPage() {
-    const [theme, setThemeState] = useState<Theme>(() => document.documentElement.dataset.theme as Theme || 'system')
     const [toast, setToast] = useState('')
-    const setTheme = (t: Theme) => {
-        applyTheme(t);
-        setThemeState(t)
-    }
 
     return (
         <section aria-label="Design system playground">
@@ -48,12 +42,6 @@ export function PlaygroundPage() {
                     Демонстрационные значения — только на этой странице.
                 </p>
                 <div className="line-actions">
-          <span className="seg" role="group" aria-label="Тема">
-            {([['light', 'Светлая'], ['dark', 'Тёмная'], ['system', 'Системная']] as [Theme, string][]).map(([v, l]) => (
-                <button key={v} type="button" aria-pressed={theme === v} className={theme === v ? 'on' : ''}
-                        onClick={() => setTheme(v)}>{l}</button>
-            ))}
-          </span>
                     <button className="ghost" onClick={() => {
                         setToast('Уведомление доставлено');
                         window.setTimeout(() => setToast(''), 2200)

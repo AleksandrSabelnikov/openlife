@@ -18,6 +18,8 @@ from openlife.api import app
 from openlife.db import engine
 from openlife.meeting_domain import explicit_assignment
 from openlife.meeting_models import Meeting, MeetingChange
+from openlife.meeting_summary import ProtocolDraft
+from openlife.models import ChatTurn
 from openlife.models_gateway import Segment
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -160,6 +162,24 @@ def test_meetings_lifecycle(monkeypatch, tmp_path):
     monkeypatch.setattr(
         pipeline, "embedding_provider", lambda: pytest.fail("corporate audio entered personal memory")
     )
+    monkeypatch.setattr(pipeline.settings(), "llm_mode", "external")
+    config = c.get("/api/v2/chat/config", headers=a).json()
+    scope = config["external_consent_scope"]
+    assert not config["auto_protocol"]
+    assert not c.put("/api/v2/chat/consent", headers=a, json={"accepted": True, "scope": scope}).json()[
+        "auto_protocol"
+    ]
+    assert c.put(
+        "/api/v2/chat/consent", headers=a, json={"accepted": True, "scope": scope, "auto_protocol": True}
+    ).json()["auto_protocol"]
+
+    async def structured(chunks, sections, *, before_request=None):
+        assert before_request is not None
+        before_request()
+        assert "Решения" in sections and "принять проект" in chunks[0][0]["text"]
+        return ProtocolDraft({"Решения": "Проект одобрен."}, {"Решения": []}, partial=False)
+
+    monkeypatch.setattr(pipeline, "build_protocol", structured)
     with Session(engine()) as db, db.begin():
         assert pipeline.process(db, UUID(rid)) == ("ready", None)
 
@@ -175,6 +195,7 @@ def test_meetings_lifecycle(monkeypatch, tmp_path):
     )
     assert c.get(BASE + "?q=отчёт", headers=a).json()[0]["id"] == rid
     assert w["protocol"]["status"] == "draft"
+    assert w["protocol"]["fields"]["Решения"] == "Проект одобрен."
     assert [item["id"] for item in c.get(BASE + "?protocols=true", headers=a).json()] == [rid]
     v = w["version"]
 
@@ -272,6 +293,7 @@ def test_meetings_lifecycle(monkeypatch, tmp_path):
         )
         assert imported.status_code == code, imported.text
     assert imported.json()["id"] != rid
+    assert c.delete("/api/v1/recordings/" + imported.json()["id"], headers=a).status_code == 204
     # Exercise the actual revision guard inside a rollback-only DB transaction.
     import importlib
 
@@ -294,6 +316,50 @@ def test_meetings_lifecycle(monkeypatch, tmp_path):
     )
     assert personal.status_code == 202 and personal.json()["id"] != rid
     assert c.get(BASE + "/tasks", headers=a).json()[0]["coassignees"] == ["Секретарь"]
+    assert (
+        c.post(url + "/changes", headers=b, json={"op": "delete_protocol", "version": v}).status_code == 404
+    )
+    mutate("delete_protocol", {})
+    assert get()["protocol"] == {"status": "deleted", "fields": {}, "refs": {}, "tasks": []}
+    assert c.get(BASE + "?protocols=true", headers=a).json() == []
+    assert c.get(url + f"/history/{frozen}/protocol", headers=a).status_code == 404
+    assert c.get(url + "/export/docx", headers=a).status_code == 404
+    assert export("txt") and c.get(url + "/audio").status_code == 200
+    assert c.get(BASE + "/tasks", headers=a).json()[0]["coassignees"] == ["Секретарь"]
+    mutate("generate", {})
+    assert get()["protocol"]["status"] == "draft"
+    assert c.get(url + f"/history/{frozen}/protocol", headers=a).status_code == 404
+    with Session(engine()) as db, db.begin():
+        db.add(
+            ChatTurn(
+                user_id=db.get_one(Meeting, UUID(rid)).user_id,
+                question="Что решили?",
+                kind="answer",
+                mode="extractive",
+                claims=[
+                    {"text": "Решили согласовать проект.", "source": {"recording_id": rid, "segment_id": x}}
+                ],
+            )
+        )
+    assert (
+        c.post(url + "/changes", headers=b, json={"op": "delete_transcript", "version": v}).status_code == 404
+    )
+    mutate("delete_transcript", {})
+    assert get()["info"]["transcript_deleted"]
+    assert get()["rows"] == [] and get()["tasks"] == [] and get()["turns"] == []
+    assert get()["protocol"]["status"] == "deleted"
+    assert c.get(url + "/export/txt", headers=a).status_code == 404
+    assert c.get(f"/api/v1/recordings/{rid}/transcript", headers=a).status_code == 404
+    assert c.get(f"/api/v2/conversations/{rid}/minutes", headers=a).status_code == 404
+    assert c.get(url + "/audio").content == full
+    assert c.get(BASE + "/tasks", headers=a).json() == []
+    assert [row["operation"] for row in c.get(url + "/history", headers=a).json()] == ["delete_transcript"]
+    fresh = c.post(BASE + "/upload", headers={**hdr, "idempotency-key": str(uuid4())}, content=data)
+    assert fresh.status_code == 201 and fresh.json()["id"] != rid and not fresh.json()["reused"]
+    assert get()["info"]["transcript_deleted"]
+    with Session(engine()) as db:
+        assert db.scalar(select(func.count()).select_from(ChatTurn)) == 0
+    mutate("generate", {}, 409)
     mutate("archive", {"archived": True})
     assert c.get(BASE + "?archived=true", headers=a).json()[0]["id"] == rid
     assert c.get("/api/v1/memories", headers=a).json() == []

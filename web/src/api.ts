@@ -161,7 +161,7 @@ export function uploadRecording(
 // the raw files in playback order. Server normalizes and concatenates.
 export function uploadMeeting(
   token: string, info: object, files: File[], key: string, signal: AbortSignal,
-  onProgress: (percent: number) => void,
+  onProgress: (percent: number, loaded: number, total: number) => void,
 ): Promise<{ id: string; status: string; reused: boolean }> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest()
@@ -174,8 +174,9 @@ export function uploadMeeting(
     xhr.setRequestHeader('Authorization', `Bearer ${token}`)
     xhr.setRequestHeader('Content-Type', 'application/vnd.openlife.meeting')
     xhr.setRequestHeader('Idempotency-Key', key)
-    xhr.upload.onprogress = event => { if (event.lengthComputable) onProgress(Math.round(event.loaded * 100 / event.total)) }
-    xhr.upload.onload = () => onProgress(100)
+    const body = new Blob([head.buffer, manifest, ...files])
+    xhr.upload.onprogress = event => { if (event.lengthComputable && event.total) onProgress(Math.floor(event.loaded * 100 / event.total), event.loaded, event.total) }
+    xhr.upload.onload = () => onProgress(100, body.size, body.size)
     xhr.onload = () => {
       if (xhr.status === 201 && xhr.response?.id) resolve(xhr.response)
       else reject(new Error(apiError(xhr.response?.detail,xhr.status)))
@@ -184,7 +185,7 @@ export function uploadMeeting(
     xhr.onabort = () => reject(new DOMException('Cancelled', 'AbortError'))
     xhr.onloadend = () => signal.removeEventListener('abort', abort)
     signal.addEventListener('abort', abort, { once: true })
-    xhr.send(new Blob([head.buffer, manifest, ...files]))
+    xhr.send(body)
   })
 }
 

@@ -113,14 +113,6 @@ export function TodayPage({token, onFiles, prompt = 'Перетащите зап
     const [err, setErr] = useState('')
     const [ver, refresh] = useState(0)
     const [metric, setMetric] = useState<'audio' | 'count'>('audio')
-    // Re-render on theme switch so the chart re-reads CSS variables.
-    const [themeVer, setThemeVer] = useState(0)
-
-    useEffect(() => {
-        const onTheme = () => setThemeVer(v => v + 1)
-        window.addEventListener('openlife:themechange', onTheme)
-        return () => window.removeEventListener('openlife:themechange', onTheme)
-    }, [])
 
     useEffect(() => {
         const c = new AbortController()
@@ -274,7 +266,7 @@ export function TodayPage({token, onFiles, prompt = 'Перетащите зап
                                             </button>
                                         </div>
                                     </header>
-                                    <ActivityChart series={series} metric={metric} themeVer={themeVer}/>
+                                    <ActivityChart series={series} metric={metric}/>
                                     <footer className="chart-foot">
                                         <span className="cf-legend"><i
                                             className="cf-dot"/>{metric === 'audio' ? 'Аудио, минут' : 'Разговоров в день'} · 30 дней</span>
@@ -349,9 +341,8 @@ function Kpi({icon, label, value, sub, delta, deltaUnit = ''}: {
     )
 }
 
-/* Monochrome area chart (Recharts). Colors are read from CSS variables so
-   the chart follows the theme; re-read on openlife:themechange. */
-function ActivityChart({series, metric, themeVer}: { series: DayStat[]; metric: 'audio' | 'count'; themeVer: number }) {
+/* Monochrome area chart (Recharts). Colors are read from CSS variables. */
+function ActivityChart({series, metric}: { series: DayStat[]; metric: 'audio' | 'count' }) {
     const data = useMemo(
         () => series.map(d => ({
             key: d.key,
@@ -374,7 +365,6 @@ function ActivityChart({series, metric, themeVer}: { series: DayStat[]; metric: 
             </div>
         )
     }
-    void themeVer
     return (
         <div className="chart-recharts">
             <ResponsiveContainer width="100%" height={216}>

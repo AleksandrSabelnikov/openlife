@@ -137,7 +137,9 @@ async def bounded_lines(resp: httpx.Response) -> AsyncIterator[str]:
         raise ProviderError("malformed_provider_stream") from None
 
 
-async def completions(system: str, payload: dict) -> AsyncIterator[ProviderEvent]:
+async def completions(
+    system: str, payload: dict, *, output_budget: int | None = None
+) -> AsyncIterator[ProviderEvent]:
     from .free import token_counts
 
     counts = token_counts.get()
@@ -151,7 +153,7 @@ async def completions(system: str, payload: dict) -> AsyncIterator[ProviderEvent
         "stream": True,
         "stream_options": {"include_usage": True},
         "temperature": 0,
-        "max_tokens": cfg.llm_max_output_tokens if hasattr(cfg, "llm_max_output_tokens") else 480,
+        "max_tokens": output_budget if output_budget is not None else cfg.llm_max_output_tokens,
         "response_format": {"type": "json_object"},
         "messages": [
             {"role": "system", "content": system},

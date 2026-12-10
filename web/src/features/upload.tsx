@@ -106,12 +106,16 @@ export function UploadPage({token, onLogout, initialFiles = []}: {
     const [files, setFiles] = useState<File[]>(() => initialFiles.filter(f => AUDIO_EXT.test(f.name) && f.size).slice(0, 12))
     // Shared.
     const [permitted, setPermitted] = useState(false)
+    type ProtocolConsent = { external_consent_scope: string | null; auto_protocol: boolean }
+    const [protocolConsent, setProtocolConsent] = useState<ProtocolConsent>()
+    const [enableAutoProtocol, setEnableAutoProtocol] = useState(false)
     const [limits, setLimits] = useState<RecordingLimits>()
     const [templates, setTemplates] = useState<Template[]>()
     const [dataErr, setDataErr] = useState('')
     const [id, select] = useState<string>()
     const [submittedTitle, setSubmittedTitle] = useState('')
     const [pct, setPct] = useState<number | null>(null)
+    const [transferInfo, setTransferInfo] = useState('')
     const [drag, setDrag] = useState(false)
     const [err, fail] = useState(initialFiles.length !== files.length ? 'Проверьте файлы: принимаются до 12 непустых записей поддерживаемого формата.' : '')
     const [notice, inform] = useState('')
@@ -134,6 +138,9 @@ export function UploadPage({token, onLogout, initialFiles = []}: {
     useEffect(() => {
         if (!token) return
         const c = new AbortController()
+        void v2<ProtocolConsent>(token, '/chat/config', {signal: c.signal})
+            .then(cfg => { if (!c.signal.aborted) setProtocolConsent(cfg) })
+            .catch(() => {})
         void request<RecordingLimits>('/recordings/limits', token, {signal: c.signal})
             .then(l => {
                 if (!c.signal.aborted) setLimits(l)
@@ -213,14 +220,40 @@ export function UploadPage({token, onLogout, initialFiles = []}: {
         inform('');
         setSubmittedTitle(effectiveTitle)
         setPct(0)
+        const started = performance.now()
+        setTransferInfo('')
         try {
-            const r = await uploadMeeting(token, info(), files, key.current, c.signal, p => {
-                if (alive.current) setPct(p)
+            if (analysis && enableAutoProtocol && !protocolConsent?.auto_protocol && protocolConsent?.external_consent_scope) {
+                try {
+                    const cfg = await v2<ProtocolConsent>(token, '/chat/consent', {
+                        method: 'PUT',
+                        headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify({accepted: true, scope: protocolConsent.external_consent_scope, auto_protocol: true}),
+                        signal: c.signal,
+                    })
+                    if (!cfg.auto_protocol) throw new Error('protocol_consent')
+                    setProtocolConsent(cfg)
+                    setEnableAutoProtocol(false)
+                } catch {
+                    if (!c.signal.aborted) fail('Не удалось сохранить согласие на автоматический протокол. Попробуйте ещё раз.')
+                    return
+                }
+            }
+            const r = await uploadMeeting(token, info(), files, key.current, c.signal, (p, loaded, total) => {
+                if (!alive.current) return
+                setPct(p)
+                const elapsed = (performance.now() - started) / 1000
+                const rate = loaded / elapsed
+                const remaining = Math.ceil((total - loaded) / rate)
+                const estimate = elapsed >= 2 && rate > 0 && p < 100
+                    ? ` · ${Math.round(rate / 1024)} КиБ/с · осталось ≈ ${remaining >= 60 ? Math.ceil(remaining / 60) + ' мин' : remaining + ' с'}`
+                    : ''
+                setTransferInfo(`${fmtBytes(loaded)} из ${fmtBytes(total)}${estimate}`)
             })
             if (r.reused || r.status === 'ready') {
                 toast(r.status === 'ready' ? 'Эта запись уже расшифрована. Открываем ваш протокол.'
                     : 'Такая запись уже есть. Открываем её карточку.')
-                navigate(`/app/conversations/${r.id}?tab=transcript`)
+                navigate(`/app/conversations/${r.id}`)
             } else received(r)
         } catch (e) {
             if (e instanceof DOMException && e.name === 'AbortError') { /* cancelled by the user */
@@ -234,7 +267,7 @@ export function UploadPage({token, onLogout, initialFiles = []}: {
 
     const ready = a?.record.status === 'ready'
     useEffect(() => {
-        if (ready && id) navigate(`/app/conversations/${id}?tab=transcript`, true)
+        if (ready && id) navigate(`/app/conversations/${id}`, true)
     }, [ready, id])
     const transfer = transferring && (
         <div className="transfer meeting-transfer">
@@ -242,6 +275,7 @@ export function UploadPage({token, onLogout, initialFiles = []}: {
                 <strong>{pct === 100 ? 'Файлы переданы' : 'Загрузка записи'}</strong>
                 <b>{pct}%</b></div>
             <progress aria-label="Передача файлов" value={pct ?? 0} max={100}/>
+            {transferInfo && <small>{transferInfo}</small>}
             <p role="status">{pct === 100 ? 'Сервер проверяет запись…' : 'Передаём файлы на сервер…'}</p>
             <button type="button" onClick={() => inflight.current?.abort()}>Отменить отправку</button>
         </div>
@@ -292,6 +326,16 @@ export function UploadPage({token, onLogout, initialFiles = []}: {
         {overLimit && <p role="alert">Файлы превышают допустимый размер загрузки.</p>}
     </>
 
+    const autoProtocolOption = analysis && permitted && Boolean(protocolConsent?.external_consent_scope) && (
+        protocolConsent?.auto_protocol
+            ? <p className="muted small">После расшифровки протокол сформируется автоматически.</p>
+            : <label className="consent-check">
+                <input type="checkbox" checked={enableAutoProtocol} disabled={transferring}
+                       onChange={e => setEnableAutoProtocol(e.target.checked)}/>
+                Разрешаю передавать стенограммы новых записей настроенной AI-модели для автоматического протокола.
+            </label>
+    )
+
     return (
         <div className="meeting-wizard">
             {!id && <>
@@ -300,7 +344,8 @@ export function UploadPage({token, onLogout, initialFiles = []}: {
                     <section className="wiz-form">
                         {fileList}
                         {!transferring && filePicker}
-                        {files.length > 0 && <ProcessingPrefs token={token} onReady={setPermitted}/>}
+                         {files.length > 0 && <ProcessingPrefs token={token} onReady={setPermitted}/>}
+                         {files.length > 0 && autoProtocolOption}
                         {transfer || (files.length > 0 && <div className="line-actions end">
                             <button onClick={() => {setTitle(effectiveTitle); setPermitted(false); setAdvanced(true)}}>Настроить</button>
                             <button className="solid" disabled={!canUpload || !permitted || !validCount}
@@ -405,7 +450,8 @@ export function UploadPage({token, onLogout, initialFiles = []}: {
                 )}
                 {step === 2 && (
                     <div key={2} className="wiz-form wiz-slide">
-                        <ProcessingPrefs token={token} onReady={setPermitted}/>
+                         <ProcessingPrefs token={token} onReady={setPermitted}/>
+                         {autoProtocolOption}
                         {fileList}
                         {transfer || (
                             <div className="line-actions end">
@@ -433,7 +479,7 @@ export function UploadPage({token, onLogout, initialFiles = []}: {
                 }}/>}
             </>}
             {id && <JobPanel key={id} id={id} title={submittedTitle} token={token} activity={activity} ready={ready}
-                             onOpen={() => navigate(`/app/conversations/${id}?tab=transcript`)} onCollapse={() => {
+                             onOpen={() => navigate(`/app/conversations/${id}`)} onCollapse={() => {
                 select(undefined);
                 setStep(0)
                 setFiles([])

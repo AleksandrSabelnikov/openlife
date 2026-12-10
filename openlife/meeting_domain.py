@@ -12,6 +12,7 @@ from sqlalchemy import select
 
 from .extract import SENTENCE_BOUNDARY
 from .intelligence import analyze
+from .meeting_models import Meeting
 from .models import Task, TranscriptSegment
 from .models_v2 import SpeakerTurn
 
@@ -99,6 +100,32 @@ BUILTINS = {
 }
 
 
+def default_workspace(record):
+    return Meeting(
+        recording_id=record.id,
+        user_id=record.user_id,
+        info={
+            "title": record.title or "Разговор",
+            "description": "",
+            "date": record.recorded_at.isoformat(),
+            "project": "",
+            "organization": "",
+            "language": "auto",
+            "template": "0",
+            "speaker_count": None,
+            "participants": [],
+            "analysis": True,
+            "informed": True,
+            "tracks": [],
+            "template_spec": BUILTINS["0"],
+        },
+        edits={},
+        protocol={},
+        version=1,
+        archived=False,
+    )
+
+
 class Info(Strict):
     title: str = Field(min_length=1, max_length=120)
     description: str = Field(default="", max_length=3000)
@@ -176,6 +203,49 @@ def explicit_assignment(text, roster):
             pass
     owner = person_name(matches[0]) if len(matches) == 1 else None
     return owner, deadline
+
+
+def protocol_action_rows(protocol, roster):
+    """One read-only projection for the protocol UI and all task exports."""
+    tasks = list(protocol.get("tasks", []))
+    lines = [
+        text.strip() for text in protocol.get("fields", {}).get("Поручения", "").splitlines() if text.strip()
+    ]
+    refs = protocol.get("refs", {}).get("Поручения", [])
+    paired = len(lines) == len(refs)
+
+    def key(text):
+        return " ".join(re.findall(r"\w+", text.casefold()))
+
+    for i, line in enumerate(lines):
+        ref = refs[i] if paired else {}
+        normalized = key(line)
+        if not normalized or any(
+            normalized == key(t["text"])
+            or normalized == key(f"{t.get('author') or ''}: {t['text']}")
+            or (
+                ref.get("source")
+                and t.get("source") == ref["source"]
+                and len(key(t["text"])) >= 8
+                and f" {key(t['text'])} " in f" {normalized} "
+            )
+            for t in tasks
+        ):
+            continue
+        assignee, deadline = explicit_assignment(ref.get("text", ""), roster)
+        tasks.append(
+            {
+                "id": f"protocol-action-{i}",
+                "text": line,
+                "source": ref.get("source"),
+                "start": ref.get("start"),
+                "assignee": assignee,
+                "deadline": deadline.isoformat() if deadline else None,
+                "status": "suggested",
+                "priority": "normal",
+            }
+        )
+    return tasks
 
 
 def groups(db, m):
@@ -311,7 +381,8 @@ def attributed_protocol(m, rows, protocol):
             # Manual prose has no source refs. Keep the underlying quotes intact.
             doc["fields"][section] = "\n".join(
                 f"{author(ref)}: {ref['text']}"
-                if line == ref["text"] or line.endswith(f": {ref['text']}")
+                if ref.get("origin") not in ("summary", "protocol")
+                and (line == ref["text"] or line.endswith(f": {ref['text']}"))
                 else line
                 for line, ref in zip(lines, refs)
             )

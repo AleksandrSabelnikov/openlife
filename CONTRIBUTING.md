@@ -1,4 +1,16 @@
-# Как отправить изменение с проверками
+# Локальная разработка
+
+Для разработки в Linux нужны Python 3.12, uv, Node.js 22 с npm, FFmpeg и Docker Compose. Из корня проекта:
+
+```bash
+make back     # инфраструктура, миграции, API, worker, scheduler и Vite
+make status
+make stop     # останавливает процессы приложения
+```
+
+Фронтенд: <http://127.0.0.1:5173/app>. Логи: `.local/logs/`. PostgreSQL, Redis и S3 можно остановить отдельно командой `make infra-down`.
+
+## Как отправить изменение с проверками
 
 1. Создайте ветку от актуального `main`: `git switch -c feature/название`.
 2. Для локальных проверок нужны Git, uv, Node 22, FFmpeg и Docker. Установите зависимости: `uv sync --locked --python 3.12` и `npm --prefix web ci`.

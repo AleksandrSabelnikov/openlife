@@ -3,17 +3,16 @@ import { App } from './app'
 import { Toaster } from './toast'
 import './styles.css'
 
-createRoot(document.getElementById('root')!).render(
+const root = document.getElementById('root')!
+const stylesheet = document.querySelector<HTMLLinkElement>('link[rel="stylesheet"][href*="/assets/"]')
+if (stylesheet && !stylesheet.sheet) {
+  const retry = document.createElement('button')
+  retry.textContent = 'Обновить страницу'
+  retry.onclick = () => location.reload()
+  root.append('Не удалось загрузить оформление. ', retry)
+} else createRoot(root).render(
   <>
     <App />
     <Toaster />
   </>,
 )
-
-// The boot scene in index.html listens for this: the app has mounted.
-// Readiness means "the UI is rendered", not "all data has loaded".
-// Double rAF: the commit is flushed by the first frame, so this fires
-// only after the first painted frame (no flash of the old scene).
-requestAnimationFrame(() => {
-  requestAnimationFrame(() => window.dispatchEvent(new Event('openlife:ready')))
-})

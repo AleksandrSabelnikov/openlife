@@ -45,6 +45,7 @@ const STAGE_META: Record<string, string> = {
   diarizing: 'Разделяем голоса участников',
   extracting: 'Находим решения и договорённости',
   embedding: 'Индексируем для поиска',
+  structuring_protocol: 'Формируем протокол по стенограмме',
   saving: 'Финальная сборка',
 }
 // What the user sees when the stage has completed (spec §16: progressive
@@ -58,6 +59,7 @@ const STAGE_DONE_TITLE: Record<string, string> = {
   diarizing: 'Участники определены',
   extracting: 'Разговор проанализирован',
   embedding: 'Память обновлена',
+  structuring_protocol: 'Формирование протокола завершено',
   saving: 'Результат готов',
 }
 

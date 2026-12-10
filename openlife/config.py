@@ -59,6 +59,7 @@ class Settings(BaseSettings):
     llm_mode: Literal["off", "external"] = "off"
     llm_timeout_seconds: float = Field(45, gt=0, le=180)
     llm_max_output_tokens: int = Field(1024, ge=128, le=2048)
+    llm_protocol_max_output_tokens: int = Field(4096, ge=1024, le=8192)
     llm_retries: int = Field(1, ge=0, le=2)
     diarization_segmentation: str | None = None
     diarization_embedding: str | None = None

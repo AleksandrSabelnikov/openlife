@@ -73,6 +73,13 @@ def allowed(session, user, *, for_llm=True):
     return True
 
 
+def auto_protocol_allowed(session, user):
+    if settings().llm_mode != "external" or not can_process(session, user):
+        return False
+    row = session.get(ChatConsent, user, populate_existing=True)
+    return bool(row and row.scope == external_scope() and row.auto_protocol)
+
+
 def relevant(query: str, quote: str) -> bool:
     q, s = set(terms(query)), set(terms(quote))
     return bool(q & s or {x[:5] for x in q if len(x) >= 5} & {x[:5] for x in s if len(x) >= 5})
@@ -150,6 +157,18 @@ def save_turn(user: UUID, body: ChatQuery, result: Result):
 
     try:
         with Session(engine()) as session:
+            if result.claims:
+                lock_user(session, user)
+                source_ids = {claim.source.segment_id for claim in result.claims}
+                existing = set(
+                    session.scalars(
+                        select(TranscriptSegment.id).where(
+                            TranscriptSegment.user_id == user, TranscriptSegment.id.in_(source_ids)
+                        )
+                    )
+                )
+                if existing != source_ids:
+                    return
             session.add(
                 ChatTurn(
                     user_id=user,

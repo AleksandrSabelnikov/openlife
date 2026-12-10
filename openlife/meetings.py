@@ -9,7 +9,8 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Cookie, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field, ValidationError
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, func, or_, select
+from sqlalchemy import update as sql_update
 
 from . import free
 from .auth import DB, LoginSession, Owner, digest
@@ -23,6 +24,7 @@ from .meeting_domain import (
     Person,
     Template,
     attributed_protocol,
+    default_workspace,
     generate,
     groups,
     machine,
@@ -30,14 +32,19 @@ from .meeting_domain import (
     participant_id,
     people,
     person_name,
+    protocol_action_rows,
     task_rows,
     template_spec,
     transcript,
 )
 from .meeting_export import render
 from .meeting_models import Meeting, MeetingChange, MeetingTemplate
+from .meeting_summary import SECTIONS as MODEL_PROTOCOL_SECTIONS
+from .meeting_summary import SUMMARY_FIELD, ProtocolTooLong, build_protocol, transcript_chunks
 from .meeting_upload import import_recording, upload
-from .models import Login, Notification, Recording, Task, TranscriptSegment, now
+from .models import ChatTurn, Login, Notification, Recording, Task, Transcript, TranscriptSegment, now
+from .models_v2 import Speaker
+from .privacy import lock_user
 from .schemas import Source
 
 router = APIRouter(prefix="/meetings", tags=["Meetings"])
@@ -67,29 +74,7 @@ def owned_or_default(db, user, rid):
     r = db.get(Recording, rid)
     if r is None or r.user_id != user:
         raise HTTPException(404, "not_found")
-    m = Meeting(
-        recording_id=rid,
-        user_id=user,
-        info={
-            "title": r.title or "Разговор",
-            "description": "",
-            "date": r.recorded_at.isoformat(),
-            "project": "",
-            "organization": "",
-            "language": "auto",
-            "template": "0",
-            "speaker_count": None,
-            "participants": [],
-            "analysis": True,
-            "informed": True,
-            "tracks": [],
-            "template_spec": BUILTINS["0"],
-        },
-        edits={},
-        protocol={},
-        version=1,
-        archived=False,
-    )
+    m = default_workspace(r)
     db.add(m)
     db.commit()
     return m
@@ -131,7 +116,7 @@ def listing(
         .where(Meeting.user_id == user, Meeting.archived == archived)
     )
     if protocols:
-        stmt = stmt.where(Meeting.protocol["status"].astext.is_not(None))
+        stmt = stmt.where(Meeting.protocol["status"].astext != "deleted")
     if q.strip():
         term = q.strip()
         stmt = stmt.where(
@@ -192,7 +177,7 @@ def dashboard(user: Owner, session: DB):
         .where(
             Meeting.user_id == user,
             Meeting.archived.is_(False),
-            Meeting.protocol["status"].astext.is_not(None),
+            Meeting.protocol["status"].astext != "deleted",
         )
         .order_by(Recording.recorded_at.desc())
         .limit(5)
@@ -299,6 +284,9 @@ def workspace(rid: UUID, user: Owner, session: DB):
     rows = transcript(m, src)
     tasks = task_rows(session, m)
     analysis = [*m.edits.get("ai", []), *observations(rows)] if m.info["analysis"] else []
+    doc = attributed_protocol(
+        m, rows, m.protocol or (generate(m, rows, tasks, analysis) if r.status == "ready" else {})
+    )
     return {
         **compact(m, r),
         "info": {k: v for k, v in m.info.items() if k != "upload_digest"},
@@ -307,9 +295,8 @@ def workspace(rid: UUID, user: Owner, session: DB):
         "rows": rows,
         "turns": groups(session, m),
         "tasks": tasks,
-        "protocol": attributed_protocol(
-            m, rows, m.protocol or (generate(m, rows, tasks, analysis) if r.status == "ready" else {})
-        ),
+        "protocol": doc,
+        "protocol_actions": protocol_action_rows(doc, people(m)),
         "analysis": analysis,
         "ai_coverage": m.edits.get("ai_coverage"),
         "comments": m.edits.get("comments", []),
@@ -343,6 +330,10 @@ def export(
     r = session.get(Recording, rid)
     if r.status != "ready":
         raise HTTPException(409, "recording_not_ready")
+    if m.info.get("transcript_deleted"):
+        raise HTTPException(404, "transcript_deleted")
+    if m.protocol.get("status") == "deleted" and fmt in {"docx", "md", "xlsx", "csv"}:
+        raise HTTPException(404, "protocol_deleted")
     rows = transcript(m, machine(session, m))
     doc = attributed_protocol(m, rows, m.protocol or generate(m, rows, task_rows(session, m)))
     doc = {**doc, "fields": {k: doc["fields"].get(k, "") for k in m.info["template_spec"]["sections"]}}
@@ -456,6 +447,8 @@ class Change(BaseModel):
         "archive",
         "protocol",
         "generate",
+        "delete_protocol",
+        "delete_transcript",
         "undo",
         "task",
     ]
@@ -464,11 +457,66 @@ class Change(BaseModel):
 
 @router.post("/{rid}/changes")
 def change(rid: UUID, body: Change, user: Owner, session: DB):
+    if body.op == "delete_transcript":
+        lock_user(session, user)
     m = owned(session, user, rid, True)
     if body.version != m.version:
         raise HTTPException(409, "stale_workspace")
     d = body.data
     op = body.op
+    if op == "delete_transcript":
+        if m.info.get("transcript_deleted"):
+            return {"version": m.version}
+        if session.get(Recording, rid).status != "ready":
+            raise HTTPException(409, "recording_not_ready")
+        # The transcript FK removes segments and the derived search, task and memory rows.
+        session.execute(delete(Transcript).where(Transcript.recording_id == rid, Transcript.user_id == user))
+        session.execute(delete(Speaker).where(Speaker.recording_id == rid, Speaker.user_id == user))
+        session.execute(delete(MeetingChange).where(MeetingChange.recording_id == rid))
+        session.execute(
+            delete(ChatTurn).where(
+                ChatTurn.user_id == user,
+                ChatTurn.claims.contains([{"source": {"recording_id": str(rid)}}]),
+            )
+        )
+        m.edits = {}
+        m.protocol = {"status": "deleted", "fields": {}, "refs": {}, "tasks": []}
+        m.info = {
+            **{
+                key: value
+                for key, value in m.info.items()
+                if key
+                not in {
+                    "speaker_status",
+                    "auto_protocol_fallback",
+                    "auto_protocol_partial",
+                    "auto_protocol_not_enabled",
+                }
+            },
+            "transcript_deleted": True,
+        }
+        m.version += 1
+        session.add(MeetingChange(recording_id=rid, version=m.version, operation=op, delta={}))
+        session.commit()
+        return {"version": m.version}
+    if m.info.get("transcript_deleted") and op != "archive":
+        raise HTTPException(409, "transcript_deleted")
+    if op == "delete_protocol":
+        if m.protocol.get("status") == "deleted":
+            return {"version": m.version}
+        # Keep unrelated history; remove both snapshots from every revision.
+        session.execute(
+            sql_update(MeetingChange)
+            .where(MeetingChange.recording_id == rid, MeetingChange.delta.has_key("protocol"))
+            .values(delta=MeetingChange.delta.op("-")("protocol"))
+        )
+        m.protocol = {"status": "deleted", "fields": {}, "refs": {}, "tasks": []}
+        m.version += 1
+        session.add(MeetingChange(recording_id=rid, version=m.version, operation=op, delta={}))
+        session.commit()
+        return {"version": m.version}
+    if op == "protocol" and m.protocol.get("status") == "deleted":
+        raise HTTPException(409, "protocol_deleted")
     if len(json.dumps(d, ensure_ascii=False)) > 200000:
         raise HTTPException(413, "edit_too_large")
     before = {"edits": m.edits, "protocol": m.protocol, "archived": m.archived}
@@ -809,6 +857,72 @@ class Ask(BaseModel):
 
 class AnalysisRequest(BaseModel):
     version: int = Field(ge=1)
+
+
+@router.post("/{rid}/structured-protocol")
+async def structure_meeting(rid: UUID, body: AnalysisRequest, user: Owner, session: DB):
+    def check(m):
+        if m.version != body.version:
+            raise HTTPException(409, "stale_workspace")
+        if m.protocol.get("status") in ("approved", "archived"):
+            raise HTTPException(409, "protocol_locked")
+        if settings().llm_mode == "off" or not m.info["analysis"] or not allowed(session, user):
+            raise HTTPException(403, "model_consent_required")
+        supported = {SUMMARY_FIELD, *(name for names in MODEL_PROTOCOL_SECTIONS.values() for name in names)}
+        if not supported.intersection(m.info["template_spec"]["sections"]):
+            raise HTTPException(422, "invalid_meeting_edit")
+        if session.get(Recording, rid).status != "ready":
+            raise HTTPException(409, "recording_not_ready")
+
+    m = owned(session, user, rid)
+    check(m)
+    rows = [
+        r for r in transcript(m, machine(session, m)) if r["text"].strip() and not INJECTION.search(r["text"])
+    ]
+    if not rows:
+        raise HTTPException(422, "protocol_insufficient_evidence")
+    try:
+        chunks = transcript_chunks(rows)
+    except ProtocolTooLong:
+        raise HTTPException(422, "protocol_transcript_too_long") from None
+    sections = m.info["template_spec"]["sections"]
+    session.rollback()
+    with free.ai_request(user):
+        try:
+            result = await build_protocol(chunks, sections)
+        except (ValueError, ProviderError, TimeoutError):
+            raise HTTPException(503, "structured_protocol_unavailable") from None
+        m = owned(session, user, rid, True)
+        check(m)
+        before = m.protocol
+        doc = deepcopy(
+            before
+            if before and before.get("status") != "deleted"
+            else generate(m, transcript(m, machine(session, m)), task_rows(session, m))
+        )
+        for name, value in result.fields.items():
+            if value or not result.partial:
+                doc["fields"][name] = value
+                doc["refs"][name] = result.refs[name]
+        doc["status"] = "draft"
+        m.protocol = doc
+        m.info = {
+            **m.info,
+            "auto_protocol_fallback": False,
+            "auto_protocol_partial": result.partial,
+            "auto_protocol_not_enabled": False,
+        }
+        m.version += 1
+        session.add(
+            MeetingChange(
+                recording_id=rid,
+                version=m.version,
+                operation="structured_protocol",
+                delta={"protocol": [before, doc]},
+            )
+        )
+        session.commit()
+        return {"version": m.version}
 
 
 @router.post("/{rid}/analysis")

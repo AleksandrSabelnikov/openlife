@@ -20,6 +20,8 @@ def main():
         raise SystemExit(".env already exists; existing configuration was not modified") from None
     with os.fdopen(fd, "w") as file:
         file.writelines(f"{key}={value}\n" for key, value in values.items())
+        file.write("\n")
+        file.write((Path(__file__).resolve().parents[1] / ".env.example").read_text(encoding="utf-8"))
     print("Created .env (mode 0600)")
 
 

@@ -19,9 +19,6 @@ test('screenshots: public site, auth, onboarding, app, detail, admin', async ({ 
   test.setTimeout(300000)
   // Screenshot a specific page (the test works with two browser pages).
   const shot = async (name: string, p: import('@playwright/test').Page = page) => {
-    // Let the one-line boot scene (index.html) finish and remove itself
-    // so it never lands in a docs screenshot.
-    await p.waitForFunction(() => !document.getElementById('ol-boot'), null, { timeout: 5000 })
     await p.screenshot({ path: `../docs/iteration-004-ui/screenshots/${name}.png`, fullPage: false })
   }
 

@@ -17,6 +17,48 @@ function Wave({playing = false}: {playing?:boolean}) {
     </svg>
 }
 
+function Quotes({claims}: {claims:Claim[]}) {
+    const root = useRef<HTMLDivElement>(null)
+    const timeline = useRef({count:0, next:0})
+    useLayoutEffect(() => {
+        const el = root.current
+        if (!el || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+        // Schedule only newly arrived citations. Network time counts towards the reveal.
+        const now = performance.now()
+        let delay = Math.max(0, timeline.current.next - now)
+        for (const link of Array.from(el.children).slice(timeline.current.count)) {
+            const words = link.querySelectorAll('.ask-word')
+            const pace = Math.min(1, 25 / words.length)
+            for (const word of words) {
+                const text = word.textContent?.trim() ?? ''
+                word.animate([{opacity:0}, {opacity:1}], {
+                    duration:310, delay, easing:'cubic-bezier(.25,.05,.25,1)', fill:'backwards',
+                })
+                delay += Math.min(125, 23 + text.length * 9 + (/[,:;.!?]$/u.test(text) ? 28 : 0)) * pace
+            }
+            link.querySelector('small')?.animate([
+                {opacity:0, transform:'translateY(3px)'}, {opacity:1, transform:'translateY(0)'},
+            ], {duration:300, delay:delay+60, easing:'ease-out', fill:'backwards'})
+            delay += 215
+        }
+        timeline.current = {count:el.children.length, next:now+delay}
+    }, [claims.length])
+    return <div ref={root} className="ask-reply">{claims.map(({text,source,title,recorded_at},i) => {
+        const words = `«${text}»`.match(/\S+\s*/gu) ?? []
+        const stride = Math.max(1, Math.ceil(words.length / 60))
+        const pieces = []
+        for (let j=0; j<words.length; j+=stride) {
+            pieces.push(<span key={j} className="ask-word">{words.slice(j,j+stride).join('')}</span>)
+        }
+        return <a className="ask-quote" key={`${source.segment_id}-${i}`}
+            href={`/app/conversations/${source.recording_id}?tab=transcript&t=${source.start}`}>
+            <span>{pieces}</span>
+            <small><AudioLines size={15}/>{fmtClock(source.start)} · {title || 'Разговор'}
+                {recorded_at && ` · ${new Date(recorded_at).toLocaleDateString('ru-RU')}`}</small>
+        </a>
+    })}</div>
+}
+
 const Reply = memo(function Reply({turn}: {turn:Turn}) {
     const {result,error} = turn
     if (error) return <p role="status">{error}</p>
@@ -24,26 +66,7 @@ const Reply = memo(function Reply({turn}: {turn:Turn}) {
     if (result.kind === 'unavailable') return <p>{result.reason === 'processing_consent_required'
         ? 'Проверьте разрешения на обработку в настройках' : 'Модель недоступна — попробуйте поиск без AI'}</p>
     if (result.kind === 'insufficient') return <p>В подтверждённых репликах нет совпадений — попробуйте другие слова или расширьте период</p>
-    let delay = 0
-    return <div className="ask-reply">{result.claims.map(({text,source,title,recorded_at},i) => {
-        const words = `«${text}»`.match(/\S+\s*/gu) ?? []
-        const stride = Math.max(1, Math.ceil(words.length / 36))
-        const pieces = []
-        const start = delay
-        for (let j=0; j<words.length; j+=stride) {
-            const piece = words.slice(j,j+stride).join('')
-            pieces.push(<span key={j} className="ask-word" style={{animationDelay:`${delay}ms`}}>{piece}</span>)
-            delay += /[.!?…:;,]\s*$/u.test(piece) ? 82 : 42
-        }
-        const sourceAt = delay + 45
-        delay += 185
-        return <a className="ask-quote" key={`${source.segment_id}-${i}`} style={{animationDelay:`${start}ms`}}
-            href={`/app/conversations/${source.recording_id}?tab=transcript&t=${source.start}`}>
-            <span>{pieces}</span>
-            <small style={{animationDelay:`${sourceAt}ms`}}><AudioLines size={15}/>{fmtClock(source.start)} · {title || 'Разговор'}
-                {recorded_at && ` · ${new Date(recorded_at).toLocaleDateString('ru-RU')}`}</small>
-        </a>
-    })}</div>
+    return <Quotes claims={result.claims}/>
 })
 
 function range(period:string) {

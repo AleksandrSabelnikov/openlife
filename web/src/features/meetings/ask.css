@@ -53,17 +53,8 @@
     background: var(--fill); border-radius: 1.45rem; white-space: pre-wrap;
     animation: ask-arrive .36s cubic-bezier(.2,.8,.2,1) both;
 }
-.ask-quote { display: block; margin-bottom: 1.35rem; line-height: 1.65; animation: ask-show .01s both; }
-.ask-word { animation: ask-ink .31s cubic-bezier(.16,.7,.3,1) both; }
-.ask-quote small { margin-top: .45rem; animation: ask-arrive .32s ease-out both; }
-@keyframes ask-show {
-    from { visibility: hidden; }
-    to { visibility: visible; }
-}
-@keyframes ask-ink {
-    from { opacity: 0; filter: blur(3px); }
-    to { opacity: 1; filter: blur(0); }
-}
+.ask-quote { display: block; margin-bottom: 1.35rem; line-height: 1.65; }
+.ask-quote small { margin-top: .45rem; }
 .ask-quote svg { flex: none; }
 .ask-wave { width: 36px; height: 36px; display: block; }
 .ask-wave.playing { width: 25px; height: 25px; animation: ask-arrive .22s ease-out both; }
@@ -94,5 +85,5 @@
     .ask-picker { position: static; }
 }
 @media (prefers-reduced-motion: reduce) {
-    .ask-page :is(.ask-user,.ask-quote,.ask-word,.ask-quote small,.ask-wave.playing,.ask-wave.playing line) { animation: none; }
+    .ask-page :is(.ask-user,.ask-wave.playing,.ask-wave.playing line) { animation: none; }
 }

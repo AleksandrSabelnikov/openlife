@@ -277,13 +277,17 @@ export function PublicSite({access}: {access?: ReturnType<typeof useAccess>}) {
     return <div className="public-site mini-site" ref={site} id="top">
         <a className="site-skip" href="#main">К содержанию</a>
         <header className="site-header">
-            <a className="site-logo" href="#top"><AudioLines size={30} strokeWidth={2.6}/>OpenLife</a>
+            <div className="site-logo">
+                <a href="#top"><AudioLines size={30} strokeWidth={2.6} aria-hidden="true"/>OpenLife</a>
+                <X size={16} strokeWidth={1.5} aria-hidden="true"/>
+                <a href="https://neshtat.ru/ru/" className="site-company">НЕШТАТ</a>
+            </div>
             <nav id="site-nav" data-open={expanded} aria-label="О сервисе" onClick={() => setExpanded(false)}>
                 <a href="#example">Пример</a>
                 <a href="#notebook">Аудиоблокнот</a>
                 <a href="#tour">Обзор</a>
                 <a href="#install">Установка</a>
-                {!demo && <a className="mobile-repo" href={repository}>GitHub <ArrowUpRight size={14}/></a>}
+                <a className="mobile-repo" href={repository}>GitHub <ArrowUpRight size={14}/></a>
             </nav>
             <a href={repository}>GitHub <ArrowUpRight size={15}/></a>
             {!demo && <button onClick={() => navigate('/login')}>Войти <ArrowRight size={17}/></button>}
@@ -349,7 +353,6 @@ export function PublicSite({access}: {access?: ReturnType<typeof useAccess>}) {
             <span><Check size={16}/>OpenLife · Apache 2.0</span>
             <a href="#questions">Вопросы</a>
             {demo ? <>
-                <a href="https://neshtat.ru/ru/">НЕШТАТ</a>
                 <a href={`${repository}/blob/main/CONTRIBUTING.md`}>Разработка</a>
                 <a href={`${repository}/issues`}>Обратная связь</a>
             </> : <>

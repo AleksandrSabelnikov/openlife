@@ -53,10 +53,22 @@
     font-size: 13px;
     gap: clamp(16px, 2.4vw, 42px);
 }
-.mini-site .site-logo { font: 620 24px/1 var(--font); letter-spacing: -.055em; margin-right: auto; gap: 6px; }
+.mini-site .site-logo {
+    display: flex;
+    align-items: center;
+    gap: .45em;
+    margin-right: auto;
+    font: 620 24px/1 var(--font);
+    letter-spacing: -.055em;
+    color: #000;
+}
+.mini-site .site-logo a { min-height: 44px; gap: .24em; }
+.mini-site .site-logo a svg { width: 1.25em; height: 1.25em; }
+.mini-site .site-logo > svg { width: .7em; height: .7em; color: #909094; }
+.mini-site .site-company { font-size: .73em; font-weight: 780; letter-spacing: -.035em; }
 .mini-site nav { color: var(--secondary); }
 .site-header nav { display: flex; gap: clamp(16px, 2.4vw, 42px); }
-.mini-site .site-header > a:not(.site-logo) { padding-left: 28px; border-left: 1px solid var(--line); }
+.mini-site .site-header > a { padding-left: 28px; border-left: 1px solid var(--line); }
 .mini-site .site-header button { padding: 0; font-size: inherit; }
 .mini-site .site-header :is(.site-menu, .mobile-repo) { display: none; }
 .mini-site .site-header button:hover { color: var(--blue); background: transparent; }
@@ -278,7 +290,7 @@
     .mini-site .site-header nav a { min-height: 46px; border-top: 1px solid var(--line); }
     .mini-site .site-header :is(.site-menu, .mobile-repo) { display: inline-flex; }
     .mini-site .site-header .site-menu { width: 44px; min-height: 44px; justify-content: center; margin-right: -10px; }
-    .mini-site .site-header:has(.mobile-repo) > a:not(.site-logo) { display: none; }
+    .mini-site .site-header > a { display: none; }
     .scene-panel { padding: 16px 16px 8px; }
     .scene-text p { font-size: 19px; }
     .site-actions { padding-top: 0; }
@@ -288,8 +300,7 @@
 @media (max-width: 760px) {
     .mini-site { --gutter: max(20px, 6vw); --space: 44px; }
     .mini-site .site-header { min-height: 64px; padding: 0; }
-    .mini-site .site-logo { font-size: 24px; gap: 5px; }
-    .mini-site .site-header > a:not(.site-logo) { padding: 0; border: 0; }
+    .mini-site .site-logo { font-size: clamp(18px, 5.4vw, 24px); gap: .35em; }
     .site-chapter, .mini-site .site-questions { grid-template-columns: minmax(0,1fr); gap: 32px; }
     .site-hero { padding-top: clamp(34px, 7vh, 72px); }
     .site-index { padding-bottom: 12px; font-size: 11px; }
@@ -314,6 +325,10 @@
     .site-questions { padding: 60px 0; }
     .site-questions summary { font-size: 16px; }
     .site-footer { flex-direction: column; align-items: start; gap: 16px; }
+}
+@media (max-width: 400px) {
+    .mini-site .site-header { gap: 8px; }
+    .mini-site .site-header > button:not(.site-menu) svg { display: none; }
 }
 @media (max-width: 360px) {
     .site-actions { flex-direction: column; }

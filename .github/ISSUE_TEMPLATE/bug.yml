@@ -4,7 +4,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Это публичная заявка. Используйте вымышленные данные. Не прикладывайте аудио, стенограммы, `.env`, токены или коды из писем. Для проблем безопасности см. [SECURITY.md](https://github.com/AleksandrSabelnikov/openlife/blob/main/SECURITY.md).
+        Это публичная заявка. Используйте вымышленные данные. Не прикладывайте аудио, стенограммы, `.env`, токены или коды из писем. Для проблем безопасности см. [SECURITY.md](https://github.com/NESHTAT/openlife/blob/main/SECURITY.md).
   - type: input
     id: version
     attributes:

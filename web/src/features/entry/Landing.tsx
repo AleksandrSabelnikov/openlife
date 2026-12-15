@@ -225,7 +225,7 @@ function Scene({onJump}: {onJump:(index:number) => void}) {
     </section>
 }
 
-const repository = 'https://github.com/AleksandrSabelnikov/openlife'
+const repository = 'https://github.com/NESHTAT/openlife'
 
 function useInitialSection() {
     useEffect(() => {
@@ -349,6 +349,7 @@ export function PublicSite({access}: {access?: ReturnType<typeof useAccess>}) {
             <span><Check size={16}/>OpenLife · Apache 2.0</span>
             <a href="#questions">Вопросы</a>
             {demo ? <>
+                <a href="https://neshtat.ru/ru/">НЕШТАТ</a>
                 <a href={`${repository}/blob/main/CONTRIBUTING.md`}>Разработка</a>
                 <a href={`${repository}/issues`}>Обратная связь</a>
             </> : <>

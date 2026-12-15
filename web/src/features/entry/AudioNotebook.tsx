@@ -2,6 +2,7 @@ import {useEffect, useRef, useState} from 'react'
 import {AudioLines, Check, Download, FileAudio, LockKeyhole, Pause, Pencil, Play, Plus, RotateCcw, RotateCw, X} from 'lucide-react'
 import {AudioTimeline} from '../../AudioTimeline'
 import {fmtClock as stamp} from '../../api'
+import {localMediaUrl} from '../../local-media'
 
 type Note = {id: number; at: number; text: string}
 
@@ -53,7 +54,7 @@ export function AudioNotebook() {
 
     function choose(file?: File) {
         if ((notes.length || text.trim()) && !window.confirm('Закрыть аудио и удалить заметки? Сначала можно скачать их в TXT')) return
-        setTrack(file ? {file, url:URL.createObjectURL(file)} : undefined)
+        setTrack(file ? {file, url:localMediaUrl(file)} : undefined)
         setDuration(0)
         setPlaying(false)
         setPeaks(null)

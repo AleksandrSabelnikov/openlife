@@ -9,6 +9,7 @@ import {useSiteMotion} from './useSiteMotion'
 import {destinations, drawSignal, ease} from '../../soundText'
 import './story.css'
 import '@fontsource-variable/geist'
+import '@fontsource-variable/oswald'
 
 const moments = [
     {time: '00:12', speaker: 'Аня', quote: 'Давайте откроем выставку в субботу, 18 мая, в полдень', label: 'Решение', text: 'Открытие выставки — 18 мая в 12:00'},

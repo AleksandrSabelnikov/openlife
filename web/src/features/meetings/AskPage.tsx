@@ -1,6 +1,6 @@
-import {useEffect, useLayoutEffect, useRef, useState} from 'react'
+import {memo, useEffect, useLayoutEffect, useRef, useState} from 'react'
 import {ArrowUp, AudioLines, Check, ChevronDown, Square} from 'lucide-react'
-import {fmtClock, json, v2, type Source} from '../../api'
+import {chatEvents, fmtClock, v2, type Source} from '../../api'
 import './ask.css'
 
 type Claim = {text: string; source: Source; title?: string; recorded_at?: string}
@@ -17,21 +17,34 @@ function Wave({playing = false}: {playing?:boolean}) {
     </svg>
 }
 
-function Reply({turn}: {turn:Turn}) {
+const Reply = memo(function Reply({turn}: {turn:Turn}) {
     const {result,error} = turn
     if (error) return <p role="status">{error}</p>
     if (!result) return <div role="status" aria-label="Подбираем ответ"><Wave playing/></div>
     if (result.kind === 'unavailable') return <p>{result.reason === 'processing_consent_required'
         ? 'Проверьте разрешения на обработку в настройках' : 'Модель недоступна — попробуйте поиск без AI'}</p>
     if (result.kind === 'insufficient') return <p>В подтверждённых репликах нет совпадений — попробуйте другие слова или расширьте период</p>
-    return <div className="ask-reply">{result.claims.map(({text,source,title,recorded_at},i) =>
-        <a className="ask-quote" key={`${source.segment_id}-${i}`} style={{animationDelay:`${i*85}ms`}}
+    let delay = 0
+    return <div className="ask-reply">{result.claims.map(({text,source,title,recorded_at},i) => {
+        const words = `«${text}»`.match(/\S+\s*/gu) ?? []
+        const stride = Math.max(1, Math.ceil(words.length / 36))
+        const pieces = []
+        const start = delay
+        for (let j=0; j<words.length; j+=stride) {
+            const piece = words.slice(j,j+stride).join('')
+            pieces.push(<span key={j} className="ask-word" style={{animationDelay:`${delay}ms`}}>{piece}</span>)
+            delay += /[.!?…:;,]\s*$/u.test(piece) ? 82 : 42
+        }
+        const sourceAt = delay + 45
+        delay += 185
+        return <a className="ask-quote" key={`${source.segment_id}-${i}`} style={{animationDelay:`${start}ms`}}
             href={`/app/conversations/${source.recording_id}?tab=transcript&t=${source.start}`}>
-            <span>«{text}»</span>
-            <small><AudioLines size={15}/>{fmtClock(source.start)} · {title || 'Разговор'}
+            <span>{pieces}</span>
+            <small style={{animationDelay:`${sourceAt}ms`}}><AudioLines size={15}/>{fmtClock(source.start)} · {title || 'Разговор'}
                 {recorded_at && ` · ${new Date(recorded_at).toLocaleDateString('ru-RU')}`}</small>
-        </a>)}</div>
-}
+        </a>
+    })}</div>
+})
 
 function range(period:string) {
     if (period === 'all') return {}
@@ -98,15 +111,25 @@ export default function AskPage({token}: {token:string}) {
         setTurns(prev => [...prev, turn])
         setQuery('')
         field.current?.focus({preventScroll:true})
-        const finish = (data:Partial<Turn>) => setTurns(prev => prev.map(t => t === turn ? {...turn,...data} : t))
+        const update = (data:Partial<Turn>) => setTurns(prev => [...prev.slice(0,-1), {...turn,...data}])
         try {
-            const result = await v2<Result>(token, '/chat', {
-                ...json('POST', {query:question, mode:model ? 'llm' : 'extractive', model:model || undefined, limit:8, ...range(period)}),
-                signal:c.signal,
-            })
-            finish({result})
+            const body = {query:question, mode:model ? 'llm' : 'extractive', model:model || undefined, limit:8, ...range(period)}
+            const claims: Claim[] = []
+            let answered = false
+            for await (const {event,data} of chatEvents(token,body,c.signal)) {
+                if (event === 'error') throw new Error('chat_error')
+                if (event === 'citation') {
+                    claims.push(data as Claim)
+                    update({result:{kind:'grounded',claims:[...claims]}})
+                }
+                if (event === 'answer') {
+                    update({result:data as Result})
+                    answered = true
+                }
+            }
+            if (!answered) throw new Error('incomplete_stream')
         } catch {
-            finish({error:c.signal.aborted ? 'Поиск остановлен' : 'Не удалось выполнить поиск — попробуйте ещё раз'})
+            update({error:c.signal.aborted ? 'Поиск остановлен' : 'Не удалось выполнить поиск — попробуйте ещё раз'})
             setQuery(question)
         } finally { setBusy(false) }
     }

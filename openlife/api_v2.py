@@ -321,6 +321,9 @@ async def chat(body: ChatQuery, user: Owner, request: Request):
                 yield sse("error", {"status": error.status_code, "detail": error.detail})
                 return
             result = task.result()
+            # Only stream citations after exact-text and ownership checks in run_chat.
+            for claim in result.claims:
+                yield sse("citation", claim)
             await asyncio.to_thread(save_turn, user, body, result)
             yield sse("answer", result)
             yield sse(

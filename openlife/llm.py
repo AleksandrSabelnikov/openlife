@@ -67,11 +67,13 @@ def endpoint(base: str, route: str) -> tuple[httpx.URL, dict, dict]:
         raise ProviderError("invalid_provider_endpoint") from None
 
 
-def authorization() -> dict:
+def authorization(*, for_llm: bool = False) -> dict:
     cfg = settings()
     try:
         key = (
-            Path(cfg.compatible_key_file).read_text().strip()
+            cfg.llm_key.get_secret_value()
+            if for_llm and cfg.llm_key
+            else Path(cfg.compatible_key_file).read_text().strip()
             if cfg.compatible_key_file
             else cfg.compatible_key.get_secret_value()
             if cfg.compatible_key
@@ -167,7 +169,7 @@ async def completions(
         async with asyncio.timeout(cfg.llm_timeout_seconds):
             for attempt in range(cfg.llm_retries + 1):
                 url, headers, extensions = await asyncio.to_thread(endpoint, base, "chat/completions")
-                headers.update(authorization())
+                headers.update(authorization(for_llm=True))
                 headers["Accept-Encoding"] = "identity"
                 async with httpx.AsyncClient(
                     timeout=httpx.Timeout(cfg.llm_timeout_seconds, connect=5),

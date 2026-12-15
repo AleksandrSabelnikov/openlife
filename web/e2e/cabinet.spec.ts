@@ -136,12 +136,16 @@ test('поиск по памяти учитывает локальный ден�
   const pending = new Promise<void>(resolve => { release = resolve })
   await page.route('**/api/v2/chat/config', route => route.fulfill({json:{allowed:true,models:['primary','second-model']}}))
   await page.route('**/api/v2/chat', async route => {
+    expect(route.request().headers().accept).toBe('text/event-stream')
     queries.push(route.request().postDataJSON())
     await pending
-    return route.fulfill({json:{kind:'grounded', claims:[
+    const claims = [
       {text:'Обсудили план.',title:'Планёрка',recorded_at:date,source:{recording_id:'other',segment_id:'x',start:2}},
       {text:quote,title:record.title,recorded_at:date,source:{recording_id:id,segment_id:'row',start:2}},
-    ]}})
+    ]
+    const events = claims.map(c => `event: citation\ndata: ${JSON.stringify(c)}\n\n`)
+    events.push(`event: answer\ndata: ${JSON.stringify({kind:'grounded',claims})}\n\n`)
+    return route.fulfill({contentType:'text/event-stream',body:events.join('')})
   })
   await page.goto(origin+'/app/ask?date=2026-03-10')
   await page.getByLabel('Вопрос по разговорам').fill('Что решили по плану?')
@@ -151,6 +155,7 @@ test('поиск по памяти учитывает локальный ден�
   await expect(page.getByLabel('Вопрос по разговорам')).toHaveValue('')
   release()
   await expect(page.locator('.ask-quote')).toHaveCount(2)
+  await expect(page.locator('.ask-quote').last()).toContainText(quote)
   const bounds = await page.evaluate(() => ({
     since:new Date(2026,2,10).toISOString(), until:new Date(2026,2,11).toISOString(),
   }))

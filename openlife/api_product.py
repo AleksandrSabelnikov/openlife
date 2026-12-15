@@ -919,7 +919,7 @@ async def admin_models(user: Owner, session: DB):
         base = cfg.llm_url or cfg.compatible_url
         try:
             url, headers, extensions = endpoint(base, "models")
-            headers.update(authorization())
+            headers.update(authorization(for_llm=True))
             async with httpx.AsyncClient(timeout=8, trust_env=False, follow_redirects=False) as client:
                 response = await client.get(url, headers=headers, extensions=extensions)
             probe["llm"] = {"available": response.status_code == 200, "status": response.status_code}

@@ -58,6 +58,7 @@ def test_retries_stream_usage_without_following_redirects(monkeypatch):
 
     def respond(request):
         called.append(request.url)
+        assert request.headers["Authorization"] == "Bearer fixture-llm"
         if len(called) == 1:
             return httpx.Response(503)
         raw = (
@@ -84,6 +85,7 @@ def test_retries_stream_usage_without_following_redirects(monkeypatch):
             llm_mode="external",
             llm_url="http://100.64.1.1:8000/v1",
             llm_model="test",
+            llm_key=SimpleNamespace(get_secret_value=lambda: "fixture-llm"),
             llm_timeout_seconds=2,
             llm_max_output_tokens=512,
             llm_retries=1,
@@ -95,6 +97,7 @@ def test_retries_stream_usage_without_following_redirects(monkeypatch):
     async def collect():
         return [event async for event in llm.completions("Test", {"sources": []})]
 
+    assert llm.authorization() == {}
     events = asyncio.run(collect())
     assert len(called) == 2 and events[0].text == "ok" and events[1].usage.total_tokens == 5
 
@@ -152,6 +155,7 @@ def test_cancellation_closes_provider_stream(monkeypatch):
             llm_mode="external",
             llm_url="http://100.64.1.1:8000/v1",
             llm_model="test",
+            llm_key=None,
             llm_timeout_seconds=30,
             llm_max_output_tokens=512,
             llm_retries=1,

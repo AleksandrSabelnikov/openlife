@@ -61,6 +61,11 @@ export async function v2<T>(token: string, path: string, init: RequestInit = {})
 }
 
 async function apiRequest<T>(url: string, token: string | undefined, init: RequestInit): Promise<T> {
+  const response = await apiResponse(url, token, init)
+  return response.status === 204 ? undefined as T : (await response.json()) as T
+}
+
+async function apiResponse(url: string, token: string | undefined, init: RequestInit) {
   const headers = new Headers(init.headers)
   if (token) headers.set('Authorization', `Bearer ${token}`)
   const response = await fetch(url, { ...init, headers, cache: 'no-store' })
@@ -69,11 +74,23 @@ async function apiRequest<T>(url: string, token: string | undefined, init: Reque
     if (token && response.status === 401 && body?.detail === 'authentication_required') expireSession(token)
     throw new Error(apiError(body?.detail,response.status))
   }
-  return response.status === 204 ? undefined as T : (await response.json()) as T
+  return response
 }
 
 export const json = (method: string, body: unknown): RequestInit =>
   ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+
+export async function* chatEvents(token:string, body:unknown, signal:AbortSignal) {
+  const init = json('POST',body)
+  const response = await apiResponse('/api/v2/chat',token,{
+    ...init, signal, headers:{...init.headers, Accept:'text/event-stream'},
+  })
+  if (response.headers.get('content-type')?.includes('application/json')) {
+    yield {event:'answer',data:await response.json()}
+    return
+  }
+  yield* sseEvents(response)
+}
 
 // Server-Sent Events over fetch: yields {event, data} pairs.
 export async function* sseEvents(response: Response): AsyncGenerator<{ event: string; data: unknown }> {

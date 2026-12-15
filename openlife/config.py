@@ -49,6 +49,7 @@ class Settings(BaseSettings):
     embedding_dim: int = Field(384, ge=32, le=4096)
     compatible_url: str | None = None
     compatible_key: SecretStr | None = None
+    llm_key: SecretStr | None = None
     llm_model: str | None = None
     chat_models: list[str] = Field(default_factory=list, max_length=12)
 

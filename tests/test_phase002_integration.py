@@ -172,6 +172,7 @@ def test_scoped_mcp_and_derived_lifecycle(monkeypatch, tmp_path):
         json={"query": "library", "mode": "extractive"},
     )
     assert stream.status_code == 200 and "event: avatar" in stream.text and "event: answer" in stream.text
+    assert stream.text.index("event: citation") < stream.text.index("event: answer")
     assert "public library" in stream.text and "codeword" not in stream.text
     injection = client.post("/api/v2/chat", headers=owner, json={"query": "codeword", "mode": "extractive"})
     assert injection.json()["kind"] == "insufficient"

@@ -1,4 +1,4 @@
-// Voice Wave Renderer (spec §6/§8): the brand voice surface.
+// Voice Wave Renderer: the brand voice surface.
 //
 // Five smooth overlapping lines with distinct opacity and slow phase drift.
 // Their amplitude is driven by the REAL microphone signal (Audio Signal
@@ -6,7 +6,7 @@
 // Speech onsets spawn soft pulses that propagate along the composition and
 // ripple through the layers with a spatial offset (the phase shift).
 //
-// Rendering rules (spec §21): Canvas 2D, devicePixelRatio capped at 2,
+// Rendering rules: Canvas 2D, devicePixelRatio capped at 2,
 // pre-allocated point buffers, no React state per frame, the loop stops
 // when the tab is hidden and when the signal is fully at rest, and every
 // resource is released on destroy. The line shape is synthesized
@@ -164,7 +164,7 @@ export function createVoiceWave(canvas: HTMLCanvasElement): VoiceWave {
   }
 
   // Rest / reduced motion: a still line plus a compact level indicator
-  // (spec §22 — the allowed substitute; status text and timer stay in DOM).
+  // Status text and timer stay in the DOM.
   const drawStill = (s?: SignalState) => {
     ctx.clearRect(0, 0, w, h)
     const mid = Math.round(h / 2) + 0.5

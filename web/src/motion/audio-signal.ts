@@ -1,7 +1,7 @@
-// Audio Signal Controller (spec §7/§8): the single bridge between the real
+// Audio Signal Controller: the single bridge between the real
 // microphone signal and the visual layer.
 //
-// Architecture (spec §5 split):
+// Architecture:
 //   - data acquisition: ONE shared AudioContext + AnalyserNode per stream
 //     (the recorder owns the MediaStream; no extra microphone capture);
 //   - visual parameter computation: RMS → adaptive normalization →
@@ -29,7 +29,7 @@ export type SignalState = {
   pulses: readonly Pulse[]
 }
 
-// Tuning constants (spec §7 start values, to be validated on real voice):
+// Tuning constants:
 const FFT_SIZE = 2048
 const ATTACK_MS = 45          // 30–80ms band: rise fast enough to feel live
 const RELEASE_MS = 260        // 180–350ms band: decay soft, no flicker

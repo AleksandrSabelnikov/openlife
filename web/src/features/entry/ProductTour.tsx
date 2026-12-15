@@ -1,5 +1,5 @@
 import {useRef, useState} from 'react'
-import {ArrowUpRight, Check, ChevronLeft, ChevronRight, Copy, Maximize2, X} from 'lucide-react'
+import {ArrowUpRight, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Maximize2, X} from 'lucide-react'
 import './tour.css'
 
 const screens = [
@@ -91,17 +91,20 @@ export function QuickStart({repository}: {repository:string}) {
                 <button aria-pressed={!server} onClick={() => setServer(false)}>Демо</button>
                 <button aria-pressed={server} onClick={() => setServer(true)}>Свой сервер</button>
             </div>
-            {server ? <div key="server">
-                <p>Нужны Git, Python 3 и Docker Compose — создайте конфигурацию:</p>
-                <Commands code={clone+'python3 scripts/configure.py'}/>
-                <p>Укажите в <code>.env</code> настройки распознавания речи и языковой модели, затем запустите приложение:</p>
-                <Commands code="docker compose up -d --build --wait"/>
-                <p>Откройте <code>http://localhost:8080</code> на этом компьютере</p>
-            </div> : <div key="demo">
-                <p>Нужны Git и Node.js 22 с npm — демо работает без Docker, аккаунта и ключей моделей</p>
-                <Commands code={clone+'npm --prefix web ci\nnpm --prefix web run demo'}/>
-                <p>Откройте локальный адрес из терминала</p>
-            </div>}
+            <p>{server ? 'Для установки нужны Git, Python 3 и Docker Compose' :
+                'Достаточно Git и Node.js 22 с npm — без регистрации и ключей моделей'}</p>
+            <details>
+                <summary>Команды запуска <ChevronDown size={16} aria-hidden="true"/></summary>
+                {server ? <div key="server">
+                    <Commands code={clone+'python3 scripts/configure.py'}/>
+                    <p>Укажите в <code>.env</code> настройки распознавания речи и языковой модели, затем запустите приложение</p>
+                    <Commands code="docker compose up -d --build --wait"/>
+                    <p>Откройте <code>http://localhost:8080</code> на этом компьютере</p>
+                </div> : <div key="demo">
+                    <Commands code={clone+'npm --prefix web ci\nnpm --prefix web run demo'}/>
+                    <p>Откройте локальный адрес из терминала</p>
+                </div>}
+            </details>
         </div>
     </section>
 }

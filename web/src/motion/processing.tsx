@@ -1,11 +1,11 @@
-// Interactive Processing Timeline (spec §12/§13/§14).
+// Interactive Processing Timeline.
 //
 // The stage list is built from the ACTUAL pipeline observation log (the
 // durable activity events with real timestamps and attempt numbers) plus
 // the known downstream order. Optional stages (diarization) appear only
 // when they were actually observed — never as an assumed step.
 //
-// Progress honesty (spec §14): there is no percentage anywhere. Running
+// Progress honesty: there is no percentage anywhere. Running
 // steps show a soft activity indicator; only determinate values that exist
 // (stage count, elapsed time, event log) are shown. Completed stages are
 // not compute progress.
@@ -49,8 +49,7 @@ const STAGE_META: Record<string, string> = {
   structuring_protocol: 'Формируем протокол по стенограмме',
   saving: 'Финальная сборка',
 }
-// What the user sees when the stage has completed (spec §16: progressive
-// results — the label names the result that just became available).
+// What the user sees when the stage has completed — name the result now available.
 const STAGE_DONE_TITLE: Record<string, string> = {
   queued: 'Аудио получено',
   starting: 'Запуск обработки',

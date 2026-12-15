@@ -79,7 +79,7 @@ print(json.dumps([[s.start,s.end,s.text] for s in rows]))
     proposals = []
     with (
         client.websocket_connect("/api/v2/realtime") as ws,
-        wave.open(str(root / ".local/phase002/corpus/en_meeting.wav")) as audio,
+        wave.open(str(root / ".local/qa/corpus/en_meeting.wav")) as audio,
     ):
         ws.send_json(hello)
         assert ws.receive_json()["asr"]

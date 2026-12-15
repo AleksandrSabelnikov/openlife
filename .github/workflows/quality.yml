@@ -74,7 +74,7 @@ jobs:
           test -n "$PROVIDERS" || { echo "Configure OPENLIFE_CI_MODEL_ENV first"; exit 1; }
           printf '\n%s\n' "$PROVIDERS" >> .env
           sudo apt-get install -y espeak-ng
-          python3 scripts/qa/prepare-phase002-audio.py
+          python3 scripts/qa/prepare-audio.py
           bash scripts/fetch-test-audio.sh
       - name: Compose readiness, privacy boundary and account lifecycle
         env:

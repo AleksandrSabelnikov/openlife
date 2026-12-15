@@ -60,9 +60,12 @@ test('обзор открывается по ссылке, листается к
   await page.setViewportSize({width:390,height:844})
   await expect.poll(() => tour.locator('.tour-art img').evaluate(el => el.naturalWidth)).toBe(379)
   const guide = page.getByRole('region',{name:'Установка OpenLife'})
-  await expect(guide).toContainText('npm --prefix web run demo')
+  const demo = guide.getByText('npm --prefix web run demo')
+  await expect(demo).toBeHidden()
+  await guide.getByText('Команды запуска').click()
+  await expect(demo).toBeVisible()
   await guide.getByRole('button',{name:'Свой сервер'}).click()
-  await expect(guide).toContainText('python3 scripts/configure.py')
+  await expect(guide.getByText('python3 scripts/configure.py')).toBeVisible()
   await expect(guide).toContainText('docker compose up -d --build --wait')
   await expect(guide).not.toContainText('npm --prefix web run demo')
 })
@@ -155,6 +158,28 @@ test('logout in another tab closes the open workspace', async ({page, context}) 
   await other.getByRole('menuitem', {name:'Выйти'}).click()
   await expect(page.getByRole('heading', {name:/Из разговора/})).toBeVisible()
   await expect(page.getByRole('navigation', {name: 'Разделы'})).toHaveCount(0)
+})
+
+test('Community ignores pending email recovery and registers with a username', async ({page}) => {
+  await page.addInitScript(() => sessionStorage.setItem('openlife.pendingRecovery',
+    JSON.stringify({email:'old@example.org', sent:Date.now()})))
+  await page.route('**/api/v1/public/access', route => route.fulfill({json:{
+    registration:true, recovery:false, local_accounts:true
+  }}))
+  await page.route('**/api/v1/auth/register', route => {
+    expect(route.request().postDataJSON()).toEqual({username:'local_user', password:'fixture-password1'})
+    return route.fulfill({json:{access_token:'fixture'}})
+  })
+  await page.route('**/api/v1/settings/profile', route => route.fulfill({json:{onboarding:4}}))
+  await page.goto(origin+'/login')
+  await expect(page.getByLabel('Логин', {exact:true})).toHaveValue('')
+  await expect(page.getByText('Забыли пароль?')).toHaveCount(0)
+  await page.getByText('Создать аккаунт', {exact:true}).click()
+  await page.getByLabel('Логин', {exact:true}).fill('local_user')
+  await page.getByLabel('Пароль', {exact:true}).fill('fixture-password1')
+  await page.getByRole('checkbox').check()
+  await page.getByRole('button', {name:'Зарегистрироваться'}).click()
+  await expect(page).toHaveURL(origin+'/app')
 })
 
 test('registration confirms the e-mail before opening the workspace', async ({page}) => {

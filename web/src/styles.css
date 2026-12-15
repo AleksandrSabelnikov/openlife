@@ -1257,7 +1257,7 @@ h1, h2, h3, h4, p {
     background: transparent;
 }
 
-/* Global compact audio bar in the top bar (spec §11): the projection of an
+/* Global compact audio bar in the top bar: the projection of an
    active take — mic state, mini voice wave, real timer, pause/stop. */
 .rec-bar {
     display: inline-flex;
@@ -3890,23 +3890,7 @@ h1, h2, h3, h4, p {
     text-align: center;
 }
 
-/* Insecure-origin notice: plain HTTP (a LAN address) has no microphone,
-   so the record card explains where to open the app instead of the wave. */
-.rec-insecure {
-    font-size: .85rem;
-    line-height: 1.5;
-    color: var(--warning);
-    text-align: center;
-}
-
-.rec-insecure code {
-    font-size: .78em;
-    background: var(--fill);
-    border-radius: 4px;
-    padding: .08rem .3rem;
-}
-
-/* --- Processing timeline (spec §12/§13) --- */
+/* --- Processing timeline --- */
 .timeline {
     display: grid;
     gap: 1rem;
@@ -4157,7 +4141,7 @@ h1, h2, h3, h4, p {
     margin-left: auto;
 }
 
-/* --- Loading & status components (spec §17/§18) --- */
+/* --- Loading & status components --- */
 .audio-pulse {
     display: inline-flex;
     align-items: flex-end;

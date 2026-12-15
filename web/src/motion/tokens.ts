@@ -1,4 +1,4 @@
-// Motion tokens (spec §19): the JS mirror of the CSS --speed-* variables.
+// Motion tokens: the JS mirror of the CSS --speed-* variables.
 // Every animated value in the app derives from these constants so the
 // system stays interruptible and consistently paced. Durations are in ms.
 import { useEffect, useState } from 'react'
@@ -19,7 +19,7 @@ export const ease = {
   spring: { type: 'spring' as const, stiffness: 320, damping: 28, mass: 0.7 },
 }
 
-// Reduced Motion Controller (spec §22): a single subscription point for the
+// Reduced Motion Controller: a single subscription point for the
 // user's OS-level preference. Decorative motion collapses to static states;
 // text status, timers and every action remain.
 const RM_QUERY = '(prefers-reduced-motion: reduce)'

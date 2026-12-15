@@ -93,6 +93,6 @@ def run(base, audio):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", default="http://127.0.0.1:8080")
-    parser.add_argument("--audio", type=Path, default=Path(".local/phase002/corpus/en_meeting.wav"))
+    parser.add_argument("--audio", type=Path, default=Path(".local/qa/corpus/en_meeting.wav"))
     args = parser.parse_args()
     print(json.dumps(run(args.base, args.audio), ensure_ascii=False, indent=2))

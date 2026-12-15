@@ -90,7 +90,7 @@ def compare(model, audio, language, reference, step):
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("--model", type=Path, required=True)
-    p.add_argument("--corpus", type=Path, default=Path(".local/phase002/corpus"))
+    p.add_argument("--corpus", type=Path, default=Path(".local/qa/corpus"))
     p.add_argument("--output", type=Path, required=True)
     args = p.parse_args()
     manifest = json.loads(Path("tests/evaluation/corpus.json").read_text())["meetings"]

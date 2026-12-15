@@ -49,6 +49,18 @@
 .tour-bar button, .site-code button { min-width: 44px; min-height: 44px; justify-content: center; padding: 0; }
 .mini-site .install-docs { margin-top: 20px; font-size: 14px; color: var(--blue); }
 .install-guide p { color: var(--secondary); font-size: 15px; }
+.install-guide summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 20px;
+    padding: 16px 0;
+    border-top: 1px solid var(--line);
+    cursor: pointer;
+    font-weight: 550;
+}
+.install-guide summary::-webkit-details-marker { display: none; }
+.install-guide details[open] summary svg { transform: rotate(180deg); }
 .site-code {
     background: #20211f;
     color: white;

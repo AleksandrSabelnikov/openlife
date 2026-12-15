@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 const url = process.env.OPENLIFE_E2E_URL ?? 'http://localhost:8080'
 
 // Anchor the test corpus to this file, not the process cwd.
-export const CORPUS = fileURLToPath(new URL('../../.local/phase002/corpus/', import.meta.url))
+export const CORPUS = fileURLToPath(new URL('../../.local/qa/corpus/', import.meta.url))
 
 // The session token persists in localStorage; read it for direct API calls.
 export async function tokenOf(page: Page): Promise<string> {

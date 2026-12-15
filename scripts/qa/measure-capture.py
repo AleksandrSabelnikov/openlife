@@ -70,7 +70,7 @@ def run(name, pcm, path, replay):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--corpus", type=Path, default=Path(".local/phase002/corpus"))
+    parser.add_argument("--corpus", type=Path, default=Path(".local/qa/corpus"))
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     en, ru = (load(args.corpus / f"{lang}_meeting.wav") for lang in ["en", "ru"])

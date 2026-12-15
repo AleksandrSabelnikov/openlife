@@ -17,14 +17,22 @@ const passwordRules = [
 
 export function AuthPage({done}: { done: (token: string) => void }) {
     const access = useAccess()
+    if (access === undefined) return <EntryBackdrop/>
+    return <AuthForm access={access} done={done}/>
+}
+
+function AuthForm({access, done}: {
+    access: ReturnType<typeof useAccess>
+    done: (token: string) => void
+}) {
     const local = access?.local_accounts === true
-    const [pending] = useState(readRecovery)
+    const [pending] = useState(() => access?.recovery ? readRecovery() : null)
     const [step, go] = useState<Step>(
         pending
             ? 'reset-code'
             : location.pathname === '/register'
                 ? 'register'
-                : location.pathname === '/forgot-password'
+                : location.pathname === '/forgot-password' && access?.recovery
                     ? 'reset-email'
                     : 'login',
     )

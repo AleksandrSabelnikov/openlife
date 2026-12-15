@@ -46,7 +46,7 @@ export const makeId = () => {
     return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`
 }
 
-// The pipeline stage order as the backend actually runs it (spec §12).
+// The pipeline stage order as the backend actually runs it.
 // 'diarizing' is optional (server config): the timeline shows it only when
 // it has been observed, never as an assumed step.
 export const STAGE_ORDER = ['queued', 'starting', 'downloading', 'normalizing', 'transcribing', 'diarizing', 'extracting', 'embedding', 'structuring_protocol', 'saving'] as const
@@ -54,7 +54,7 @@ export const STAGE_ORDER = ['queued', 'starting', 'downloading', 'normalizing', 
 /**
  * Coherent owner-scoped processing state with real-time updates.
  *
- * Realtime strategy (spec §15): the durable SSE log
+ * Realtime strategy: the durable SSE log
  * (`GET /api/v2/activity/{id}/events`) is the primary channel — the server
  * replays the event log, the client deduplicates by (run_id, sequence) and
  * reconnects after breaks. The 1.7s polling GET stays as a backstop so a

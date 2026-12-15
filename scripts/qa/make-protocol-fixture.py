@@ -31,6 +31,6 @@ def generate(source: Path, dest: Path):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("dest", type=Path)
-    parser.add_argument("--source", type=Path, default=Path(".local/phase002/corpus/ru_meeting.wav"))
+    parser.add_argument("--source", type=Path, default=Path(".local/qa/corpus/ru_meeting.wav"))
     args = parser.parse_args()
     generate(args.source, args.dest)

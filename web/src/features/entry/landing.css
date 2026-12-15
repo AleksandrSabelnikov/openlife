@@ -25,7 +25,8 @@
 }
 .site-header { padding: 24px 0; }
 .site-logo { font-size: 24px; font-weight: 730; letter-spacing: -.06em; }
-.site-logo svg, .site-questions a { color: var(--blue); }
+.site-logo svg { color: #000; }
+.site-questions a { color: var(--blue); }
 .mini-site {
     --blue: #101010;
     --line: #e7e7e7;

@@ -195,7 +195,7 @@ class Recorder {
       const insecure = !window.isSecureContext
       let message = 'Микрофон недоступен — разрешите доступ в браузере'
       if (insecure || name === 'NotSupportedError') {
-        message = 'Браузер не даёт доступ к микрофону с этого адреса — откройте OpenLife через localhost или HTTPS'
+        message = 'Чтобы включить микрофон, откройте OpenLife по HTTPS'
       } else if (name === 'NotAllowedError' || name === 'SecurityError') {
         message = 'Доступ к микрофону запрещён — нажмите на значок рядом с адресом страницы, разрешите микрофон и попробуйте снова'
       } else if (name === 'NotFoundError' || name === 'OverconstrainedError') {

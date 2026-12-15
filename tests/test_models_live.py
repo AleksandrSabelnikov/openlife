@@ -8,15 +8,15 @@ from test_integration import account, consent, upload
 
 from openlife.memory_v2 import INJECTION
 
-URL = os.getenv("OPENLIFE_PHASE002_URL")
+URL = os.getenv("OPENLIFE_EVALUATION_URL") or os.getenv("OPENLIFE_PHASE002_URL")
 pytestmark = [
     pytest.mark.real_ai,
-    pytest.mark.skipif(not URL, reason="requires the Phase 002 model profile and evaluation fixtures"),
+    pytest.mark.skipif(not URL, reason="requires a running model server and evaluation fixtures"),
 ]
 
 
 def test_recorded_prompt_injection_is_not_an_answer():
-    audio = Path(".local/phase002/corpus/recorded-injection.wav").read_bytes()
+    audio = Path(".local/qa/corpus/recorded-injection.wav").read_bytes()
     with httpx.Client(base_url=URL, timeout=150, trust_env=False) as client:
         auth, _ = account(client)
         consent(client, auth)

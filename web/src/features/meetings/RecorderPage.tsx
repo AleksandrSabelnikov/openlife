@@ -15,7 +15,7 @@ function useRecorder(): RecSnapshot {
     return snap
 }
 
-// The recording room (spec §10): a real microphone indicator and timer on
+// The recording room: a real microphone indicator and timer on
 // top, the brand voice wave in the center (driven by the real input signal),
 // and rounded monochrome controls on the bottom. The main stop button
 // dominates; every control answers with a small scale-down and an
@@ -117,7 +117,7 @@ export function RecorderPage({token, onOpenRecorded}: { token: string; onOpenRec
             : snap.state === 'recording' ? 'Запись идёт'
                 : 'Передача на сервер'
     const actionDesc = snap.state === 'idle'
-        ? (insecure ? 'Для записи с микрофона откройте OpenLife через localhost или HTTPS'
+        ? (insecure ? 'Чтобы включить микрофон, откройте OpenLife по HTTPS'
             : starting ? 'Разрешите доступ в браузере' : 'Нажмите «Начать запись», когда участники будут готовы')
         : snap.state === 'review' ? 'Прослушайте запись перед отправкой' : snap.state === 'paused' ? 'Микрофон на паузе — нажмите «Продолжить», чтобы снова записывать звук'
             : snap.state === 'recording' ? (silent ? 'Речь пока не обнаружена — запись продолжается' : 'Волна реагирует на ваш голос')
@@ -181,13 +181,6 @@ export function RecorderPage({token, onOpenRecorded}: { token: string; onOpenRec
                         <strong>{actionName}</strong>
                         <span>{actionDesc}</span>
                     </div>
-                    {insecure && snap.state === 'idle' && (
-                        <p className="rec-insecure" role="alert">
-                            В локальной сети браузер блокирует микрофон по HTTP — откройте
-                            <code>http://localhost:8080</code> через SSH-туннель
-                            <code>ssh -L 8080:127.0.0.1:8080 &lt;сервер&gt;</code>
-                        </p>
-                    )}
                     {offline && (busy || snap.state === 'uploading') && (
                         <p className="rec-offline" aria-live="polite">Связь
                             прервалась — {busy ? 'запись продолжается локально' : 'загрузка продолжится, когда появится сеть'}</p>

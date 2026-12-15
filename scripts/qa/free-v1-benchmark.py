@@ -17,7 +17,7 @@ from openlife.remote_asr import TailnetWhisper
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--corpus", type=Path, default=Path(".local/phase002/corpus"))
+    parser.add_argument("--corpus", type=Path, default=Path(".local/qa/corpus"))
     parser.add_argument(
         "--hour", action="store_true", help="Run the one-hour load only in an authorized window"
     )

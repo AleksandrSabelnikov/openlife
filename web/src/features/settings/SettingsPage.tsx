@@ -17,7 +17,7 @@ import {SectionSkeleton, ErrorState} from '../../motion/components'
 
 type Gpu = { available: boolean; enabled: boolean; scope: string | null; host: string | null; model: string | null }
 
-const categories = ['Аккаунт', 'Безопасность', 'Записи и память', 'Использование', 'Интеграции'] as const
+const categories = ['Аккаунт', 'Безопасность', 'Записи и память', 'Использование', 'Дополнительно'] as const
 
 export function SettingsPage({token, onLogout, profile, onProfile, profileFailed, retryProfile}: {
     token: string; onLogout: () => void; profile: Profile | null; onProfile: (p: Profile) => void
@@ -212,7 +212,7 @@ export function SettingsPage({token, onLogout, profile, onProfile, profileFailed
                             источники и удалить воспоминания</a></section>
                     </div>)}
                     {category === 'Использование' && <FreeUsage token={token}/>}
-                    {category === 'Интеграции' && <Webhooks token={token}/>}
+                    {category === 'Дополнительно' && <Webhooks token={token}/>}
                 </div>
             </div>
         </section>

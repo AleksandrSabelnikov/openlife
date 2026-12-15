@@ -20,7 +20,7 @@ make stop     # останавливает процессы приложения
 2. Для локальных проверок нужны Git, uv, Node 22, FFmpeg и Docker. Установите зависимости: `uv sync --locked --python 3.12` и `npm --prefix web ci`.
 3. Один раз в своём клоне включите `git config --local core.hooksPath .githooks`. Если у вас уже есть собственные hooks, вызовите `bash scripts/check-fast.sh` из существующего `pre-push`.
 4. Отметьте только файлы вашей задачи (`git add <файл>`), проверьте `git diff --cached`, сделайте commit и `git push -u origin HEAD`. Перед push запускаются Ruff, проверка форматирования, backend unit-тесты, скан секретов, сборка Web и Vitest. Любая ошибка останавливает push. Отдельный запуск: `bash scripts/check-fast.sh`.
-5. Откройте pull request в `main`. GitHub Actions повторяет fast-проверки уже для отправленного кода. Для обязательного контроля владелец репозитория один раз настраивает **Settings → Rules → Rulesets → main**: Require a pull request before merging, Require status checks to pass → `fast`. Выберите проверку после первого запуска workflow. Локальный hook сам по себе не защищает `main`.
+5. Откройте pull request в `main` и укажите связанную задачу. В `NESHTAT/openlife` защищённая ветка принимает изменения только через PR. Перед объединением обновите ветку относительно `main`, дождитесь успешных `fast` и `acceptance` и закройте обсуждения после исправлений. Внешнее одобрение не обязательно. Удаление и принудительная перезапись `main` запрещены.
 
 Для изменений API и БД: `bash scripts/test-free-core.sh -q` на одноразовых томах. Проверка с настоящим ASR, тестовым SMTP и восстановлением описана в [руководстве по развёртыванию](deploy/README.md#проверка-и-восстановление).
 
@@ -31,3 +31,7 @@ make stop     # останавливает процессы приложения
 Чтобы дополнительно проверить настоящие модели, запустите **OpenLife acceptance → Run workflow → live_models** из доверенной ветки. Заранее добавьте в секрет `OPENLIFE_CI_MODEL_ENV` строки `.env` только для тестовых ASR и эмбеддингов: `OPENLIFE_REMOTE_ASR_URL`, `OPENLIFE_COMPATIBLE_URL`, `OPENLIFE_EMBEDDING_MODEL`, `OPENLIFE_EMBEDDING_DIM` и, если нужны, ключи тестовых провайдеров. Сервисы должны быть доступны из контейнеров на runner. Используются открытые аудиофайлы с проверкой SHA-256 и синтетическая речь eSpeak NG. Не копируйте рабочий `.env`.
 
 Публикация демо — отдельный [ручной процесс](deploy/README.md#демо-на-github-pages).
+
+## Зависимости и безопасность
+
+Dependabot проверяет Python, npm, GitHub Actions и Docker еженедельно. Исправления известных уязвимостей включены отдельно. Перед объединением проверяйте изменения lock-файлов и совместимость версий. CodeQL анализирует Python, JavaScript/TypeScript и workflows. Об уязвимостях сообщайте [приватно](SECURITY.md).

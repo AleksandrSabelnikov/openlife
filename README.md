@@ -9,7 +9,7 @@
 AI-помощник для встреч от [НЕШТАТ](https://neshtat.ru/ru/)<br>
 Работает на вашем сервере, открывается в браузере на компьютере и телефоне
 
-[**Открыть демо ↗**](https://neshtat.github.io/openlife/) · [Установить у себя](#быстрый-старт) · [Документация](deploy/README.md) · [Apache 2.0](LICENSE)
+[**Открыть демо ↗**](https://neshtat.github.io/openlife/) · [Установить у себя](#быстрый-старт) · [Дорожная карта](https://github.com/NESHTAT/openlife/issues/13) · [Apache 2.0](LICENSE)
 
 [![OpenLife — открыть интерактивный пример встречи](.github/assets/mini-site.png)](https://neshtat.github.io/openlife/)
 
@@ -69,3 +69,9 @@ docker compose up -d --build --wait
 - [Разработка и проверки](CONTRIBUTING.md) — локальный запуск с Vite, тесты и порядок отправки изменений.
 - [Сообщить о проблеме безопасности](SECURITY.md) — как связаться с разработчиками приватно.
 - [Лицензия Apache 2.0](LICENSE) и [лицензии компонентов](THIRD_PARTY_NOTICES.md).
+
+## Развитие OpenLife
+
+[Что уже выпущено](https://github.com/NESHTAT/openlife/releases) · [План развития](https://github.com/NESHTAT/openlife/issues/13) · [Подготовка мобильной беты](https://github.com/NESHTAT/openlife/milestone/1)
+
+Есть сценарий, которого не хватает? [Предложите идею](https://github.com/NESHTAT/openlife/issues/new?template=feature.yml) на вымышленном примере, без личных данных.

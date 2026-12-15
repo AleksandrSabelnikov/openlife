@@ -125,28 +125,80 @@ def conversation_row(
     }
 
 
+def day_highlights(session, user, ids, *, digest=False):
+    """Keep the original turn beside each claim, including turns after midnight."""
+    seg = TranscriptSegment
+    result = []
+    for model, label, kind in ((Task, Task.description, "task"), (Insight, Insight.value, "decision")):
+        rows = (
+            select(model, seg)
+            .join(seg, seg.id == model.segment_id)
+            .where(model.user_id == user, seg.user_id == user, seg.recording_id.in_(ids))
+        )
+        if model is Insight:
+            decisions = Insight.kind.in_(("decision", "agreement")) & (Insight.polarity == "stated")
+            rows = rows.where(decisions | (Insight.kind == "open_question") if digest else decisions)
+        else:
+            rows = rows.where(Task.status.in_(("accepted", "in_progress", "suggested", "done")))
+        ranked = rows.with_only_columns(
+            model.id,
+            seg.recording_id,
+            seg.id.label("segment_id"),
+            seg.start,
+            func.left(label, 600).label("label"),
+            func.left(seg.text, 800).label("quote"),
+            (Task.status if model is Task else Insight.kind).label("status"),
+            *([Task.assignee, Task.deadline] if digest and model is Task else []),
+            func.row_number()
+            .over(partition_by=seg.recording_id, order_by=(seg.position, model.id))
+            .label("rank"),
+        ).subquery()
+        query = select(ranked).order_by(ranked.c.rank, ranked.c.recording_id)
+        query = query.limit(101) if digest else query.where(ranked.c.rank <= 3)
+        for row in session.execute(query).mappings():
+            item = {key: value for key, value in row.items() if key != "rank"}
+            item["kind"] = "question" if row["status"] == "open_question" else kind
+            result.append(item)
+    return result
+
+
 @router.get("/day")
 def day(
     user: Owner,
     session: DB,
     date_value: Annotated[date, Query(alias="date")],
     tz: str = "UTC",
+    highlights: bool = False,
+    digest: bool = False,
 ):
     start, stop = tz_bounds(date_value, tz)
     stmt = select(Recording).where(
         Recording.user_id == user, Recording.recorded_at >= start, Recording.recorded_at < stop
     )
-    records = session.scalars(stmt.order_by(Recording.recorded_at.desc())).all()
+    records = session.scalars(stmt.order_by(Recording.recorded_at.desc(), Recording.id)).all()
     ids = [r.id for r in records]
     audio_seconds = sum(r.duration_seconds or 0 for r in records)
+    task_totals, task_counts = Counter(), Counter()
+    bookmarks = set()
     if ids:
         task_rows = session.execute(
-            select(Task.status, func.count())
+            select(TranscriptSegment.recording_id, Task.status, func.count())
             .join(TranscriptSegment, TranscriptSegment.id == Task.segment_id)
-            .where(Task.user_id == user, TranscriptSegment.recording_id.in_(ids))
-            .group_by(Task.status)
+            .where(
+                Task.user_id == user,
+                TranscriptSegment.user_id == user,
+                TranscriptSegment.recording_id.in_(ids),
+            )
+            .group_by(TranscriptSegment.recording_id, Task.status)
         ).all()
-        task_counts = Counter(dict(task_rows))
+        for rid, status, count in task_rows:
+            task_totals[rid] += count
+            task_counts[status] += count
+        bookmarks.update(
+            session.scalars(
+                select(Bookmark.recording_id).where(Bookmark.user_id == user, Bookmark.recording_id.in_(ids))
+            )
+        )
         moments = session.scalar(
             select(func.count())
             .select_from(Insight)
@@ -158,7 +210,7 @@ def day(
             )
         )
     else:
-        task_counts, moments = Counter(), 0
+        moments = 0
     titles = title_map(session, user, ids)
     speaker_counts = (
         dict(
@@ -174,11 +226,13 @@ def day(
     return {
         "date": date_value.isoformat(),
         "timezone": tz,
+        **(day_digest(session, user, ids) if digest else {}),
+        **({"highlights": day_highlights(session, user, ids) if ids else []} if highlights else {}),
         "stats": {
             "conversations": len(records),
             "audio_seconds": audio_seconds,
             "tasks_suggested": task_counts.get("suggested", 0),
-            "tasks_confirmed": task_counts.get("accepted", 0) + task_counts.get("done", 0),
+            "tasks_confirmed": sum(task_counts[s] for s in ("accepted", "in_progress", "done")),
             "important_moments": moments,
         },
         "conversations": [
@@ -188,12 +242,58 @@ def day(
                 r,
                 title=titles.get(r.id),
                 speaker_count=speaker_counts.get(r.id, 0),
-                task_count=0,
-                bookmarked=False,
+                task_count=task_totals[r.id],
+                bookmarked=r.id in bookmarks,
             )
             for r in records
         ],
     }
+
+
+def day_digest(session, user, ids):
+    from .chat import allowed
+
+    points = day_highlights(session, user, ids, digest=True) if ids else []
+    counts = Counter()
+    items = []
+    for point in points:
+        group = "tasks" if point["kind"] == "task" else "insights"
+        counts[group] += 1
+        if counts[group] <= 100:
+            items.append(point)
+    return {
+        "digest": items,
+        "truncated": len(points) > len(items),
+        "ai_allowed": settings().llm_mode != "off" and allowed(session, user),
+    }
+
+
+@router.post("/day/focus")
+async def day_focus(user: Owner, date_value: Annotated[date, Query(alias="date")], tz: str = "UTC"):
+    from sqlalchemy.orm import Session
+
+    from .daily_focus import select_focus
+    from .db import engine
+
+    start, stop = tz_bounds(date_value, tz)
+
+    def snapshot():
+        with Session(engine()) as session:
+            ids = session.scalars(
+                select(Recording.id).where(
+                    Recording.user_id == user, Recording.recorded_at >= start, Recording.recorded_at < stop
+                )
+            ).all()
+            data = day_digest(session, user, ids)
+            if not data["ai_allowed"]:
+                raise HTTPException(403, "ai_not_allowed")
+            return data["digest"]
+
+    points = await asyncio.to_thread(snapshot)
+    selected = await select_focus(user, points)
+    if points != await asyncio.to_thread(snapshot):
+        raise HTTPException(409, "day_changed")
+    return {"ids": selected}
 
 
 @router.get("/stats/conversations")

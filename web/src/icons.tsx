@@ -2,7 +2,7 @@
 // whole app shares one icon system (spec: Lucide). The public API is stable —
 // components keep calling <Icon name="mic" size={18} />.
 import {
-  Archive, BookOpen, Bell, Bookmark, Check, ChevronDown, ChevronLeft, ChevronRight,
+  Archive, BookOpen, Bell, Bookmark, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight,
   Clock, Download, FileAudio, FileText, Flag, History, Home, ListChecks, Menu, Mic, MessageCircle,
   PanelLeft, Pause, PencilLine, Play, Search, Settings, ShieldCheck,
   Sparkles, Square, TrendingDown, TrendingUp, Upload, User, Users, X,
@@ -10,7 +10,7 @@ import {
 } from 'lucide-react'
 
 export type IconName =
-  | 'upload' | 'download' | 'home' | 'chat' | 'memory' | 'tasks' | 'settings'
+  | 'upload' | 'download' | 'home' | 'calendar' | 'chat' | 'memory' | 'tasks' | 'settings'
   | 'mic' | 'stop' | 'pause' | 'play' | 'bookmark' | 'bookmark-filled'
   | 'search' | 'bell' | 'check' | 'close' | 'left' | 'right' | 'flag' | 'user' | 'admin'
   | 'menu' | 'spark' | 'panel' | 'down' | 'clock' | 'trend-up' | 'trend-down'
@@ -20,6 +20,7 @@ const ICONS: Record<IconName, LucideIcon> = {
   upload: Upload,
   download: Download,
   home: Home,
+  calendar: CalendarDays,
   chat: MessageCircle,
   memory: BookOpen,
   tasks: ListChecks,

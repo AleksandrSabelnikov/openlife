@@ -72,6 +72,62 @@ async function fixture(page: Page) {
   return calls
 }
 
+test('мой день сохраняет дату, фильтрует поручения и открывает исходную реплику', async ({page}) => {
+  await fixture(page)
+  await page.setViewportSize({width:320,height:680})
+  await page.route('**/api/v2/day?*', route => {
+    const params = new URL(route.request().url()).searchParams
+    const filled = params.get('date') === '2026-03-10' && params.get('highlights') === 'true' && params.has('tz')
+    return route.fulfill({json:{
+      conversations:filled ? [record] : [], stats:{audio_seconds:8, tasks_confirmed:0, tasks_suggested:1},
+      highlights:filled ? [
+        {id:'a', recording_id:id, kind:'decision', status:'decision', start:2, label:'Срок согласован', quote},
+        {id:'b', recording_id:id, kind:'task', status:'suggested', start:2, label:'Отправить план', quote},
+      ] : [],
+    }})
+  })
+  await page.goto(origin+'/app/day?date=2026-03-10')
+  await expect(page.getByText('Срок согласован')).toBeVisible()
+  await page.getByRole('button',{name:'Предыдущий день'}).click()
+  await expect(page.getByText('За этот день нет записей')).toBeVisible()
+  await page.goBack()
+  await page.getByRole('button',{name:'Поручения',exact:true}).click()
+  await expect(page.getByText('Срок согласован')).toHaveCount(0)
+  await expect(page.getByText('Отправить план',{exact:true})).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+  await page.getByRole('link',{name:/0:02/}).click()
+  await expect(page.locator('.transcript-line.current')).toContainText(quote)
+})
+
+test('итоги дня отделяют предложения от поручений и запрашивают AI только по кнопке', async ({page,context}) => {
+  await fixture(page)
+  await context.grantPermissions(['clipboard-write','clipboard-read'])
+  let requests = 0
+  await page.route('**/api/v2/day?*', route => route.fulfill({json:{
+    conversations:[record], stats:{audio_seconds:8,tasks_confirmed:1,tasks_suggested:1}, ai_allowed:true,
+    digest:[
+      {id:'a',recording_id:id,kind:'task',status:'accepted',assignee:'Анна',deadline:'2026-03-13',start:2,label:'Отправить план',quote},
+      {id:'b',recording_id:id,kind:'task',status:'suggested',start:2,label:'Обсудить сроки',quote},
+      {id:'c',recording_id:id,kind:'question',status:'open_question',start:2,label:'Какой тираж?',quote},
+    ],
+  }}))
+  await page.route('**/api/v2/day/focus?*', route => {
+    requests++
+    return route.fulfill({json:{ids:['c']}})
+  })
+  await page.goto(origin+'/app/day?date=2026-03-10')
+  await page.getByRole('button',{name:'Итоги дня'}).click()
+  await expect(page.locator('.day-digest section').filter({hasText:'На рассмотрении'})).toContainText('Обсудить сроки')
+  await expect(page.getByText('Принято · Анна · до 13.03.2026')).toBeVisible()
+  await page.getByRole('button',{name:'Скопировать итоги'}).click()
+  await expect(page.getByText('Скопировано')).toBeVisible()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('Какой тираж? · План команды · 0:02')
+  expect(requests).toBe(0)
+  await page.getByRole('button',{name:'Выделить главное с AI'}).click()
+  await expect(page.locator('.day-digest section').first()).toContainText('Какой тираж?')
+  expect(requests).toBe(1)
+})
+
 test('заметки к файлу работают на телефоне без API и сохраняют время в TXT', async ({page}) => {
   const requests: string[] = []
   page.on('request', r => { if (r.url().includes('/api/')) requests.push(r.url()) })

@@ -19,6 +19,7 @@ from openlife.db import engine
 from openlife.meetings.domain import default_workspace
 from openlife.models import MemorySource, Recording, Task, Transcript, TranscriptSegment, User, now
 from openlife.models_gateway import Segment
+from openlife.models_v2 import Insight
 from openlife.privacy import enforce_retention
 
 pytestmark = [
@@ -74,7 +75,7 @@ def upload(client, auth, media, key=None, **headers):
     )
 
 
-def test_task_board_filters_and_workspace_version():
+def test_task_board_filters_and_workspace_version(monkeypatch):
     client = TestClient(api.app)
     auth, _ = account(client)
     stranger, _ = account(client)
@@ -113,6 +114,82 @@ def test_task_board_filters_and_workspace_version():
                 deadline=now().date(),
             )
         )
+        for polarity in ("stated", "negated"):
+            session.add(
+                Insight(
+                    user_id=owner,
+                    segment_id=sid,
+                    kind="decision",
+                    family="episodic",
+                    observed_at=now(),
+                    value=polarity,
+                    polarity=polarity,
+                    fingerprint=uuid4().hex,
+                )
+            )
+        day = record.recorded_at.date()
+    params = {"date": day, "highlights": True}
+    assert client.get("/api/v2/day", params=params, headers=stranger).json()["highlights"] == []
+    assert "highlights" not in client.get("/api/v2/day", params={"date": day}, headers=auth).json()
+    feed = client.get("/api/v2/day", params=params, headers=auth).json()
+    assert feed["conversations"][0]["tasks"] == 1
+    assert [(item["kind"], item["label"]) for item in feed["highlights"]] == [
+        ("task", "Подготовить афишу"),
+        ("decision", "stated"),
+    ]
+    assert all(item["start"] == 2 and item["quote"] == "Печать" for item in feed["highlights"])
+    with Session(engine()) as session, session.begin():
+        session.add(
+            Insight(
+                user_id=owner,
+                segment_id=sid,
+                kind="open_question",
+                family="semantic",
+                observed_at=now(),
+                value="Какой тираж?",
+                polarity="stated",
+                fingerprint=uuid4().hex,
+            )
+        )
+    params = {"date": day, "digest": True}
+    assert client.get("/api/v2/day", params=params, headers=stranger).json()["digest"] == []
+    digest = client.get("/api/v2/day", params=params, headers=auth).json()
+    assert not digest["ai_allowed"]
+    items = {item["kind"]: item for item in digest["digest"]}
+    assert len(digest["digest"]) == 3
+    assert items["question"]["label"] == "Какой тираж?"
+    assert items["task"]["assignee"] == "Анна"
+    assert items["decision"]["label"] == "stated"
+    from openlife import daily_focus
+    from openlife.config import settings
+    from openlife.llm import ProviderEvent
+
+    async def rank(system, payload):
+        assert all(set(item) == {"id", "status", "text"} for item in payload["items"])
+        yield ProviderEvent(kind="delta", text='{"ids":[1,1]}')
+
+    with monkeypatch.context() as patch:
+        patch.setattr(settings(), "llm_mode", "external")
+        patch.setattr(daily_focus, "completions", rank)
+        focus = f"/api/v2/day/focus?date={day}"
+        consent(client, auth)
+        assert client.post(focus, headers=auth).status_code == 403
+        scope = client.get("/api/v2/chat/config", headers=auth).json()["external_consent_scope"]
+        client.put("/api/v2/chat/consent", headers=auth, json={"scope": scope, "accepted": True})
+        assert client.post(focus, headers=auth).json() == {"ids": [items["task"]["id"]]}
+
+        async def unknown_item(system, payload):
+            yield ProviderEvent(kind="delta", text='{"ids":[0]}')
+
+        patch.setattr(daily_focus, "completions", unknown_item)
+        assert client.post(focus, headers=auth).status_code == 502
+
+        async def revoke_during_request(system, payload):
+            client.put("/api/v2/chat/consent", headers=auth, json={"scope": scope, "accepted": False})
+            yield ProviderEvent(kind="delta", text='{"ids":[1]}')
+
+        patch.setattr(daily_focus, "completions", revoke_during_request)
+        assert client.post(focus, headers=auth).status_code == 403
     path = "/api/v2/meetings/tasks"
     assert client.get(path, headers=stranger).json() == []
     assert client.get(path, headers=auth, params={"q": "%"}).json() == []

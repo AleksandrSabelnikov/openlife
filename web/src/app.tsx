@@ -14,6 +14,7 @@ import { Welcome } from './features/entry/Welcome'
 import { toast } from './toast-store'
 const HomePage = lazy(() => import('./features/meetings/HomePage').then(m => ({ default: m.HomePage })))
 const TasksPage = lazy(() => import('./features/meetings/TasksPage'))
+const DayPage = lazy(() => import('./features/meetings/DayPage'))
 const ConversationsPage = lazy(() => import('./features/meetings/ArchivePage').then(m => ({ default: m.ConversationsPage })))
 const ConversationDetail = lazy(() => import('./features/meetings/DetailPage').then(m => ({ default: m.ConversationDetail })))
 const UploadPage = lazy(() => import('./features/meetings/UploadPage').then(m => ({ default: m.UploadPage })))
@@ -27,11 +28,12 @@ const AdminPage = lazy(() => import('./features/admin').then(m => ({ default: m.
 // functional actions (Today page, conversation archive).
 const NAV: Array<{ to: string; label: string; icon: IconName }> = [
   { to: '/app', label: 'Главная', icon: 'home' },
+  { to: '/app/day', label: 'Мой день', icon: 'calendar' },
   { to: '/app/conversations', label: 'Разговоры', icon: 'chat' },
   { to: '/app/tasks', label: 'Задачи', icon: 'tasks' },
   { to: '/app/favorites', label: 'Избранное', icon: 'bookmark' },
 ]
-const MOBILE_NAV = [...NAV.slice(0, 2), {to: '/app/record', label: 'Запись', icon: 'mic'} as const, ...NAV.slice(2)]
+const MOBILE_NAV = [...NAV.slice(0, 2), {to: '/app/record', label: 'Запись', icon: 'mic'} as const, ...NAV.slice(2, 4)]
 export function App() {
   const [picked, setPicked] = useState<File[]>([])
   const path = usePath()
@@ -145,12 +147,13 @@ export function App() {
     return <>{page}</>
   }
 
-  const wide = cleanPath === '/app' || cleanPath === '/app/settings' || cleanPath === '/app/tasks' || cleanPath === '/app/favorites' || cleanPath.startsWith('/app/conversations') || cleanPath.startsWith('/app/upload')
+  const wide = cleanPath === '/app' || cleanPath === '/app/day' || cleanPath === '/app/settings' || cleanPath === '/app/tasks' || cleanPath === '/app/favorites' || cleanPath.startsWith('/app/conversations') || cleanPath.startsWith('/app/upload')
   const conversationMatch = match('/app/conversations/:id', cleanPath)
   page =
     cleanPath === '/' || cleanPath === '/app' ? <HomePage onFiles={startUpload} token={token} />
     : cleanPath === '/app/conversations' ? <ConversationsPage token={token} />
     : cleanPath === '/app/tasks' ? <TasksPage token={token} />
+    : cleanPath === '/app/day' ? <DayPage key={path} token={token} />
     : cleanPath === '/app/favorites' ? <ConversationsPage key="favorites" token={token} favorites />
     : conversationMatch ? (
       <ConversationDetail key={path} token={token} id={conversationMatch.id} />
@@ -434,6 +437,7 @@ function sectionTitle(path: string): string {
   if (path.startsWith('/app/conversations')) return 'Разговоры'
   if (path === '/app/favorites') return 'Избранное'
   if (path === '/app/tasks') return 'Задачи'
+  if (path === '/app/day') return 'Мой день'
   if (path === '/app/record') return 'Запись разговора'
   if (path === '/app/timeline') return 'Разговоры'
   if (path === '/app/settings/memory') return 'Персональная память'

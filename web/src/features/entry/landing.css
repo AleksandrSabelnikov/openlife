@@ -63,6 +63,7 @@
     color: #000;
 }
 .mini-site .site-logo a { min-height: 44px; gap: .24em; }
+.mini-site .site-logo a:first-child { font-size: calc(1em * 22 / 24); }
 .mini-site .site-logo a svg { width: 1.25em; height: 1.25em; }
 .mini-site .site-logo > svg { width: .7em; height: .7em; color: #909094; }
 .mini-site .site-company {

@@ -1,11 +1,12 @@
 import {useEffect, useLayoutEffect, useRef, useState} from 'react'
-import {ArrowUp, AudioLines, Sparkles, Square} from 'lucide-react'
+import {ArrowUp, AudioLines, Check, ChevronDown, Square} from 'lucide-react'
 import {fmtClock, json, v2, type Source} from '../../api'
 import './ask.css'
 
 type Claim = {text: string; source: Source; title?: string; recorded_at?: string}
 type Result = {kind:'grounded'|'insufficient'|'unavailable'; claims:Claim[]; reason?:string}
 type Turn = {question:string; period:string; result?:Result; error?:string}
+type ChatConfig = {allowed:boolean; models:string[]}
 const examples = ['О чём договорились?', 'Что нужно отправить?', 'Какие сроки обсуждали?']
 
 function Wave({playing = false}: {playing?:boolean}) {
@@ -49,8 +50,10 @@ export default function AskPage({token}: {token:string}) {
     if (day) periods[day] = new Date(`${day}T12:00`).toLocaleDateString('ru-RU')
     const [period, setPeriod] = useState(day || 'all')
     const [query, setQuery] = useState('')
-    const [allowed, setAllowed] = useState(false)
-    const [ai, setAI] = useState(false)
+    const [config, setConfig] = useState<ChatConfig>()
+    const [model, setModel] = useState('')
+    const [open, setOpen] = useState(false)
+    const picker = useRef<HTMLDivElement>(null)
     const [busy, setBusy] = useState(false)
     const [turns, setTurns] = useState<Turn[]>([])
     const thread = useRef<HTMLDivElement>(null)
@@ -62,10 +65,28 @@ export default function AskPage({token}: {token:string}) {
     }, [turns.length])
     useEffect(() => {
         const c = new AbortController()
-        void v2<{allowed:boolean}>(token,'/chat/config',{signal:c.signal})
-            .then(config => setAllowed(!!config.allowed)).catch(() => setAllowed(false))
+        void v2<ChatConfig>(token,'/chat/config',{signal:c.signal})
+            .then(setConfig).catch(() => setConfig(undefined))
         return () => { c.abort(); request.current?.abort() }
     }, [token])
+    useEffect(() => {
+        if (!open) return
+        const close = (e:Event) => { if (!picker.current?.contains(e.target as Node)) setOpen(false) }
+        const escape = (e:KeyboardEvent) => {
+            if (e.key === 'Escape') {
+                setOpen(false)
+                picker.current?.querySelector('button')?.focus()
+            }
+        }
+        document.addEventListener('pointerdown',close)
+        document.addEventListener('focusin',close)
+        document.addEventListener('keydown',escape)
+        return () => {
+            document.removeEventListener('pointerdown',close)
+            document.removeEventListener('focusin',close)
+            document.removeEventListener('keydown',escape)
+        }
+    }, [open])
 
     async function ask() {
         const question = query.trim()
@@ -80,7 +101,7 @@ export default function AskPage({token}: {token:string}) {
         const finish = (data:Partial<Turn>) => setTurns(prev => prev.map(t => t === turn ? {...turn,...data} : t))
         try {
             const result = await v2<Result>(token, '/chat', {
-                ...json('POST', {query:question, mode:ai && allowed ? 'llm' : 'extractive', limit:8, ...range(period)}),
+                ...json('POST', {query:question, mode:model ? 'llm' : 'extractive', model:model || undefined, limit:8, ...range(period)}),
                 signal:c.signal,
             })
             finish({result})
@@ -117,9 +138,23 @@ export default function AskPage({token}: {token:string}) {
                 <select aria-label="Период поиска" value={period} disabled={busy} onChange={e => setPeriod(e.target.value)}>
                     {Object.entries(periods).map(([id,name]) => <option key={id} value={id}>{name}</option>)}
                 </select>
-                {allowed && <button type="button" aria-pressed={ai} disabled={busy} onClick={() => setAI(!ai)}>
-                    <Sparkles size={15}/> AI
-                </button>}
+                <div className="ask-picker" ref={picker}>
+                    <button type="button" aria-expanded={open} aria-label={`Модель: ${model || 'Без AI'}`}
+                        disabled={busy} onClick={() => setOpen(!open)}>
+                        <span>{model || 'Без AI'}</span><ChevronDown size={14}/>
+                    </button>
+                    {open && <div className="ask-options" role="group" aria-label="Выбор модели">
+                        {['', ...config?.models ?? []].map(id =>
+                            <button key={id} type="button" disabled={!!id && !config?.allowed}
+                                aria-pressed={model === id} onClick={() => {setModel(id); setOpen(false)}}>
+                                <span>{id || 'Без AI'}{!id && <small>Поиск на сервере OpenLife</small>}</span>
+                                {model === id && <Check size={16}/>}
+                            </button>)}
+                        {!config ? <small>Не удалось загрузить список моделей</small>
+                            : !config.models?.length ? <small>AI-модели не подключены</small>
+                            : !config.allowed && <small>Разрешите передачу данных в <a href="/app/settings">настройках</a> → Использование</small>}
+                    </div>}
+                </div>
                 <button className="ask-send" aria-label={busy ? 'Остановить поиск' : 'Задать вопрос'}
                     disabled={!busy && !query.trim()} type={busy ? 'button' : 'submit'}
                     onClick={() => { if (busy) request.current?.abort() }}>
@@ -127,7 +162,7 @@ export default function AskPage({token}: {token:string}) {
                 </button>
             </div>
         </form>
-        {ai && <small>Внешняя модель получит вопрос и найденные фрагменты для отбора цитат</small>}
-        {!ai && !turns.length && <small>В <a href="/app/conversations">расшифровке</a> нажмите «Подтвердить для памяти»</small>}
+        {model && <small>Вопрос и фрагменты получит модель {model}</small>}
+        {!model && !turns.length && <small>В <a href="/app/conversations">расшифровке</a> нажмите «Подтвердить для памяти»</small>}
     </section>
 }

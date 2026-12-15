@@ -50,6 +50,14 @@ class Settings(BaseSettings):
     compatible_url: str | None = None
     compatible_key: SecretStr | None = None
     llm_model: str | None = None
+    chat_models: list[str] = Field(default_factory=list, max_length=12)
+
+    @property
+    def available_chat_models(self) -> list[str]:
+        if self.llm_mode == "off" or not self.llm_model:
+            return []
+        return list(dict.fromkeys([self.llm_model, *self.chat_models]))
+
     # Optional dedicated /v1 base for the LLM (defaults to compatible_url).
     llm_url: str | None = None
     reranking_model: str | None = None
@@ -99,6 +107,8 @@ class Settings(BaseSettings):
             raise ValueError("compatible embedding provider requires OPENLIFE_COMPATIBLE_URL")
         if self.llm_mode != "off" and not self.llm_model:
             raise ValueError("LLM requires a model")
+        if any(not m.strip() or m != m.strip() or len(m) > 256 for m in self.chat_models):
+            raise ValueError("Invalid chat model ID")
         if self.llm_mode == "external" and not (self.llm_url or self.compatible_url):
             raise ValueError("external LLM requires OPENLIFE_LLM_URL or OPENLIFE_COMPATIBLE_URL")
         if self.llm_url:

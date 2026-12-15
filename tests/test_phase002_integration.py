@@ -101,6 +101,27 @@ def test_ask_across_confirmed_conversations(monkeypatch):
     assert {hit["title"] for hit in hits} == {"Встреча 0"}
 
 
+def test_chat_model_allowlist_and_consent(monkeypatch):
+    client = TestClient(api.app)
+    auth, _ = account(client)
+    consent(client, auth)
+    cfg = settings()
+    monkeypatch.setattr(cfg, "llm_mode", "external")
+    monkeypatch.setattr(cfg, "llm_model", "primary")
+    monkeypatch.setattr(cfg, "chat_models", ["second", "primary"])
+    config = client.get("/api/v2/chat/config", headers=auth).json()
+    assert config["models"] == ["primary", "second"]
+    grant = {"scope": config["external_consent_scope"], "accepted": True}
+    assert client.put("/api/v2/chat/consent", headers=auth, json=grant).json()["allowed"]
+    body = {"query": "планы", "mode": "llm", "model": "unlisted"}
+    assert client.post("/api/v2/chat", headers=auth, json=body).json()["reason"] == "model_unavailable"
+    body["model"] = "second"
+    assert client.post("/api/v2/chat", headers=auth, json=body).json()["kind"] == "insufficient"
+    monkeypatch.setattr(cfg, "chat_models", ["second", "third"])
+    assert not client.get("/api/v2/chat/config", headers=auth).json()["allowed"]
+    assert client.put("/api/v2/chat/consent", headers=auth, json=grant).status_code == 409
+
+
 def rpc(client, headers, method, **params):
     return client.post(
         "/mcp", headers=headers, json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params}

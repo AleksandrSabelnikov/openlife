@@ -25,9 +25,24 @@
 .ask-tools { margin-top: .4rem; }
 .ask-tools :is(select,button) { font-size: .83rem; border: 0; border-radius: 2rem; padding: .4rem .7rem; min-height: 38px; }
 .ask-tools select { color: var(--muted); width: auto; background-color: transparent; }
-.ask-tools .ask-send, .ask-tools button[aria-pressed=true] { background: var(--ink); color: var(--surface); }
+.ask-picker { position: relative; min-width: 0; }
+.ask-picker > button { max-width: 100%; gap: .3rem; }
+.ask-picker > button span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ask-picker svg, .ask-tools .ask-send, .ask-tools select { flex: none; }
+.ask-options {
+    position: absolute; bottom: calc(100% + .6rem); left: 50%; transform: translateX(-50%); z-index: 2;
+    background: var(--surface); border: 1px solid var(--line); padding: .4rem; border-radius: 1rem;
+    width: min(17rem, 75vw); max-height: 45dvh; overflow-y: auto; box-shadow: 0 6px 26px #0001;
+}
+.ask-options button { width: 100%; text-align: left; justify-content: space-between; border-radius: .65rem; }
+.ask-options button span { min-width: 0; overflow-wrap: anywhere; }
+.ask-options [aria-pressed=true] { background: var(--fill); }
+.ask-options small { display: block; font-size: .76rem; font-weight: 400; }
+.ask-options > small { padding: .55rem .7rem; }
+.ask-options a { text-decoration: underline; }
+.ask-tools .ask-send { background: var(--ink); color: var(--surface); }
 .ask-tools .ask-send { margin-left: auto; justify-content: center; width: 38px; padding: 0; }
-.ask-tools :is(.ask-send,button[aria-pressed=true]):hover:enabled { background: var(--ink); opacity: .8; }
+.ask-tools .ask-send:hover:enabled { background: var(--ink); opacity: .8; }
 .ask-page small { color: var(--muted); font-size: .82rem; line-height: 1.55; }
 .ask-page > small { text-align: center; font-size: .75rem; margin-top: .65rem; }
 .ask-page > small a, .ask-quote:hover small { text-decoration: underline; }
@@ -65,6 +80,9 @@
     .ask-start p { max-width: 19rem; }
     .ask-turn { padding-inline: 0; }
     .ask-tools { gap: .25rem; }
+    .ask-tools :is(select,button) { padding-inline: .5rem; }
+    .ask-tools { position: relative; }
+    .ask-picker { position: static; }
 }
 @media (prefers-reduced-motion: reduce) {
     .ask-page :is(.ask-user,.ask-quote,.ask-wave.playing,.ask-wave.playing line) { animation: none; }

@@ -134,7 +134,7 @@ test('поиск по памяти учитывает локальный ден�
   const queries: Record<string,unknown>[] = []
   let release!: () => void
   const pending = new Promise<void>(resolve => { release = resolve })
-  await page.route('**/api/v2/chat/config', route => route.fulfill({json:{allowed:true}}))
+  await page.route('**/api/v2/chat/config', route => route.fulfill({json:{allowed:true,models:['primary','second-model']}}))
   await page.route('**/api/v2/chat', async route => {
     queries.push(route.request().postDataJSON())
     await pending
@@ -155,13 +155,16 @@ test('поиск по памяти учитывает локальный ден�
     since:new Date(2026,2,10).toISOString(), until:new Date(2026,2,11).toISOString(),
   }))
   expect(queries[0]).toMatchObject({mode:'extractive',...bounds})
+  expect(queries[0]).not.toHaveProperty('model')
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
   await page.getByLabel('Период поиска').selectOption('all')
-  await page.getByRole('button',{name:'AI',exact:true}).click()
+  await page.getByRole('button',{name:'Модель: Без AI'}).click()
+  await page.getByRole('button',{name:'second-model'}).click()
   await page.getByLabel('Вопрос по разговорам').fill('Когда отправить план?')
   await page.getByLabel('Вопрос по разговорам').press('Enter')
   await expect.poll(() => queries.length).toBe(2)
   expect(queries[1].mode).toBe('llm')
+  expect(queries[1].model).toBe('second-model')
   expect(queries[1]).not.toHaveProperty('since')
   await expect(page.locator('.ask-quote')).toHaveCount(4)
   await page.getByRole('link',{name:/План команды/}).last().click()

@@ -285,7 +285,7 @@ function TopBar({ token, path, onSearch, onMenu, navOpen }: {
           </div>
         </div>
         <div className="topbar-right">
-          {path !== '/app' && path !== '/app/favorites' && path !== '/app/upload' && path !== '/app/record' && !path.startsWith('/app/conversations') && <button className="solid add-new" aria-label="Прикрепить файл" onClick={() => navigate('/app/upload')}>
+          {path !== '/app' && path !== '/app/ask' && path !== '/app/favorites' && path !== '/app/upload' && path !== '/app/record' && !path.startsWith('/app/conversations') && <button className="solid add-new" aria-label="Прикрепить файл" onClick={() => navigate('/app/upload')}>
             <Icon name="upload" size={15} />
             <span className="add-new-label">Прикрепить файл</span>
           </button>}

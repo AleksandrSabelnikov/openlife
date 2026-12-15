@@ -224,6 +224,7 @@ def chat_config(user: Owner, session: DB):
     scope = external_scope() if cfg.llm_mode == "external" else None
     return {
         "provider": cfg.llm_mode,
+        "models": cfg.available_chat_models,
         "external_consent_scope": scope,
         "allowed": cfg.llm_mode != "off" and allowed(session, user),
         "auto_protocol": auto_protocol_allowed(session, user),

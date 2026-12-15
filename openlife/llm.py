@@ -138,7 +138,7 @@ async def bounded_lines(resp: httpx.Response) -> AsyncIterator[str]:
 
 
 async def completions(
-    system: str, payload: dict, *, output_budget: int | None = None
+    system: str, payload: dict, *, output_budget: int | None = None, model: str | None = None
 ) -> AsyncIterator[ProviderEvent]:
     from .free import token_counts
 
@@ -147,9 +147,11 @@ async def completions(
     cfg = settings()
     if cfg.llm_mode == "off":
         raise ProviderError("llm_disabled")
+    if model is not None and model not in cfg.available_chat_models:
+        raise ProviderError("model_unavailable")
     base = cfg.llm_url or cfg.compatible_url
     body = {
-        "model": cfg.llm_model,
+        "model": model or cfg.llm_model,
         "stream": True,
         "stream_options": {"include_usage": True},
         "temperature": 0,

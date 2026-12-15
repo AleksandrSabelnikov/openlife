@@ -58,11 +58,15 @@ class Result(BaseModel):
 
 class ChatQuery(SearchQuery):
     mode: Literal["llm", "extractive"] = "llm"
+    model: str | None = Field(None, min_length=1, max_length=256)
 
 
 def external_scope() -> str:
     cfg = settings()
     base = cfg.llm_url or cfg.compatible_url
+    if cfg.chat_models:
+        scope = json.dumps(["003", base, cfg.available_chat_models])
+        return sha256(scope.encode()).hexdigest()
     return sha256(f"002|{base}|{cfg.llm_model}".encode()).hexdigest()
 
 
@@ -204,6 +208,8 @@ async def run_chat(
 ) -> Result:
     if body.mode == "llm" and settings().llm_mode == "off":
         return Result(kind="unavailable", mode=body.mode, reason="llm_disabled")
+    if body.model is not None and (body.mode != "llm" or body.model not in settings().available_chat_models):
+        return Result(kind="unavailable", mode=body.mode, reason="model_unavailable")
     if milestone:
         milestone("retrieval", None)
     sources = await asyncio.to_thread(prepare, user, body)
@@ -226,7 +232,7 @@ async def run_chat(
                         {"id": i, "text": citation.quote[:1200]} for i, citation in enumerate(sources, 1)
                     ],
                 }
-                async with aclosing(completions(SYSTEM, payload)) as stream:
+                async with aclosing(completions(SYSTEM, payload, model=body.model)) as stream:
                     async for event in stream:
                         if event.kind == "usage":
                             usage = event.usage

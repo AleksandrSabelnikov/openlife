@@ -25,7 +25,7 @@ function Counters({u}: { u: Usage }) {
 }
 
 export function FreeUsage({token}: { token: string }) {
-    type Consent = { provider: string; allowed: boolean; auto_protocol: boolean; external_consent_scope: string | null }
+    type Consent = { provider: string; models?: string[]; allowed: boolean; auto_protocol: boolean; external_consent_scope: string | null }
     const [consent, setConsent] = useState<Consent>()
     const [u, set] = useState<Usage>(), [err, fail] = useState(''), [busy, wait] = useState(false)
     useEffect(() => {
@@ -81,6 +81,7 @@ export function FreeUsage({token}: { token: string }) {
         <p>{u.mode === 'community' ? 'Community · самостоятельная установка' : 'Cloud Free · бесплатный план'}</p>}
         {u?.mode === 'cloud' && <Counters u={u}/>}
         {consent?.external_consent_scope && <>
+            {!!consent.models?.length && <p className="muted small">Модели для вопросов по памяти: {consent.models.join(', ')}</p>}
             <p>
                 <button disabled={busy}
                         onClick={() => void changeConsent()}>{consent.allowed ? 'Отозвать согласие на использование AI' : 'Разрешить передачу выбранных фрагментов модели AI'}</button>

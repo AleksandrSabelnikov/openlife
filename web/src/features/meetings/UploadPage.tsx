@@ -6,6 +6,7 @@ import {describe, makeId, terminal, useActivity} from '../../activity'
 import {navigate} from '../../router'
 import {Icon} from '../../icons'
 import {toast} from '../../toast-store'
+import {localMediaUrl} from '../../local-media'
 
 type Person = { id: string; first: string; last: string; position: string; organization: string; role: string }
 type Template = {
@@ -51,7 +52,7 @@ function FileDetails({file, index}: {file: File; index: number}) {
     const [duration, setDuration] = useState('Читаем длительность…')
     useEffect(() => {
         const media = document.createElement('video')
-        const url = URL.createObjectURL(file)
+        const url = localMediaUrl(file)
         const dispose = () => {
             media.onloadedmetadata = media.onerror = null
             clearTimeout(timer)

@@ -246,12 +246,13 @@ export function Landing() {
     return <PublicSite access={access}/>
 }
 
-export function PublicSite({access, demo = false}: {access?: ReturnType<typeof useAccess>; demo?: boolean}) {
+const demo = import.meta.env.MODE === 'demo'
+
+export function PublicSite({access}: {access?: ReturnType<typeof useAccess>}) {
     useInitialSection()
     const site = useSiteMotion()
     const [jump, setJump] = useState<{index:number}>()
     const example = <a href="#example">Посмотреть пример <ArrowRight size={18}/></a>
-    const signup = !demo && access?.registration
     const [expanded, setExpanded] = useState(false)
     const menu = useRef<HTMLButtonElement>(null)
     useEffect(() => {
@@ -295,14 +296,15 @@ export function PublicSite({access, demo = false}: {access?: ReturnType<typeof u
                 <h1><span>Из разговора</span> <span>в протокол</span></h1>
                 <p>OpenLife расшифрует встречу, выделит решения и&nbsp;задачи — каждый пункт можно сверить с&nbsp;записью</p>
                 <div className="site-actions">
-                    {signup && <button onClick={() => navigate('/register')}>Создать аккаунт <ArrowRight size={18}/></button>}
+                    {!demo && access?.registration && <button onClick={() => navigate('/register')}>Создать аккаунт <ArrowRight size={18}/></button>}
                     {example}
                     {demo && <a href="#notebook">Открыть своё аудио <AudioLines size={17}/></a>}
-                    {access === null && <button onClick={() => location.reload()}>Повторить подключение</button>}
-                    {access?.registration === false && <a href="/contact">Как получить доступ <ArrowRight size={18}/></a>}
+                    {!demo && access === null && <button onClick={() => location.reload()}>Повторить подключение</button>}
+                    {!demo && access?.registration === false && <a href="/contact">Как получить доступ <ArrowRight size={18}/></a>}
                 </div>
-                {access?.registration === false && <small>Регистрация на этом сервере закрыта</small>}
-                {access === null && <small role="status">Сервер недоступен — пример встречи работает без подключения</small>}
+                {demo && <small>Демо без регистрации · Аудио и заметки остаются в браузере</small>}
+                {!demo && access?.registration === false && <small>Регистрация на этом сервере закрыта</small>}
+                {!demo && access === null && <small role="status">Сервер недоступен — пример встречи работает без подключения</small>}
                 </div>
                 <Scene onJump={index => setJump({index})}/>
             </section>
@@ -317,6 +319,7 @@ export function PublicSite({access, demo = false}: {access?: ReturnType<typeof u
                 <div><div className="site-index">02 / Аудиоблокнот</div>
                     <h2>Заметки <em>к записи</em></h2>
                     <p>Начните печатать заметку, и блокнот запомнит точную секунду записи</p>
+                    {demo && <p>Для автоматической расшифровки установите OpenLife на свой сервер и подключите модель</p>}
                 </div>
                 <AudioNotebook/>
             </div>
@@ -325,7 +328,7 @@ export function PublicSite({access, demo = false}: {access?: ReturnType<typeof u
             <section id="questions" className="site-questions">
                 <div><div className="site-index">05 / Справка</div><h2>Частые <em>вопросы</em></h2></div>
                 <div>
-                <details><summary>Как получить первый протокол?<ChevronDown/></summary>
+                <details><summary>{demo ? 'Как получить протокол на своём сервере?' : 'Как получить первый протокол?'}<ChevronDown/></summary>
                     <p>Предупредите участников о записи, затем включите микрофон или прикрепите файл в кабинете</p>
                     <p>Выберите шаблон и разрешите обработку записи</p>
                     <p>Для автоматического протокола нужны настроенная модель и ваше согласие на передачу текста</p></details>

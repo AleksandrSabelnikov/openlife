@@ -66,6 +66,8 @@ jobs:
         run: docker run --rm -v "$PWD/web/nginx.conf:/etc/nginx/conf.d/default.conf:ro" nginxinc/nginx-unprivileged:1.28-alpine nginx -t
       - name: Build the static demo
         run: npm --prefix web run build:demo
+      - name: Verify the demo works without accounts or API requests
+        run: node web/e2e/check-pages.mjs
       - name: Configure external test models
         if: github.event_name == 'workflow_dispatch' && inputs.live_models
         env:

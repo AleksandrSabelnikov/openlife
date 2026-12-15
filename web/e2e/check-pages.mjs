@@ -1,0 +1,56 @@
+import {chromium, expect} from '@playwright/test'
+import {readFile, readdir} from 'node:fs/promises'
+import {fileURLToPath} from 'node:url'
+
+// Serve the published artifact under a project subpath, with no network fallback.
+const root = new URL('../dist-demo/', import.meta.url)
+const base = 'https://pages.example/openlife/'
+const files = new Set(await readdir(root, {recursive:true}))
+for (const file of files) {
+  if (file.endsWith('.js')) {
+    expect(await readFile(new URL(file, root), 'utf8')).not.toMatch(/\/login|\/register|\/api\/|Войти|Создать аккаунт/)
+  }
+}
+
+const browser = await chromium.launch()
+try {
+  const page = await browser.newPage({serviceWorkers:'block'})
+  const errors = []
+  page.on('pageerror', e => errors.push(e.message))
+  page.on('console', m => { if (m.type() === 'error') errors.push(m.text()) })
+  await page.route('**/*', route => {
+    const req = route.request()
+    const url = req.url()
+    const file = url.slice(base.length).split('?')[0] || 'index.html'
+    if (req.method() !== 'GET' || !url.startsWith(base) || !files.has(file) ||
+        !['document','script','stylesheet','image','font'].includes(req.resourceType())) {
+      errors.push(`${req.method()} ${url}`)
+      return route.abort()
+    }
+    return route.fulfill({path:fileURLToPath(new URL(file, root))})
+  })
+  await page.goto(base)
+  await expect(page.locator('meta[http-equiv="Content-Security-Policy"]')).toHaveAttribute('content', /connect-src 'none'/)
+  await page.getByRole('link',{name:'Посмотреть пример'}).click()
+  await page.getByRole('button',{name:'Исходная реплика 01:24'}).click()
+  await expect(page.locator('#example')).toContainText('Я подготовлю афишу')
+  await expect(page.locator('input[type=email], input[type=password]')).toHaveCount(0)
+
+  // One second of silent mono PCM at 8 kHz.
+  const header = Buffer.from('52494646a43e000057415645666d74201000000001000100401f0000803e00000200100064617461803e0000','hex')
+  await page.getByLabel('Локальный аудиофайл').setInputFiles({
+    name:'local.wav', mimeType:'audio/wav', buffer:Buffer.concat([header, Buffer.alloc(16000)])
+  })
+  await expect(page.getByRole('button',{name:'Слушать', exact:true})).toBeVisible()
+  await page.getByLabel('Заметка',{exact:true}).fill('Локальная заметка')
+  await page.getByLabel('Добавить заметку').click()
+  const download = page.waitForEvent('download')
+  await page.getByText('Скачать заметки TXT').click()
+  expect(await readFile(await (await download).path(),'utf8')).toContain('Локальная заметка')
+  await page.reload()
+  await expect(page.getByText('Выбрать аудиофайл')).toBeVisible()
+  await expect(page.getByText('Локальная заметка')).toHaveCount(0)
+  expect(errors).toEqual([])
+} finally {
+  await browser.close()
+}

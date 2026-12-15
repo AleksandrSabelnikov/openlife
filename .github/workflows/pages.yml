@@ -23,6 +23,9 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: npm --prefix web ci
       - run: npm --prefix web run build:demo
+      - run: npx playwright install --with-deps chromium --only-shell
+        working-directory: web
+      - run: node web/e2e/check-pages.mjs
       - uses: actions/upload-pages-artifact@v3
         with:
           path: web/dist-demo

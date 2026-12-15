@@ -31,6 +31,12 @@ try {
   })
   await page.goto(base)
   await expect(page.locator('meta[http-equiv="Content-Security-Policy"]')).toHaveAttribute('content', /connect-src 'none'/)
+  if (process.env.OPENLIFE_PAGES_URL) {
+    const site = process.env.OPENLIFE_PAGES_URL.replace(/\/+$/, '') + '/'
+    await expect(page.locator('meta[property="og:url"]')).toHaveAttribute('content', site)
+    await expect(page.locator('meta[property="og:image"]')).toHaveAttribute('content', new URL('openlife.png', site).href)
+    expect(files.has('openlife.png')).toBe(true)
+  }
   await page.getByRole('link',{name:'Посмотреть пример'}).click()
   await page.getByRole('button',{name:'Исходная реплика 01:24'}).click()
   await expect(page.locator('#example')).toContainText('Я подготовлю афишу')

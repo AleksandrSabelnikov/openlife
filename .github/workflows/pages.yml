@@ -35,7 +35,7 @@ jobs:
       - run: node web/e2e/check-pages.mjs
         env:
           OPENLIFE_PAGES_URL: ${{ steps.pages.outputs.base_url }}
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: web/dist-demo
   publish:

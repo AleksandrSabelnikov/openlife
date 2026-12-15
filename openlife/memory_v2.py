@@ -82,7 +82,11 @@ def hybrid(
             if original_only
             else func.to_tsvector(cfg, func.concat(Memory.summary, " ", TranscriptSegment.text))
         )
-        search = func.to_tsquery(cfg, " | ".join(tokens))
+        # Match Russian inflections in confirmed excerpts even without an embedding provider.
+        expressions = [
+            word[:5] + ":*" if original_only and re.fullmatch("[а-яё]{5,}", word) else word for word in tokens
+        ]
+        search = func.to_tsquery(cfg, " | ".join(expressions))
         rank(
             session.execute(
                 base.where(document.bool_op("@@")(search))
@@ -123,7 +127,7 @@ def hybrid(
                 "rank_score": scores[key],
             }
         )
-    if len(found) > 1:
+    if dense and len(found) > 1:
         reranker = reranking_provider()
         if reranker is not None:
             try:

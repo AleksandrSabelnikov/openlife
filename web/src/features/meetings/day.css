@@ -15,6 +15,7 @@
 .day-switch { border-bottom: 1px solid var(--line); margin-bottom: 1rem; gap: 1.5rem; }
 .day-switch button { padding-inline: 0; border-radius: 0; border-bottom: 2px solid transparent; color: var(--muted); }
 .day-switch [aria-pressed=true] { border-color: var(--ink); color: var(--ink); }
+.day-switch a { margin-left: auto; font-size: .88rem; }
 .digest-actions { flex-wrap: wrap; }
 .digest-actions button { border: 1px solid var(--line); }
 .day-digest section { margin: 1.6rem 0; padding-top: 1rem; border-top: 1px solid var(--line); overflow-wrap: anywhere; }

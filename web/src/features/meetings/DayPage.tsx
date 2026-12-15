@@ -94,6 +94,7 @@ export default function DayPage({token}: {token: string}) {
                 <div className="day-switch">
                     <button aria-pressed={!digest} onClick={() => navigate(`/app/day?date=${date}`)}>Лента</button>
                     <button aria-pressed={digest} onClick={() => navigate(`/app/day?date=${date}&view=digest`)}>Итоги дня</button>
+                    <a href={`/app/ask?date=${date}`}>Спросить</a>
                 </div>
                 {digest ? <DayDigest token={token} date={date} tz={tz} items={feed.digest ?? []}
                     conversations={feed.conversations} truncated={feed.truncated} aiAllowed={feed.ai_allowed}/> : <>

@@ -328,13 +328,18 @@ def remember_segment(session, segment, record):
     origin = {"user_id": record.user_id, "segment_id": segment.id}
     timestamp = record.recorded_at + timedelta(seconds=segment.start)
     excerpt = extract(segment.text)
-    provider = embedding_provider()
-    (vector,) = vectors(provider, [segment.text])
+    # A missing embedding model should not prevent confirmed, searchable memory.
+    # Reindex can fill these nullable vectors after a provider is configured.
+    model, vector = "lexical", None
+    if settings().embedding_model:
+        provider = embedding_provider()
+        (vector,) = vectors(provider, [segment.text])
+        model = provider.name
     memory = Memory(
         **origin,
         observed_at=timestamp,
         summary=excerpt.summary,
-        embedding_model=provider.name,
+        embedding_model=model,
         embedding=vector,
     )
     session.add(memory)

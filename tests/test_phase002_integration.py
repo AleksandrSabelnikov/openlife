@@ -38,6 +38,69 @@ class Speakers:
         return [(0, 0.45, "speaker-1"), (0.5, 0.95, "speaker-2")]
 
 
+def test_ask_across_confirmed_conversations(monkeypatch):
+    from datetime import UTC, datetime, timedelta
+    from uuid import uuid4
+
+    from openlife.models import Recording, Transcript, TranscriptSegment
+
+    client = TestClient(api.app)
+    auth, _ = account(client)
+    other, _ = account(client)
+    consent(client, auth)
+    consent(client, other)
+    owner = UUID(client.get("/api/v1/settings/profile", headers=auth).json()["id"])
+    start = datetime(2026, 3, 1, 12, tzinfo=UTC)
+    confirmed = []
+    with Session(engine()) as session, session.begin():
+        for day in range(2):
+            rid = uuid4()
+            stamp = start + timedelta(days=day)
+            session.add(
+                Recording(
+                    id=rid,
+                    user_id=owner,
+                    request_key=rid.hex,
+                    sha256=rid.hex * 2,
+                    size_bytes=1,
+                    title=f"Встреча {day}",
+                    recorded_at=stamp,
+                    status="ready",
+                )
+            )
+            session.flush()
+            session.add(Transcript(recording_id=rid, user_id=owner, language="ru", provider="fixture"))
+            session.flush()
+            for i in range(6):
+                sid = uuid4()
+                text = f"Выставку обсудили на встрече {day}, пункт {i}" if i else "Выставка секретная"
+                session.add(
+                    TranscriptSegment(
+                        id=sid, user_id=owner, recording_id=rid, position=i, start=i, end=i + 1, text=text
+                    )
+                )
+                session.flush()
+                if i:
+                    confirmed.append((rid, sid, text))
+    monkeypatch.setattr(settings(), "embedding_model", "")
+    monkeypatch.setattr(pipeline, "embedding_provider", lambda: pytest.fail("unexpected indexing"))
+    for rid, sid, text in confirmed:
+        result = client.post(
+            f"/api/v2/conversations/{rid}/memory", headers=auth, json={"segment_id": str(sid), "quote": text}
+        )
+        assert result.status_code == 200, result.text
+    monkeypatch.setattr(memory_v2, "reranking_provider", lambda: pytest.fail("unexpected reranking"))
+    monkeypatch.setattr(memory_v2, "embedding_provider", lambda: pytest.fail("unexpected embedding"))
+    body = {"query": "Что с выставкой?", "mode": "extractive"}
+    assert client.post("/api/v2/chat", headers=other, json=body).json()["kind"] == "insufficient"
+    hits = client.post("/api/v2/chat", headers=auth, json=body).json()["claims"]
+    assert {hit["title"] for hit in hits[:2]} == {"Встреча 0", "Встреча 1"}
+    assert all(hit["recorded_at"] and "секретная" not in hit["text"] for hit in hits)
+    body["until"] = (start + timedelta(days=1)).isoformat()
+    hits = client.post("/api/v2/chat", headers=auth, json=body).json()["claims"]
+    assert {hit["title"] for hit in hits} == {"Встреча 0"}
+
+
 def rpc(client, headers, method, **params):
     return client.post(
         "/mcp", headers=headers, json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params}

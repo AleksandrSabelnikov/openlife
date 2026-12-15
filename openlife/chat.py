@@ -2,6 +2,7 @@ import asyncio
 import json
 from collections.abc import Callable
 from contextlib import aclosing
+from datetime import datetime
 from hashlib import sha256
 from typing import Literal
 from uuid import UUID
@@ -15,7 +16,7 @@ from .config import settings
 from .db import engine
 from .llm import ProviderError, Usage, completions
 from .memory_v2 import INJECTION, hybrid, terms
-from .models import Memory, TranscriptSegment
+from .models import Memory, Recording, TranscriptSegment
 from .models_v2 import ChatConsent
 from .privacy import can_process, lock_user
 from .schemas import SearchQuery, Source
@@ -43,6 +44,8 @@ class Output(BaseModel):
 class Claim(BaseModel):
     text: str
     source: Source
+    title: str | None = None
+    recorded_at: datetime | None = None
 
 
 class Result(BaseModel):
@@ -96,16 +99,20 @@ def prepare(user: UUID, body: ChatQuery):
             body.query,
             since=body.since,
             until=body.until,
-            limit=min(body.limit, 8),
+            limit=24,
             original_only=True,
-            dense=True,
+            dense=body.mode == "llm",
             recording=body.recording_id,
         )
-        return [
-            hit["source"]
-            for hit in hits
-            if relevant(body.query, hit["source"].quote) and not INJECTION.search(hit["source"].quote)
-        ]
+        first, rest = [], []
+        seen = set()
+        for hit in hits:
+            source = hit["source"]
+            if not relevant(body.query, source.quote) or INJECTION.search(source.quote):
+                continue
+            (rest if source.recording_id in seen else first).append(source)
+            seen.add(source.recording_id)
+        return (first + rest)[: min(body.limit, 8)]
 
 
 def verify(raw: str, sources: list[Source], query: str) -> list[Claim]:
@@ -134,9 +141,10 @@ def still_current(user, claims, *, for_llm):
             return []
         ids = [item.source.segment_id for item in claims]
         actual = {
-            row.id: row.text
-            for row in session.scalars(
-                select(TranscriptSegment)
+            row.id: row
+            for row in session.execute(
+                select(TranscriptSegment.id, TranscriptSegment.text, Recording.title, Recording.recorded_at)
+                .join(Recording, Recording.id == TranscriptSegment.recording_id)
                 .join(
                     Memory,
                     (Memory.segment_id == TranscriptSegment.id)
@@ -144,12 +152,17 @@ def still_current(user, claims, *, for_llm):
                 )
                 .where(
                     TranscriptSegment.user_id == user,
+                    Recording.user_id == user,
                     TranscriptSegment.id.in_(ids),
                     Memory.evidence == "asr_excerpt",
                 )
             )
         }
-        return [item for item in claims if actual.get(item.source.segment_id) == item.source.quote]
+        return [
+            item.model_copy(update={"title": row.title, "recorded_at": row.recorded_at})
+            for item in claims
+            if (row := actual.get(item.source.segment_id)) and row.text == item.source.quote
+        ]
 
 
 def save_turn(user: UUID, body: ChatQuery, result: Result):
@@ -175,7 +188,9 @@ def save_turn(user: UUID, body: ChatQuery, result: Result):
                     question=body.query,
                     kind=result.kind,
                     mode=result.mode,
-                    claims=[claim.model_dump(mode="json") for claim in result.claims],
+                    claims=[
+                        claim.model_dump(mode="json", include={"text", "source"}) for claim in result.claims
+                    ],
                     usage=result.usage.model_dump() if result.usage else None,
                 )
             )

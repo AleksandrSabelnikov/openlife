@@ -1,0 +1,71 @@
+.app-main:has(.ask-page) { height: 100dvh; overflow: hidden; }
+.app-main .content:has(.ask-page) { min-height: 0; padding-block: 0 1.5rem; overflow: hidden; }
+.content .wide:has(.ask-page), .route-view:has(.ask-page) { height: 100%; }
+.ask-page {
+    display: flex; flex-direction: column; height: 100%; max-width: 46rem; margin-inline: auto;
+    overflow-wrap: anywhere;
+}
+.ask-thread { position: relative; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.ask-start { min-height: 100%; display: grid; align-content: center; justify-items: center; text-align: center; padding-block: 1rem; }
+.ask-start h1 { font-size: clamp(1.6rem, 3vw, 2.3rem); letter-spacing: -.05em; font-weight: 580; margin: 1rem 0 .45rem; }
+.ask-start p { color: var(--muted); margin: 0; font-size: .94rem; }
+.ask-tools, .ask-tools button, .ask-examples, .ask-quote small { display: flex; align-items: center; gap: .55rem; }
+.ask-examples { flex-wrap: wrap; justify-content: center; margin-top: 1.5rem; }
+.ask-examples button { font-size: .84rem; border: 1px solid var(--line); border-radius: 2rem; padding: .5rem .85rem; }
+.ask-page form {
+    flex: none; margin-top: .75rem; border: 1px solid var(--border); padding: .85rem .8rem .65rem;
+    border-radius: 1.55rem; box-shadow: 0 3px 20px #00000008; background: var(--surface);
+}
+.ask-page form:focus-within { border-color: #bcbcc1; }
+.ask-page textarea {
+    display: block; width: 100%; padding: .1rem .45rem; field-sizing: content; min-height: 1.8rem; max-height: 18dvh;
+    resize: none; font: inherit; font-size: 1rem; line-height: 1.5; color: inherit; background: transparent; border: 0;
+}
+.ask-page textarea:focus { outline: none; box-shadow: none; }
+.ask-tools { margin-top: .4rem; }
+.ask-tools :is(select,button) { font-size: .83rem; border: 0; border-radius: 2rem; padding: .4rem .7rem; min-height: 38px; }
+.ask-tools select { color: var(--muted); width: auto; background-color: transparent; }
+.ask-tools .ask-send, .ask-tools button[aria-pressed=true] { background: var(--ink); color: var(--surface); }
+.ask-tools .ask-send { margin-left: auto; justify-content: center; width: 38px; padding: 0; }
+.ask-tools :is(.ask-send,button[aria-pressed=true]):hover:enabled { background: var(--ink); opacity: .8; }
+.ask-page small { color: var(--muted); font-size: .82rem; line-height: 1.55; }
+.ask-page > small { text-align: center; font-size: .75rem; margin-top: .65rem; }
+.ask-page > small a, .ask-quote:hover small { text-decoration: underline; }
+.ask-turn { padding: clamp(1rem, 5vh, 3rem) .35rem 1rem; line-height: 1.55; }
+.ask-turn:last-child { min-height: 100%; }
+.ask-user {
+    width: fit-content; max-width: 82%; margin: 0 0 1.6rem auto; padding: .72rem 1.1rem;
+    background: var(--fill); border-radius: 1.45rem; white-space: pre-wrap;
+    animation: ask-arrive .36s cubic-bezier(.2,.8,.2,1) both;
+}
+.ask-quote { display: block; margin-bottom: 1.1rem; animation: ask-arrive .32s ease-out both; }
+.ask-quote small { margin-top: .45rem; }
+.ask-quote svg { flex: none; }
+.ask-wave { width: 36px; height: 36px; display: block; }
+.ask-wave.playing { width: 25px; height: 25px; animation: ask-arrive .22s ease-out both; }
+.ask-wave.playing line {
+    transform-origin: 12px 12px; vector-effect: non-scaling-stroke;
+    animation: ask-pulse 1.05s ease-in-out infinite;
+}
+.ask-wave line:nth-child(1), .ask-wave line:nth-child(6) { --peak: 3.2; }
+.ask-wave line:nth-child(2) { --peak: 1.45; }
+.ask-wave line:nth-child(3) { --peak: 1.1; }
+.ask-wave line:nth-child(4) { --peak: 2.25; }
+.ask-wave line:nth-child(5) { --peak: 1.4; }
+@keyframes ask-pulse {
+    0%, 100% { transform: scaleY(.42); }
+    46% { transform: scaleY(var(--peak)); }
+}
+@keyframes ask-arrive {
+    from { opacity: 0; transform: translateY(14px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+@media (max-width: 700px) {
+    .app-main .content:has(.ask-page) { padding-bottom: calc(4.5rem + env(safe-area-inset-bottom)); }
+    .ask-start p { max-width: 19rem; }
+    .ask-turn { padding-inline: 0; }
+    .ask-tools { gap: .25rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .ask-page :is(.ask-user,.ask-quote,.ask-wave.playing,.ask-wave.playing line) { animation: none; }
+}

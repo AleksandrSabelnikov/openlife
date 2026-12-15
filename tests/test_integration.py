@@ -270,6 +270,7 @@ def test_lifecycle_and_tenant_boundaries(tmp_path, monkeypatch, caplog):
     from openlife.scheduler import delete_objects
 
     monkeypatch.setattr(pipeline, "asr_provider", ASRStub)
+    monkeypatch.setattr(pipeline.settings(), "embedding_model", EmbeddingStub.name)
     monkeypatch.setattr(pipeline, "embedding_provider", EmbeddingStub)
     monkeypatch.setattr(api, "embedding_provider", EmbeddingStub)
     client = TestClient(api.app)

@@ -1,0 +1,133 @@
+import {useEffect, useLayoutEffect, useRef, useState} from 'react'
+import {ArrowUp, AudioLines, Sparkles, Square} from 'lucide-react'
+import {fmtClock, json, v2, type Source} from '../../api'
+import './ask.css'
+
+type Claim = {text: string; source: Source; title?: string; recorded_at?: string}
+type Result = {kind:'grounded'|'insufficient'|'unavailable'; claims:Claim[]; reason?:string}
+type Turn = {question:string; period:string; result?:Result; error?:string}
+const examples = ['О чём договорились?', 'Что нужно отправить?', 'Какие сроки обсуждали?']
+
+function Wave({playing = false}: {playing?:boolean}) {
+    return <svg className={playing ? 'ask-wave playing' : 'ask-wave'} viewBox="0 0 24 24" fill="none"
+        stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
+        {[3,11,18,7,13,3].map((height,i) => <line key={i} x1={2+i*4} x2={2+i*4}
+            y1={12-height/2} y2={12+height/2} style={{animationDelay:`${i*95-570}ms`}}/>)}
+    </svg>
+}
+
+function Reply({turn}: {turn:Turn}) {
+    const {result,error} = turn
+    if (error) return <p role="status">{error}</p>
+    if (!result) return <div role="status" aria-label="Подбираем ответ"><Wave playing/></div>
+    if (result.kind === 'unavailable') return <p>{result.reason === 'processing_consent_required'
+        ? 'Проверьте разрешения на обработку в настройках' : 'Модель недоступна — попробуйте поиск без AI'}</p>
+    if (result.kind === 'insufficient') return <p>В подтверждённых репликах нет совпадений — попробуйте другие слова или расширьте период</p>
+    return <div className="ask-reply">{result.claims.map(({text,source,title,recorded_at},i) =>
+        <a className="ask-quote" key={`${source.segment_id}-${i}`} style={{animationDelay:`${i*85}ms`}}
+            href={`/app/conversations/${source.recording_id}?tab=transcript&t=${source.start}`}>
+            <span>«{text}»</span>
+            <small><AudioLines size={15}/>{fmtClock(source.start)} · {title || 'Разговор'}
+                {recorded_at && ` · ${new Date(recorded_at).toLocaleDateString('ru-RU')}`}</small>
+        </a>)}</div>
+}
+
+function range(period:string) {
+    if (period === 'all') return {}
+    const start = period.includes('-') ? new Date(`${period}T00:00`) : new Date()
+    start.setHours(0,0,0,0)
+    const end = new Date(start)
+    end.setDate(end.getDate()+1)
+    if (!period.includes('-')) start.setDate(start.getDate()-Number(period)+1)
+    return {since:start.toISOString(), until:end.toISOString()}
+}
+
+export default function AskPage({token}: {token:string}) {
+    const raw = new URLSearchParams(location.search).get('date') ?? ''
+    const day = /^\d{4}-\d\d-\d\d$/.test(raw) && new Date(`${raw}T12:00`).toLocaleDateString('sv-SE') === raw ? raw : ''
+    const periods:Record<string,string> = {all:'За всё время', '1':'Сегодня', '7':'За 7 дней', '30':'За 30 дней'}
+    if (day) periods[day] = new Date(`${day}T12:00`).toLocaleDateString('ru-RU')
+    const [period, setPeriod] = useState(day || 'all')
+    const [query, setQuery] = useState('')
+    const [allowed, setAllowed] = useState(false)
+    const [ai, setAI] = useState(false)
+    const [busy, setBusy] = useState(false)
+    const [turns, setTurns] = useState<Turn[]>([])
+    const thread = useRef<HTMLDivElement>(null)
+    const field = useRef<HTMLTextAreaElement>(null)
+    const request = useRef<AbortController | null>(null)
+    useLayoutEffect(() => {
+        const el = thread.current
+        if (el && turns.length) el.scrollTop = (el.lastElementChild as HTMLElement).offsetTop
+    }, [turns.length])
+    useEffect(() => {
+        const c = new AbortController()
+        void v2<{allowed:boolean}>(token,'/chat/config',{signal:c.signal})
+            .then(config => setAllowed(!!config.allowed)).catch(() => setAllowed(false))
+        return () => { c.abort(); request.current?.abort() }
+    }, [token])
+
+    async function ask() {
+        const question = query.trim()
+        if (!question || busy) return
+        const c = new AbortController()
+        request.current = c
+        setBusy(true)
+        const turn = {question, period:periods[period]}
+        setTurns(prev => [...prev, turn])
+        setQuery('')
+        field.current?.focus({preventScroll:true})
+        const finish = (data:Partial<Turn>) => setTurns(prev => prev.map(t => t === turn ? {...turn,...data} : t))
+        try {
+            const result = await v2<Result>(token, '/chat', {
+                ...json('POST', {query:question, mode:ai && allowed ? 'llm' : 'extractive', limit:8, ...range(period)}),
+                signal:c.signal,
+            })
+            finish({result})
+        } catch {
+            finish({error:c.signal.aborted ? 'Поиск остановлен' : 'Не удалось выполнить поиск — попробуйте ещё раз'})
+            setQuery(question)
+        } finally { setBusy(false) }
+    }
+
+    return <section className="ask-page" aria-label="Спросить OpenLife">
+        <div className="ask-thread" ref={thread} role="log" aria-label="Диалог">
+            {!turns.length && <div className="ask-start">
+                <Wave/>
+                <h1>Что хотите вспомнить?</h1>
+                <p>Поиск по репликам, которые вы подтвердили для памяти</p>
+                <div className="ask-examples">{examples.map(text =>
+                    <button key={text} onClick={() => {setQuery(text); field.current?.focus()}}>{text}</button>)}</div>
+            </div>}
+            {turns.map((turn,i) => <div key={i} className="ask-turn">
+                <div className="ask-user" title={turn.period}>{turn.question}</div>
+                <Reply turn={turn}/>
+            </div>)}
+        </div>
+        <form onSubmit={e => { e.preventDefault(); void ask() }}>
+            <textarea aria-label="Вопрос по разговорам" placeholder="Спросите OpenLife" ref={field}
+                maxLength={500} rows={1} value={query} readOnly={busy} onChange={e => setQuery(e.target.value)}
+                onKeyDown={e => {
+                    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                        e.preventDefault()
+                        void ask()
+                    }
+                }}/>
+            <div className="ask-tools">
+                <select aria-label="Период поиска" value={period} disabled={busy} onChange={e => setPeriod(e.target.value)}>
+                    {Object.entries(periods).map(([id,name]) => <option key={id} value={id}>{name}</option>)}
+                </select>
+                {allowed && <button type="button" aria-pressed={ai} disabled={busy} onClick={() => setAI(!ai)}>
+                    <Sparkles size={15}/> AI
+                </button>}
+                <button className="ask-send" aria-label={busy ? 'Остановить поиск' : 'Задать вопрос'}
+                    disabled={!busy && !query.trim()} type={busy ? 'button' : 'submit'}
+                    onClick={() => { if (busy) request.current?.abort() }}>
+                    {busy ? <Square size={15}/> : <ArrowUp size={21}/>}
+                </button>
+            </div>
+        </form>
+        {ai && <small>Внешняя модель получит вопрос и найденные фрагменты для отбора цитат</small>}
+        {!ai && !turns.length && <small>В <a href="/app/conversations">расшифровке</a> нажмите «Подтвердить для памяти»</small>}
+    </section>
+}

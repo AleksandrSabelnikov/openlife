@@ -128,6 +128,46 @@ test('итоги дня отделяют предложения от поруч�
   expect(requests).toBe(1)
 })
 
+test('поиск по памяти учитывает локальный день и открывает нужную запись', async ({page}) => {
+  await fixture(page)
+  await page.setViewportSize({width:320,height:680})
+  const queries: Record<string,unknown>[] = []
+  let release!: () => void
+  const pending = new Promise<void>(resolve => { release = resolve })
+  await page.route('**/api/v2/chat/config', route => route.fulfill({json:{allowed:true}}))
+  await page.route('**/api/v2/chat', async route => {
+    queries.push(route.request().postDataJSON())
+    await pending
+    return route.fulfill({json:{kind:'grounded', claims:[
+      {text:'Обсудили план.',title:'Планёрка',recorded_at:date,source:{recording_id:'other',segment_id:'x',start:2}},
+      {text:quote,title:record.title,recorded_at:date,source:{recording_id:id,segment_id:'row',start:2}},
+    ]}})
+  })
+  await page.goto(origin+'/app/ask?date=2026-03-10')
+  await page.getByLabel('Вопрос по разговорам').fill('Что решили по плану?')
+  await page.getByRole('button',{name:'Задать вопрос'}).click()
+  await expect(page.getByRole('status',{name:'Подбираем ответ'})).toBeVisible()
+  await expect(page.getByText('Что решили по плану?')).toBeVisible()
+  await expect(page.getByLabel('Вопрос по разговорам')).toHaveValue('')
+  release()
+  await expect(page.locator('.ask-quote')).toHaveCount(2)
+  const bounds = await page.evaluate(() => ({
+    since:new Date(2026,2,10).toISOString(), until:new Date(2026,2,11).toISOString(),
+  }))
+  expect(queries[0]).toMatchObject({mode:'extractive',...bounds})
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+  await page.getByLabel('Период поиска').selectOption('all')
+  await page.getByRole('button',{name:'AI',exact:true}).click()
+  await page.getByLabel('Вопрос по разговорам').fill('Когда отправить план?')
+  await page.getByLabel('Вопрос по разговорам').press('Enter')
+  await expect.poll(() => queries.length).toBe(2)
+  expect(queries[1].mode).toBe('llm')
+  expect(queries[1]).not.toHaveProperty('since')
+  await expect(page.locator('.ask-quote')).toHaveCount(4)
+  await page.getByRole('link',{name:/План команды/}).last().click()
+  await expect(page.locator('.transcript-line.current')).toContainText(quote)
+})
+
 test('заметки к файлу работают на телефоне без API и сохраняют время в TXT', async ({page}) => {
   const requests: string[] = []
   page.on('request', r => { if (r.url().includes('/api/')) requests.push(r.url()) })

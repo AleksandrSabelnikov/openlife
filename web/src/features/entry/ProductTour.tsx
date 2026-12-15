@@ -1,0 +1,107 @@
+import {useRef, useState} from 'react'
+import {ArrowUpRight, Check, ChevronLeft, ChevronRight, Copy, Maximize2, X} from 'lucide-react'
+import './tour.css'
+
+const screens = [
+    {key:'home', label:'Кабинет', text:'Запишите разговор с микрофона или перетащите файл — последние встречи и избранное всегда под рукой'},
+    {key:'transcript', label:'Текст и звук', text:'Найдите фразу в расшифровке и перейдите к ней в записи — ссылку на эту секунду можно сохранить для себя'},
+    {key:'protocol', label:'Итоги встречи', text:'Сверьте решения с репликами, отредактируйте формулировки и скачайте протокол в Word'},
+    {key:'tasks', label:'Поручения', text:'Проверьте сроки и ответственных по всем встречам — обновите статус задачи или вернитесь к обсуждению'},
+]
+const images = import.meta.glob<string>('./tour/*.webp', {eager:true, import:'default'})
+
+function Screen({index}: {index:number}) {
+    const {key, label} = screens[index]
+    return <picture key={key}>
+        <source media="(max-width: 600px)" srcSet={images[`./tour/${key}-390.webp`]}/>
+        <img loading="lazy" src={images[`./tour/${key}-1280.webp`]} alt={`OpenLife — ${label}`}/>
+    </picture>
+}
+
+export function ProductTour() {
+    const [index, setIndex] = useState(0)
+    const modal = useRef<HTMLDialogElement>(null)
+    function move(step: number) {
+        setIndex(i => (i + step + screens.length) % screens.length)
+    }
+    return <section id="tour" className="site-chapter site-tour" aria-label="Обзор приложения">
+        <div>
+            <div className="site-index">03 / Внутри OpenLife</div>
+            <h2>После <em>встречи</em></h2>
+            <div className="tour-options" role="group" aria-label="Экраны приложения">
+                {screens.map((screen, i) => <button key={screen.key} aria-pressed={i === index}
+                    onClick={() => setIndex(i)}>{screen.label}</button>)}
+            </div>
+            <p aria-live="polite">{screens[index].text}</p>
+        </div>
+        <button className="tour-art" aria-label="Увеличить снимок" onClick={() => modal.current?.showModal()}>
+            <Screen index={index}/>
+            <span><Maximize2 size={16}/></span>
+        </button>
+        <dialog ref={modal} className="tour-view" aria-label="Снимки интерфейса"
+            onClick={e => { if (e.target === e.currentTarget) modal.current?.close() }}
+            onKeyDown={e => {
+                if (e.key === 'ArrowLeft') move(-1)
+                if (e.key === 'ArrowRight') move(1)
+            }}>
+            <div className="tour-bar">
+                <span aria-live="polite">{index+1} / {screens.length} · {screens[index].label}</span>
+                <button aria-label="Предыдущий экран" onClick={() => move(-1)}><ChevronLeft size={18}/></button>
+                <button aria-label="Следующий экран" onClick={() => move(1)}><ChevronRight size={18}/></button>
+                <button aria-label="Закрыть обзор" onClick={() => modal.current?.close()}><X size={18}/></button>
+            </div>
+            <Screen index={index}/>
+        </dialog>
+    </section>
+}
+
+function Commands({code}: {code:string}) {
+    const [result, setResult] = useState('')
+    async function copy() {
+        try {
+            await navigator.clipboard.writeText(code)
+            setResult('Скопировано')
+        } catch {
+            setResult('Выделите команды и скопируйте вручную')
+        }
+    }
+    return <div className="site-code">
+        <div>
+            <span aria-live="polite">{result || 'Терминал'}</span>
+            <button aria-label="Копировать команды" onClick={() => void copy()}>
+                {result === 'Скопировано' ? <Check size={16}/> : <Copy size={16}/>}
+            </button>
+        </div>
+        <pre><code>{code}</code></pre>
+    </div>
+}
+
+export function QuickStart({repository}: {repository:string}) {
+    const [server, setServer] = useState(false)
+    const clone = `git clone ${repository}.git\ncd openlife\n`
+    return <section id="install" className="site-chapter site-install" aria-label="Установка OpenLife">
+        <div>
+            <div className="site-index">04 / Установка</div>
+            <h2>Запустите <em>у себя</em></h2>
+            <p>Попробуйте демо в браузере или установите OpenLife на свой сервер</p>
+            <a className="install-docs" href={`${repository}#readme`}>Руководство на GitHub <ArrowUpRight size={16}/></a>
+        </div>
+        <div className="install-guide">
+            <div className="tour-options" role="group" aria-label="Способ установки">
+                <button aria-pressed={!server} onClick={() => setServer(false)}>Демо</button>
+                <button aria-pressed={server} onClick={() => setServer(true)}>Свой сервер</button>
+            </div>
+            {server ? <div key="server">
+                <p>Нужны Git, Python 3 и Docker Compose — создайте конфигурацию:</p>
+                <Commands code={clone+'python3 scripts/configure.py'}/>
+                <p>Укажите в <code>.env</code> настройки распознавания речи и языковой модели, затем запустите приложение:</p>
+                <Commands code="docker compose up -d --build --wait"/>
+                <p>Откройте <code>http://localhost:8080</code> на этом компьютере</p>
+            </div> : <div key="demo">
+                <p>Нужны Git и Node.js 22 с npm — демо работает без Docker, аккаунта и ключей моделей</p>
+                <Commands code={clone+'npm --prefix web ci\nnpm --prefix web run demo'}/>
+                <p>Откройте локальный адрес из терминала</p>
+            </div>}
+        </div>
+    </section>
+}

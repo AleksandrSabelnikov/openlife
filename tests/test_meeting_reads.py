@@ -26,8 +26,8 @@ def test_count_is_owner_scoped_half_open_and_not_a_page_length():
                     user_id=user.id, recorded_at=when, request_key=uuid4().hex, sha256="0" * 64, size_bytes=1
                 )
             )
-        assert conversation_count(owner.id, db, start, end) == {"count": 101}
-        assert conversation_count(other.id, db, start, end) == {"count": 1}
+        assert conversation_count(owner.id, db, start, end) == {"count": 101, "audio_seconds": 0}
+        assert conversation_count(other.id, db, start, end) == {"count": 1, "audio_seconds": 0}
         with pytest.raises(HTTPException) as error:
             conversation_count(owner.id, db, end, start)
         assert error.value.status_code == 422

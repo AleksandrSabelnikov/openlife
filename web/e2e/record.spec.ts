@@ -9,7 +9,7 @@ test('capture links open the microphone without starting it automatically', asyn
   for (const path of ['/app/record','/app/live']) {
     await page.goto(origin+path)
     await expect(page).toHaveURL(origin+'/app/record')
-    await expect(page.getByRole('heading', {name:'Записать разговор.'})).toBeVisible()
+    await expect(page.getByRole('heading', {name:'Записать разговор'})).toBeVisible()
     await expect(page.getByRole('button', {name:'Начать запись'})).toBeVisible()
   }
 })
@@ -31,6 +31,8 @@ test('capture retains audio across a failed upload and retry',async({page})=>{
   await page.getByRole('button',{name:'Начать запись'}).click()
   await page.getByRole('button',{name:'Пауза',exact:true}).click()
   await page.getByRole('button',{name:'Продолжить',exact:true}).click()
+  await page.getByPlaceholder('например: договорились о сроках').fill('Срок сдачи')
+  await page.getByRole('button',{name:'Отметить момент'}).click()
   await expect.poll(()=>page.evaluate(async()=>{return new Promise<number>(resolve=>{
     const req=indexedDB.open('openlife');req.onsuccess=()=>{const db=req.result;if(!db.objectStoreNames.contains('pending-recordings'))return resolve(0);const r=db.transaction('pending-recordings').objectStore('pending-recordings').count();r.onsuccess=()=>{db.close();resolve(r.result)}}
   })})).toBeGreaterThan(0)
@@ -44,4 +46,5 @@ test('capture retains audio across a failed upload and retry',async({page})=>{
   await expect.poll(()=>attempts).toBe(2)
   await page.reload()
   await expect(page.getByRole('button',{name:'Сформировать протокол'})).toBeVisible()
+  await expect(page.getByRole('button',{name:/Срок сдачи/})).toBeVisible()
 })

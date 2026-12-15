@@ -16,7 +16,7 @@ test('operator sees the admin console; a fresh user is denied', async ({ browser
   await page.getByRole('button', { name: 'Войти', exact: true }).click()
   await expect(page).toHaveURL(/\/app$/)
   await page.goto(`${url}/admin`)
-  await expect(page.getByRole('heading', { name: 'Админ.' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Админ' })).toBeVisible()
   await expect(page.getByRole('table').first()).toBeVisible()
   await expect(page.getByText('оператор').first()).toBeVisible()
   await ctx.close()

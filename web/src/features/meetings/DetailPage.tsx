@@ -1,7 +1,7 @@
 import {toast} from '../../toast-store'
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import type {CSSProperties} from 'react'
-import {Conversation, Mark, fmtClock, fmtStamp, json, request, v2} from '../../api'
+import {Mark, fmtClock, fmtStamp, json, request, v2} from '../../api'
 import {describe, useActivity} from '../../activity'
 import {SectionSkeleton, ErrorState, StreamingIndicator} from '../../motion/components'
 import {navigate} from '../../router'
@@ -9,6 +9,9 @@ import {Icon, type IconName} from '../../icons'
 import {ProcessingTimeline} from '../../motion/processing'
 import {initialMeetingTab, MeetingTabs} from './MeetingTabs'
 import {usePlaybackSource} from './usePlaybackSource'
+import {TASK_STATUS} from './taskStatus'
+import {AudioTimeline} from '../../AudioTimeline'
+import {Link2, RotateCcw, RotateCw} from 'lucide-react'
 
 // ============ Meetings workspace (GET /api/v2/meetings/{id}) ============
 // The conversation page and the old Meetings client share one backend object:
@@ -79,14 +82,6 @@ const T_STATUS: Record<string, string> = {
     approved: 'Утверждён',
     archived: 'Архивирован'
 }
-const TASK_STATUS: Record<string, string> = {
-    suggested: 'Предложено',
-    accepted: 'Принято',
-    in_progress: 'В работе',
-    done: 'Готово',
-    dismissed: 'Отклонено',
-    cancelled: 'Отменено'
-}
 const PRIORITY: Record<string, string> = {low: 'Низкий', normal: 'Обычный', high: 'Высокий'}
 const KIND: Record<string, string> = {
     summary: 'Итог', goal: 'Цель', agenda: 'Повестка', discussion: 'Обсуждение', decision: 'Решение',
@@ -113,24 +108,25 @@ const OP_LABEL: Record<string, string> = {
     undo: 'Отмена правки',
 }
 const ERR_MAP: Record<string, string> = {
-    stale_workspace: 'Версия записи изменилась. Обновите страницу перед сохранением.',
-    protocol_locked: 'Протокол защищён. Создайте новую редакцию.',
-    required_protocol_fields: 'Заполните обязательные поля шаблона перед утверждением.',
-    invalid_meeting_edit: 'Не удалось применить правку. Проверьте значения.',
-    nothing_to_undo: 'Отменять нечего — история правок пуста.',
-    model_consent_required: 'Для этой модели требуется отдельное согласие в настройках.',
-    protocol_insufficient_evidence: 'В расшифровке недостаточно данных для протокола.',
-    protocol_transcript_too_long: 'Стенограмма слишком длинная для одного прогона. Текущий протокол не изменён.',
-    structured_protocol_unavailable: 'Не удалось сформировать протокол по стенограмме. Текущий протокол не изменён.',
-    protocol_deleted: 'Протокол удалён.',
-    transcript_deleted: 'Расшифровка и протокол удалены.',
-    model_unavailable: 'Модель сейчас недоступна. Можно искать по цитатам.',
-    recording_not_ready: 'Запись ещё обрабатывается.',
-    not_found: 'Разговор не найден или уже удалён.',
+    stale_workspace: 'Версия записи изменилась — обновите страницу перед сохранением',
+    protocol_locked: 'Протокол защищён — создайте новую редакцию',
+    required_protocol_fields: 'Заполните обязательные поля шаблона перед утверждением',
+    invalid_meeting_edit: 'Не удалось применить правку — проверьте значения',
+    nothing_to_undo: 'Отменять нечего — история правок пуста',
+    model_consent_required: 'Для этой модели требуется отдельное согласие в настройках',
+    protocol_insufficient_evidence: 'В расшифровке недостаточно данных для протокола',
+    protocol_transcript_too_long: 'Стенограмма слишком длинная для одного прогона — текущий протокол не изменён',
+    structured_protocol_unavailable: 'Не удалось сформировать протокол по стенограмме — текущий протокол не изменён',
+    protocol_deleted: 'Протокол удалён',
+    transcript_deleted: 'Расшифровка и протокол удалены',
+    model_unavailable: 'Модель сейчас недоступна — можно искать по цитатам',
+    recording_not_ready: 'Запись ещё обрабатывается',
+    not_found: 'Разговор не найден или уже удалён',
 }
 
 type Speaker = { label: string; display_name: string | null }
 type ConvInfo = {
+    bookmarked: boolean
     recording_id: string; language: string; recorded_at: string
     speakers: Speaker[]; turns: { start: number; end: number; label: string }[]
     segments: { speaker: string | null; display_name: string | null; source: string }[]
@@ -179,12 +175,13 @@ export function ConversationDetail({token, id}: { token: string; id: string }) {
             .then(d => {
                 if (c.signal.aborted) return
                 setInfo(d)
+                setBookmarked(d.bookmarked)
             })
             .catch(e => {
                 if (c.signal.aborted) return
                 const processing = ['queued', 'starting', 'downloading', 'normalizing', 'transcribing', 'diarizing', 'extracting', 'embedding', 'saving'].includes(a?.record.status ?? '')
-                if (e instanceof Error && e.message === 'not_found' && !processing) setErr('Разговор не найден или уже удалён.')
-                else if (!processing) setErr('Не удалось открыть карточку. Проверьте соединение.')
+                if (e instanceof Error && e.message === 'not_found' && !processing) setErr('Разговор не найден или уже удалён')
+                else if (!processing) setErr('Не удалось открыть карточку — проверьте соединение')
             })
         return () => c.abort()
     }, [token, id, ver, a?.record.status])
@@ -197,10 +194,6 @@ export function ConversationDetail({token, id}: { token: string; id: string }) {
         const c = new AbortController()
         void v2<Mark[]>(token, `/conversations/${id}/marks`, {signal: c.signal})
             .then(setMarks).catch(() => {
-            })
-        void v2<Conversation[]>(token, `/bookmarks`, {signal: c.signal})
-            .then(rows => setBookmarked(Array.isArray(rows) ? rows.some(r => r.id === id) : false))
-            .catch(() => {
             })
         return () => c.abort()
         // a?.record.status: refetch once the recording moves to a new state, so a
@@ -222,7 +215,7 @@ export function ConversationDetail({token, id}: { token: string; id: string }) {
             .catch(e => {
                 if (!c.signal.aborted) {
                     setWs(undefined);
-                    setWsErr(errText(e) || 'Редактирование этой записи недоступно.')
+                    setWsErr(errText(e) || 'Редактирование этой записи недоступно')
                 }
             })
         return () => c.abort()
@@ -239,11 +232,11 @@ export function ConversationDetail({token, id}: { token: string; id: string }) {
         setOpErr('')
         try {
             await v2(token, `/meetings/${id}/changes`, json('POST', {version: ws.version, op, data}))
-            setNotice(op === 'speaker_review' ? 'Проверка спикеров сохранена.' : op === 'delete_protocol' ? 'Протокол удалён.'
-                : op === 'delete_transcript' ? 'Расшифровка и протокол удалены.' : '')
+            setNotice(op === 'speaker_review' ? 'Проверка спикеров сохранена' : op === 'delete_protocol' ? 'Протокол удалён'
+                : op === 'delete_transcript' ? 'Расшифровка и протокол удалены' : '')
             reloadWs()
         } catch (e) {
-            setOpErr(errText(e) || 'Не удалось сохранить изменения.')
+            setOpErr(errText(e) || 'Не удалось сохранить изменения')
         } finally {
             setBusy('')
         }
@@ -309,7 +302,7 @@ export function ConversationDetail({token, id}: { token: string; id: string }) {
             setRenaming(false)
             setNotice('')
         } catch {
-            setOpErr('Название не сохранено.')
+            setOpErr('Название не сохранено')
         }
     }
 
@@ -324,7 +317,7 @@ export function ConversationDetail({token, id}: { token: string; id: string }) {
             }
             setOpErr('')
         } catch {
-            setOpErr('Не удалось обновить избранное.')
+            setOpErr('Не удалось обновить избранное')
         }
     }
 
@@ -349,7 +342,7 @@ export function ConversationDetail({token, id}: { token: string; id: string }) {
                 el.click()
                 window.setTimeout(() => URL.revokeObjectURL(url), 1500)
             })
-            .catch(() => setOpErr('Экспорт не удался. Попробуйте ещё раз.'))
+            .catch(() => setOpErr('Экспорт не удался — попробуйте ещё раз'))
             .finally(() => setExporting(false))
     }
 
@@ -360,7 +353,7 @@ export function ConversationDetail({token, id}: { token: string; id: string }) {
             await request(`/recordings/${id}`, token, {method: 'DELETE'})
             navigate('/app/conversations')
         } catch {
-            setOpErr('Не удалось удалить запись.')
+            setOpErr('Не удалось удалить запись')
         }
     }
 
@@ -389,7 +382,7 @@ export function ConversationDetail({token, id}: { token: string; id: string }) {
                        if (Number.isFinite(at) && at > 0) seek(at)
                    }}
                    onEnded={() => setPlaying(false)}/>
-            {playback.failed && <ErrorState title="Не удалось загрузить аудио." onRetry={playback.retry}/>}
+            {playback.failed && <ErrorState title="Не удалось загрузить аудио" onRetry={playback.retry}/>}
 
             <div className="conv-detail-head">
                 <div className="cd-title">
@@ -428,12 +421,13 @@ export function ConversationDetail({token, id}: { token: string; id: string }) {
                         title={`Скачать ${exportKind === 'protocol' ? 'протокол' : 'расшифровку'} (${fmt})`}>
                         <Icon name="download" size={16}/> {exporting ? 'Готовим…' : 'Скачать'} <small aria-hidden="true">{fmt.toUpperCase()}</small>
                     </button>}
-                    <button onClick={() => void toggleBookmark()} aria-pressed={bookmarked}>
+                    <button onClick={() => void toggleBookmark()} aria-pressed={bookmarked}
+                        aria-label={bookmarked ? 'Убрать из избранного' : 'В избранное'}>
                         <Icon name={bookmarked ? 'bookmark-filled' : 'bookmark'}
-                              size={16}/> {bookmarked ? 'Убрать из избранного' : 'В избранное'}
+                              size={16}/> <span>{bookmarked ? 'Убрать из избранного' : 'В избранное'}</span>
                     </button>
-                    <button aria-expanded={showTools} aria-controls="meeting-options" onClick={() => setShowTools(v => !v)}>
-                        <Icon name="settings" size={16}/> Форматы и действия
+                    <button aria-expanded={showTools} aria-controls="meeting-options" aria-label="Форматы и действия" onClick={() => setShowTools(v => !v)}>
+                        <Icon name="settings" size={16}/> <span>Форматы и действия</span>
                     </button>
                 </div>
                 <div className="conv-actions" id="meeting-options" hidden={!showTools}>
@@ -443,12 +437,12 @@ export function ConversationDetail({token, id}: { token: string; id: string }) {
                         <Icon name="archive" size={16}/> {ws.archived ? 'Вернуть из архива' : 'В архив'}
                     </button>{ws.archived && <button onClick={() => void remove()}>Удалить</button>}</>}
                     {ready && ws && !protocolDeleted && !transcriptDeleted && <button disabled={busy !== ''} onClick={() => {
-                        if (confirm('Удалить протокол и все его редакции? Аудио, расшифровка и задачи останутся. Отменить удаление нельзя.')) {
+                        if (confirm('Удалить протокол и все его редакции? Аудио, расшифровка и задачи останутся — отменить удаление нельзя')) {
                             void save('delete_protocol', {})
                         }
                     }}>Удалить протокол</button>}
                     {ready && ws && !transcriptDeleted && <button disabled={busy !== ''} onClick={() => {
-                        if (confirm('Удалить расшифровку, протокол, их редакции и связанные задачи? Аудиозапись останется. Отменить удаление нельзя.')) {
+                        if (confirm('Удалить расшифровку, протокол, их редакции и связанные задачи? Аудиозапись останется — отменить удаление нельзя')) {
                             void save('delete_transcript', {})
                         }
                     }}>Удалить расшифровку и протокол</button>}
@@ -513,7 +507,7 @@ export function ConversationDetail({token, id}: { token: string; id: string }) {
                         <StreamingIndicator label="Обновляется в реальном времени"/>}
                     {activity.connection !== 'connected' && (
                         <p role="status" className="muted">
-                            {activity.connection === 'offline' ? 'Нет связи с сервером — показываем последнее известное состояние.' : 'Восстанавливаем соединение с сервером…'}
+                            {activity.connection === 'offline' ? 'Нет связи с сервером — показываем последнее известное состояние' : 'Восстанавливаем соединение с сервером…'}
                         </p>
                     )}
                     {activity.notice && <p role="status" className="muted">{activity.notice}</p>}
@@ -522,7 +516,7 @@ export function ConversationDetail({token, id}: { token: string; id: string }) {
 
             {ready && transcriptDeleted && <section className="card">
                 <h2>Осталась только аудиозапись</h2>
-                <p className="muted">Расшифровка, протокол и их редакции удалены.</p>
+                <p className="muted">Расшифровка, протокол и их редакции удалены</p>
                 <Player audioRef={audioRef} playing={playing} current={current} duration={duration}
                         speed={speed} peaks={peaks} marks={marks} onSeek={seek} onSpeed={toggleSpeed}/>
             </section>}
@@ -532,11 +526,11 @@ export function ConversationDetail({token, id}: { token: string; id: string }) {
                     <MeetingTabs tab={tab} select={setTab} taskCount={tabCount}/>
                     <div id="meeting-panel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
                     <p className="conversation-guide">{{
-                        minutes: 'Здесь собраны решения и поручения встречи. Нажмите на время рядом с пунктом, чтобы услышать источник.',
-                        transcript: 'Найдите фразу по тексту или нажмите на реплику, чтобы перейти к ней в записи.',
-                        tasks: 'Проверьте поручения и ответственных. Нажмите на время у важного момента, чтобы прослушать фрагмент.',
-                        speakers: 'Прослушайте образец голоса, выберите участника или введите имя. Нажмите «Готово», чтобы применить имена ко всей записи.',
-                        history: 'Посмотрите, какие правки внесены, и сравните результат с исходной расшифровкой.',
+                        minutes: 'Нажмите на время, чтобы услышать исходную реплику',
+                        transcript: 'Нажмите на реплику, чтобы услышать её в записи',
+                        tasks: 'Проверьте поручения и ответственных — нажмите на время у важного момента, чтобы прослушать фрагмент',
+                        speakers: 'Прослушайте образец голоса, выберите участника или введите имя — нажмите «Готово», чтобы применить имена ко всей записи',
+                        history: 'Посмотрите, какие правки внесены, и сравните результат с исходной расшифровкой',
                     }[tab]}</p>
 
                     {tab === 'minutes' && (
@@ -562,7 +556,7 @@ export function ConversationDetail({token, id}: { token: string; id: string }) {
                             ?
                             <TasksTab ws={ws} token={token} id={id} busy={busy} save={save} seek={seek} marks={marks}/>
                             : <p className="muted" style={{padding: '1rem 0'}}>Данные загрузятся вместе с рабочей
-                                записью. {wsErr || 'Обновите страницу.'}</p>
+                                записью {wsErr || 'Обновите страницу'}</p>
                     )}
 
                     {(tab === 'speakers' || speakerReviewOpened) && <div hidden={tab !== 'speakers'}>{
@@ -570,14 +564,14 @@ export function ConversationDetail({token, id}: { token: string; id: string }) {
                             ? <SpeakersTab key={ws.version} playable={duration > 0} ws={ws} who={who} busy={busy}
                                            save={save} seek={seek}/>
                             : <p className="muted" style={{padding: '1rem 0'}}>Данные загрузятся вместе с рабочей
-                                записью. {wsErr || 'Обновите страницу.'}</p>
+                                записью {wsErr || 'Обновите страницу'}</p>
                     }</div>}
 
                     {tab === 'history' && (
                         ws
                             ? <HistoryTab ws={ws} token={token} id={id} who={who} busy={busy} save={save}/>
                             : <p className="muted" style={{padding: '1rem 0'}}>Данные загрузятся вместе с рабочей
-                                записью. {wsErr || 'Обновите страницу.'}</p>
+                                записью {wsErr || 'Обновите страницу'}</p>
                     )}
                     </div>
                 </>
@@ -593,48 +587,24 @@ function Player({audioRef, playing, current, duration, speed, peaks, marks, onSe
     playing: boolean; current: number; duration: number; speed: number
     peaks: number[] | null; marks: Mark[]; onSeek: (t: number) => void; onSpeed: (v: number) => void
 }) {
-    const canvasRef = useRef<HTMLCanvasElement>(null)
-
-    useEffect(() => {
-        const el = canvasRef.current
-        if (!el) return
-        // Canvas fillStyle does NOT resolve CSS var(): an unparseable value
-        // silently falls back to black. Read the themed colors explicitly.
-        const draw = () => {
-            const ctx = el.getContext('2d')
-            if (!ctx) return
-            const css = getComputedStyle(el)
-            const accent = css.getPropertyValue('--accent').trim() || '#888888'
-            const rest = css.getPropertyValue('--fill-hover').trim() || '#666666'
-            const ink = css.getPropertyValue('--ink').trim() || '#000000'
-            const {width, height} = el
-            ctx.clearRect(0, 0, width, height)
-            const n = peaks?.length ?? 96
-            const played = duration ? Math.min(1, Math.max(0, current / duration)) : 0
-            for (let i = 0; i < n; i++) {
-                const v = peaks ? peaks[Math.floor((i / n) * peaks.length)] : 0.25
-                const h = Math.max(2, v * height * 0.92)
-                const x = (i / n) * width
-                ctx.fillStyle = i / n <= played ? accent : rest
-                ctx.fillRect(x + 1, (height - h) / 2, Math.max(1, width / n - 2), h)
-            }
-            // Playhead: a full-height line + cap so the current position is
-            // readable at a glance, not just from bar colors.
-            const px = played * width
-            if (played > 0 && px < width - 2) {
-                ctx.fillStyle = ink
-                ctx.fillRect(px - 1, 0, 2, height)
-                ctx.beginPath()
-                ctx.arc(px, 3.5, 3.5, 0, Math.PI * 2)
-                ctx.fill()
-            }
+    const [manualLink, setManualLink] = useState('')
+    async function copyMoment() {
+        const link = new URL(location.pathname, location.origin)
+        link.searchParams.set('tab', 'transcript')
+        link.searchParams.set('t', String(Math.floor(current * 100) / 100))
+        try {
+            await navigator.clipboard.writeText(link.href)
+            setManualLink('')
+            toast(`Ссылка на ${fmtClock(current)} скопирована без изменения доступа к встрече`)
+        } catch {
+            setManualLink(link.href)
         }
-        draw()
-    }, [peaks, current, duration])
-
+    }
     return (
         <div className="player">
+            <AudioTimeline peaks={peaks} duration={duration} current={current} markers={marks.map(m => m.start)} seek={onSeek}/>
             <div className="player-row">
+                <button aria-label="Назад на 10 секунд" onClick={() => onSeek(Math.max(0, current-10))}><RotateCcw size={16}/>10</button>
                 <button className="player-play" aria-label={playing ? 'Пауза' : 'Слушать'}
                         onClick={() => {
                             const el = audioRef.current;
@@ -644,32 +614,20 @@ function Player({audioRef, playing, current, duration, speed, peaks, marks, onSe
                         }}>
                     <Icon name={playing ? 'pause' : 'play'} size={20}/>
                 </button>
+                <button aria-label="Вперёд на 10 секунд" onClick={() => onSeek(Math.min(duration, current+10))}>10<RotateCw size={16}/></button>
                 <span className="player-time">{fmtClock(current)} / {fmtClock(duration)}</span>
-                <div className="waveform-wrap">
-                    <canvas ref={canvasRef} width={640} height={52}
-                            onPointerDown={e => {
-                                const rect = e.currentTarget.getBoundingClientRect()
-                                onSeek(((e.clientX - rect.left) / rect.width) * (duration || 0))
-                            }}/>
-                </div>
             </div>
             <div className="player-controls">
-                <button className={'speed-btn' + (speed === 1 ? ' on' : '')} onClick={() => onSpeed(1)}>1×</button>
-                <button className={'speed-btn' + (speed === 1.5 ? ' on' : '')} onClick={() => onSpeed(1.5)}>1.5×
-                </button>
-                <button className={'speed-btn' + (speed === 2 ? ' on' : '')} onClick={() => onSpeed(2)}>2×</button>
-                {marks.length > 0 && (
-                    <span className="player-marks"
-                          style={{marginLeft: 'auto', display: 'flex', gap: '.4rem', flexWrap: 'wrap'}}>
-            {marks.slice(0, 4).map(m => (
-                <button key={m.id} title={m.label || 'Момент'} onClick={() => onSeek(m.start)}>
-                    <span style={{display: 'inline-flex', verticalAlign: '-2px'}}><Icon name="flag"
-                                                                                        size={12}/></span> {fmtClock(m.start)}
-                </button>
-            ))}
-          </span>
-                )}
+                {[.75, 1, 1.25, 1.5, 2].map(rate => <button key={rate} aria-pressed={speed === rate}
+                    className={'speed-btn' + (speed === rate ? ' on' : '')} onClick={() => onSpeed(rate)}>{rate}×</button>)}
+                <button className="moment-link" onClick={() => void copyMoment()}><Link2 size={16}/>Ссылка на момент</button>
             </div>
+            {manualLink && <input readOnly value={manualLink} aria-label="Ссылка на момент" onFocus={e => e.target.select()}/>}
+            {marks.length > 0 && <div className="player-marks" role="group" aria-label="Моменты встречи">
+                {marks.map(m => <button key={m.id} onClick={() => onSeek(m.start)}>
+                    <Icon name="flag" size={13}/><time>{fmtClock(m.start)}</time>{m.label}
+                </button>)}
+            </div>}
         </div>
     )
 }
@@ -699,31 +657,31 @@ function Builder({ws, busy, save, seek}: { ws: WS; busy: string; save: Save; see
         const tasks = (ws.protocol_actions ?? proto.tasks ?? []).filter(t => !['dismissed', 'cancelled'].includes(t.status))
             .map(t => `• ${t.author ? `${t.author}: ` : ''}${t.text}${t.assignee ? ` — ${t.assignee}` : ''}${t.deadline ? ` · до ${t.deadline}` : ''}`)
         if (tasks.length) summary.push(`Поручения\n${tasks.join('\n')}`)
-        if (!summary.length) {setCopyStatus('В протоколе нет итогов для копирования.'); return}
+        if (!summary.length) {setCopyStatus('В протоколе нет итогов для копирования'); return}
         try {
             await navigator.clipboard.writeText([ws.title, ...summary, 'Подготовлено в OpenLife'].join('\n\n'))
-            setCopyStatus('Итоги скопированы.')
+            setCopyStatus('Итоги скопированы')
         } catch {
-            setCopyStatus('Не удалось скопировать итоги. Можно скачать протокол.')
+            setCopyStatus('Не удалось скопировать итоги — можно скачать протокол')
         }
     }
 
     if (proto.status === 'deleted') return <div className="protocol-workspace">
-        <p>Протокол удалён. Аудио и расшифровка остались в разговоре.</p>
+        <p>Протокол удалён — аудио и расшифровка остались в разговоре</p>
     </div>
 
     return (
         <div className="protocol-workspace">
-            {ws.info.auto_protocol_fallback && <p className="muted">Автоматический протокол не сформировался. Расшифровка и базовый черновик сохранены.</p>}
-            {ws.info.auto_protocol_partial && <p className="muted">Протокол сформирован частично. Готовые разделы сохранены; проверьте итог по расшифровке.</p>}
-            {ws.info.auto_protocol_not_enabled && <p className="muted">Автоматический протокол не был включён. Для новых записей его можно включить при загрузке или в настройках использования.</p>}
+            {ws.info.auto_protocol_fallback && <p className="muted">Автоматический протокол не сформировался — расшифровка и базовый черновик сохранены</p>}
+            {ws.info.auto_protocol_partial && <p className="muted">Протокол сформирован частично — готовые разделы сохранены; проверьте итог по расшифровке</p>}
+            {ws.info.auto_protocol_not_enabled && <p className="muted">Автоматический протокол не был включён — для новых записей его можно включить при загрузке или в настройках использования</p>}
             <div className="line-actions start protocol-tools">
                 <button onClick={() => void copyNotes()}>Скопировать итоги</button>
                 {!locked ? <>
                     <button disabled={busy !== ''} onClick={() => setEditing(v => !v)}>{editing ? 'К просмотру' : 'Редактировать'}</button>
                     {editing && <button disabled={busy !== ''}
                             onClick={() => {
-                                if (proto.fields && Object.values(proto.fields).some(s => s && s.trim()) && !confirm('Заменить текущий черновик? Предыдущая версия останется в истории.')) return
+                                if (proto.fields && Object.values(proto.fields).some(s => s && s.trim()) && !confirm('Заменить текущий черновик? Предыдущая версия останется в истории')) return
                                 void save('generate', {})
                             }}>
                         <Icon name="spark" size={16}/> Пересобрать черновик
@@ -826,10 +784,10 @@ function ProtocolReadout({ws, seek}: {ws: WS; seek: (t: number, p?: boolean) => 
             : ws.participants.length ? <ul className="protocol-roster">{ws.participants.map(p =>
                 <li key={p.id}><span className="protocol-initial" aria-hidden="true">{Array.from(p.first)[0]?.toUpperCase()}</span>
                     <b>{`${p.first} ${p.last}`.trim()}</b><small>{[p.position, p.role].filter(Boolean).join(' · ')}</small></li>
-            )}</ul> : <p className="protocol-meta">Участники не указаны.</p>)}
+            )}</ul> : <p className="protocol-meta">Участники не указаны</p>)}
         {section('02', 'Краткое содержание', <>
             {prose ? <aside className="protocol-highlight"><small>КОРОТКО О ВСТРЕЧЕ</small><p className="protocol-text">{summary.join('\n')}</p></aside>
-                : <p className="protocol-meta">Краткое описание ещё не сформировано.</p>}
+                : <p className="protocol-meta">Краткое описание ещё не сформировано</p>}
             {sources('Краткое содержание')}
             <dl className="protocol-metrics">{count('Решения', decisions.length)}{count('Поручения', tasks.length)}{count('Открытые вопросы', questions.length)}</dl>
         </>)}
@@ -839,7 +797,7 @@ function ProtocolReadout({ws, seek}: {ws: WS; seek: (t: number, p?: boolean) => 
                 <div><p className="protocol-text">{text}</p>{matched[i] && source(matched[i]!, 'Решения')}</div>
             </li>)}</ol>
             {decisionSources.some(ref => !matched.includes(ref)) && sources('Решения')}
-        </> : <p className="protocol-meta">Решения не зафиксированы.</p>)}
+        </> : <p className="protocol-meta">Решения не зафиксированы</p>)}
         {section('04', 'Поручения и ответственные', <>
             {!!tasks.length && <div className="protocol-table"><table className="wc-table">
                 <thead><tr><th scope="col">Поручение</th><th scope="col">Ответственный</th><th scope="col">Срок</th></tr></thead>
@@ -849,10 +807,10 @@ function ProtocolReadout({ws, seek}: {ws: WS; seek: (t: number, p?: boolean) => 
                     <td>{t.assignee || 'Не назначен'}</td><td>{t.deadline || 'Не указан'}</td>
                 </tr>)}</tbody>
             </table></div>}
-            {!tasks.length && <p className="protocol-meta">Поручения не зафиксированы.</p>}
+            {!tasks.length && <p className="protocol-meta">Поручения не зафиксированы</p>}
         </>)}
         {section('05', 'Открытые вопросы', <>
-            <p className={questions.length ? 'protocol-text' : 'protocol-meta'}>{questions.join('\n') || 'Открытые вопросы не зафиксированы.'}</p>
+            <p className={questions.length ? 'protocol-text' : 'protocol-meta'}>{questions.join('\n') || 'Открытые вопросы не зафиксированы'}</p>
             {sources('Открытые вопросы')}
         </>)}
         {extras.filter(name => fields[name]?.trim() || refs[name]?.length).map(name => <section className="protocol-block" key={name}>
@@ -909,9 +867,7 @@ function TranscriptTab({
     )
 
     // Sync highlight: binary search for the row under the playhead.
-    const [synced, setSynced] = useState(0)
-    useEffect(() => {
-        if (!rows.length) return
+    const synced = useMemo(() => {
         let lo = 0, hi = rows.length - 1, found = 0
         while (lo <= hi) {
             const mid = (lo + hi) >> 1
@@ -920,14 +876,20 @@ function TranscriptTab({
                 lo = mid + 1
             } else hi = mid - 1
         }
-        setSynced(found)
+        return found
     }, [current, rows])
     const currentId = rows[synced]?.id
+    const [jump] = useState(() => new URLSearchParams(location.search).get('t'))
+    const reached = jump !== null && current >= Number(jump)
+    const jumped = useRef(false)
     useEffect(() => {
         const idx = shown.findIndex(r => r.id === currentId)
         const el = idx >= 0 ? (listRef.current?.children.item(idx) as HTMLElement | null) : null
-        if (playing) el?.scrollIntoView({block: 'nearest'})
-    }, [currentId, playing, shown]) // eslint-disable-line react-hooks/exhaustive-deps
+        if (reached && !jumped.current && el) {
+            jumped.current = true
+            el.scrollIntoView({block:'center'})
+        } else if (playing) el?.scrollIntoView({block: 'nearest'})
+    }, [reached, currentId, playing, shown])
 
     async function addMark() {
         try {
@@ -943,7 +905,7 @@ function TranscriptTab({
             setMarkLabel('')
             setErr('')
         } catch {
-            setErr('Отметка не сохранена.')
+            setErr('Отметка не сохранена')
         }
     }
 
@@ -987,10 +949,10 @@ function TranscriptTab({
 
             <div className="transcript-sync" ref={listRef}>
                 {shown.length === 0 && <p className="muted"
-                                          style={{padding: '1rem'}}>{filter ? 'Совпадений нет.' : rows.length ? 'Распознанной речи нет.' : 'Текст появится после сохранения результата.'}</p>}
+                                          style={{padding: '1rem'}}>{filter ? 'Совпадений нет' : rows.length ? 'Распознанной речи нет' : 'Текст появится после сохранения результата'}</p>}
                 {shown.map(r => (
                     <div key={r.id}
-                         className={'transcript-line editable' + (playing && currentId === r.id ? ' current' : '') + (sel.includes(r.id) ? ' selected' : '')}
+                         className={'transcript-line editable' + (currentId === r.id && current >= r.start ? ' current' : '') + (sel.includes(r.id) ? ' selected' : '')}
                          onPointerDown={() => seek(r.start)}>
                         <input type="checkbox" className="t-check" aria-label={'Выбрать реплику ' + fmtClock(r.start)}
                                checked={sel.includes(r.id)}
@@ -1017,7 +979,7 @@ function TranscriptTab({
                                     onClick={() => void v2(token, `/conversations/${id}/memory`, json('POST', {
                                         segment_id: r.sources[0],
                                         quote: r.text
-                                    })).then(() => toast('Реплика добавлена в личную память')).catch(() => setErr('Не удалось сохранить исходную реплику. Проверьте согласие, доступность поиска и соответствие машинному тексту.'))}>Подтвердить
+                                    })).then(() => toast('Реплика добавлена в личную память')).catch(() => setErr('Не удалось сохранить исходную реплику — проверьте согласие, доступность поиска и соответствие машинному тексту'))}>Подтвердить
                                     для памяти</button>}
               </span>
             </span>
@@ -1087,9 +1049,9 @@ function LegacyTranscript({id, token, who, current, playing, audioRef, peaks, du
             <Player audioRef={audioRef} playing={playing} current={current} duration={duration} speed={speed}
                     peaks={peaks} marks={marks} onSeek={seek} onSpeed={onSpeed}/>
             <div className="transcript-sync" ref={listRef} style={{marginTop: '1rem'}}>
-                {failed && <p role="alert" className="error" style={{padding: '1rem'}}>Не удалось получить текст.</p>}
+                {failed && <p role="alert" className="error" style={{padding: '1rem'}}>Не удалось получить текст</p>}
                 {!segments && !failed && <SectionSkeleton/>}
-                {segments?.length === 0 && <p className="muted" style={{padding: '1rem'}}>Речь не обнаружена.</p>}
+                {segments?.length === 0 && <p className="muted" style={{padding: '1rem'}}>Речь не обнаружена</p>}
                 {segments?.map((s, i) => (
                     <div key={s.id} className={'transcript-line' + (i === synced && playing ? ' current' : '')}
                          onPointerDown={() => seek(s.start)}>
@@ -1152,7 +1114,7 @@ function EditLineModal({row, op, close, save}: {
             else await save(op, {id: row.id, text: txt, ...(op === 'comment' ? {important: flag} : {})})
             close()
         } catch {
-            setErr('Не удалось сохранить. Версия могла измениться — обновите страницу.')
+            setErr('Не удалось сохранить изменения — обновите страницу и проверьте версию')
         }
     }
 
@@ -1221,7 +1183,7 @@ function PersonModal({person, close, apply}: {
             apply({...v, first: v.first.trim(), last: v.last.trim()});
             close()
         } catch {
-            setErr('Не удалось сохранить участника.')
+            setErr('Не удалось сохранить участника')
         }
     }
 
@@ -1274,7 +1236,7 @@ function TaskModal({t, close, save}: { t: WTask; close: () => void; save: Save }
             })
             close()
         } catch {
-            setErr('Не удалось сохранить задачу.')
+            setErr('Не удалось сохранить задачу')
         }
     }
 
@@ -1344,7 +1306,7 @@ function TasksTab({ws, token, id, busy, save, seek, marks}: {
         try {
             await save('task', {id: task.id, patch: {status}})
         } catch (e) {
-            setErr(errText(e) || 'Не удалось изменить статус.')
+            setErr(errText(e) || 'Не удалось изменить статус')
         }
     }
 
@@ -1357,9 +1319,9 @@ function TasksTab({ws, token, id, busy, save, seek, marks}: {
                 sampled: number;
                 total: number
             }>(token, `/meetings/${id}/analysis`, json('POST', {version: ws.version}))
-            setNotice(`Модель проверила ${r.sampled} из ${r.total} реплик и добавила ${r.count} цитат.`)
+            setNotice(`Модель проверила ${r.sampled} из ${r.total} реплик и добавила ${r.count} цитат`)
         } catch (e) {
-            setErr(errText(e) || 'Не удалось запустить анализ.')
+            setErr(errText(e) || 'Не удалось запустить анализ')
         }
     }
 
@@ -1371,7 +1333,7 @@ function TasksTab({ws, token, id, busy, save, seek, marks}: {
         try {
             setAnswers(await v2<WRef[]>(token, `/meetings/${id}/ask`, json('POST', {query: ask, mode})))
         } catch (e2) {
-            setErr(errText(e2) || 'Не удалось получить ответ.')
+            setErr(errText(e2) || 'Не удалось получить ответ')
         } finally {
             setAsking(false)
         }
@@ -1384,8 +1346,8 @@ function TasksTab({ws, token, id, busy, save, seek, marks}: {
 
             <h3 style={{fontSize: '1.05rem', margin: '1rem 0 .4rem'}}>Поручения · {ws.tasks.length}</h3>
             {ws.tasks.length === 0 &&
-                <p className="muted">Поручений в этой записи пока нет. Их можно выделить через анализ или добавить при
-                    генерации протокола.</p>}
+                <p className="muted">Поручений в этой записи пока нет — их можно выделить через анализ или добавить при
+                    генерации протокола</p>}
             {ws.tasks.map(t => (
                 <article key={t.id} className="task-row">
                     <div className="task-main">
@@ -1456,7 +1418,7 @@ function TasksTab({ws, token, id, busy, save, seek, marks}: {
 
             <h3 style={{fontSize: '1.05rem', margin: '1.4rem 0 .4rem'}}>Моменты из плеера · {marks.length}</h3>
             {marks.length === 0 &&
-                <p className="muted">Моменты можно отметить в расшифровке, когда слушаете запись.</p>}
+                <p className="muted">Моменты можно отметить в расшифровке, когда слушаете запись</p>}
             {marks.map(m => (
                 <div key={m.id} className="task-row" style={{alignItems: 'center'}}>
                     <div className="task-main"><p className="task-text">{m.label || 'Важный момент'}</p></div>
@@ -1483,11 +1445,11 @@ function TasksTab({ws, token, id, busy, save, seek, marks}: {
                 onClick={() => void v2<ModelConfig>(token, '/chat/consent', json('PUT', {
                     accepted: true,
                     scope: modelConfig.external_consent_scope
-                })).then(setModelConfig).catch(() => setErr('Не удалось сохранить согласие.'))}>Разрешить передачу
+                })).then(setModelConfig).catch(() => setErr('Не удалось сохранить согласие'))}>Разрешить передачу
                 выбранных фрагментов модели AI</button>}
             {answers && (
                 <div style={{marginTop: '1rem'}}>
-                    {answers.length === 0 && <p className="muted">В тексте не найден подтверждённый ответ.</p>}
+                    {answers.length === 0 && <p className="muted">В тексте не найден подтверждённый ответ</p>}
                     {answers.map((r, i) => (
                         <div key={i} className="task-row" style={{alignItems: 'center'}}>
                             <div className="task-main"><p className="task-text">{r.text}</p>{r.quote && <details>
@@ -1569,8 +1531,8 @@ function SpeakersTab({ws, who, busy, save, seek, playable}: {
             <section className="voice-list">
                 <h3>Голосовые группы · {voices.length}</h3>
                 {voices.length === 0 && (
-                    <p className="muted">{ws.info.speaker_status === 'disabled' ? 'Автоматическое разделение голосов не подключено.' : ws.info.speaker_status === 'failed' ? 'Разделить голоса не удалось. Расшифровка сохранена.' : ws.info.speaker_status === 'no_speech' ? 'Речь не обнаружена.' : 'Голосовые группы не определены.'} Назначить
-                        группу можно, выбрав реплики во вкладке «Расшифровка».</p>
+                    <p className="muted">{ws.info.speaker_status === 'disabled' ? 'Автоматическое разделение голосов не подключено' : ws.info.speaker_status === 'failed' ? 'Разделить голоса не удалось — расшифровка сохранена' : ws.info.speaker_status === 'no_speech' ? 'Речь не обнаружена' : 'Голосовые группы не определены'} Назначить
+                        группу можно, выбрав реплики во вкладке «Расшифровка»</p>
                 )}
                 {voices.map(v => {
                     return (
@@ -1636,7 +1598,7 @@ function SpeakersTab({ws, who, busy, save, seek, playable}: {
                     <button onClick={() => setPerson('new')}>Добавить</button>
                 </header>
                 {roster.length === 0 &&
-                    <p className="muted">Добавьте участников — имена появятся в протоколе и на репликах.</p>}
+                    <p className="muted">Добавьте участников — имена появятся в протоколе и на репликах</p>}
                 {roster.map(p => (
                     <button key={p.id} onClick={() => setPerson(p)}
                             style={{
@@ -1682,8 +1644,8 @@ function SpeakersTab({ws, who, busy, save, seek, playable}: {
                     {voices.map(v => <option key={v} value={v}>{name(v)}</option>)}
                 </select></label>)}{limit < ws.rows.length &&
                     <button onClick={() => setLimit(limit + 50)}>Ещё реплики</button>}</div>}
-                <p className="muted">{steps.length ? 'Есть несохранённые изменения.' : 'Прослушайте образцы и проверьте имена.'} Нажмите
-                    «Готово», чтобы применить правки к расшифровке и черновику.</p>
+                <p className="muted">{steps.length ? 'Есть несохранённые изменения' : 'Прослушайте образцы и проверьте имена'} Нажмите
+                    «Готово», чтобы применить правки к расшифровке и черновику</p>
                 <div className="line-actions start">
                     <button disabled={!steps.length || !!busy} onClick={() => setSteps(steps.slice(0, -1))}>Отменить
                         правку
@@ -1732,7 +1694,7 @@ function HistoryTab({ws, token, id, who, busy, save}: {
         try {
             await save('undo', {})
         } catch (e) {
-            setErr(errText(e) || 'Не удалось отменить.')
+            setErr(errText(e) || 'Не удалось отменить')
         }
     }
 
@@ -1741,7 +1703,7 @@ function HistoryTab({ws, token, id, who, busy, save}: {
             <div className="line-actions start" style={{margin: '1rem 0 0'}}>
                 <button disabled={busy !== ''} onClick={() => void undo()}>Отменить последнюю правку</button>
                 <button disabled={busy !== ''}
-                        onClick={() => v2<WLine[]>(token, `/meetings/${id}/machine`).then(setMachine).catch(() => setErr('Не удалось загрузить машинную версию.'))}>
+                        onClick={() => v2<WLine[]>(token, `/meetings/${id}/machine`).then(setMachine).catch(() => setErr('Не удалось загрузить машинную версию'))}>
                     Исходная машинная версия
                 </button>
             </div>
@@ -1764,7 +1726,7 @@ function HistoryTab({ws, token, id, who, busy, save}: {
 
             <h3 style={{fontSize: '1.05rem', margin: '1.4rem 0 .4rem'}}>История изменений · {hist?.length ?? 0}</h3>
             {!hist && <p className="muted">Загружаем историю…</p>}
-            {hist?.length === 0 && <p className="muted">Правок пока не было.</p>}
+            {hist?.length === 0 && <p className="muted">Правок пока не было</p>}
             {hist?.map(h => (
                 <p key={h.version}
                    style={{display: 'flex', gap: '.6rem', fontSize: '.9rem', color: 'var(--muted)', margin: '.3rem 0'}}>

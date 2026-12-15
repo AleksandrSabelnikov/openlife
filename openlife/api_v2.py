@@ -18,7 +18,7 @@ from .life_timeline import router as timeline_router
 from .meetings.api import router as meetings_router
 from .memory_v2 import conversation, hybrid, insights
 from .minutes import router as minutes_router
-from .models import Recording, TranscriptSegment, now
+from .models import Bookmark, Recording, TranscriptSegment, now
 from .models_v2 import ChatConsent, Insight, InsightRevision, RemoteASRConsent, Speaker
 from .privacy import can_process, lock_user
 from .realtime import router as realtime_router
@@ -87,7 +87,7 @@ def get_conversation(record_id: UUID, user: Owner, session: DB):
     result = conversation(session, user, record_id)
     if result is None:
         raise HTTPException(404, "not_found")
-    return result
+    return {**result, "bookmarked": session.get(Bookmark, (user, record_id)) is not None}
 
 
 @router.patch("/conversations/{record_id}/speakers/{label}")

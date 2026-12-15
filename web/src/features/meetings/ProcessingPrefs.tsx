@@ -21,14 +21,14 @@ export function ProcessingPrefs({token, onReady}: { token: string; onReady: (rea
                 if (!c.signal.aborted) accepted(p)
             })
             .catch(() => {
-                if (!c.signal.aborted) setErr('Не удалось загрузить настройки обработки. Обновите страницу.')
+                if (!c.signal.aborted) setErr('Не удалось загрузить настройки обработки — обновите страницу')
             })
         void v2<Gpu>(token, '/asr/config', {signal: c.signal})
             .then((g) => {
                 if (!c.signal.aborted) setGpu(g)
             })
             .catch(() => {
-                if (!c.signal.aborted) setErr('Не удалось проверить доступность распознавания. Обновите страницу.')
+                if (!c.signal.aborted) setErr('Не удалось проверить доступность распознавания — обновите страницу')
             })
         return () => c.abort()
     }, [token])
@@ -50,7 +50,7 @@ export function ProcessingPrefs({token, onReady}: { token: string; onReady: (rea
                 setGpu(await v2<Gpu>(token, '/asr/consent', json('PUT', {accepted: true, scope: gpu.scope})))
             }
         } catch {
-            setErr('Не удалось сохранить разрешение. Попробуйте ещё раз.')
+            setErr('Не удалось сохранить разрешение — попробуйте ещё раз')
         } finally {
             lock(false)
         }
@@ -60,13 +60,13 @@ export function ProcessingPrefs({token, onReady}: { token: string; onReady: (rea
         <div className="processing-prefs">
             {privacy && gpu?.available && (!privacy.accepted || !gpu.enabled) && (
                 <div>
-                    <p className="muted">OpenLife отправит аудио на сервер для расшифровки. Срок хранения
-                        записи: {privacy.retention_days} дн.</p>
+                    <p className="muted">OpenLife отправит аудио на сервер для расшифровки — срок хранения
+                        записи: {privacy.retention_days} дн</p>
                     <button type="button" disabled={busy} onClick={() => void consent()}>Разрешить обработку</button>
                 </div>
             )}
             {gpu && !gpu.available && (
-                <p role="status">Распознавание пока не настроено. Обратитесь к администратору.</p>
+                <p role="status">Распознавание пока не настроено — обратитесь к администратору</p>
             )}
             {err && (
                 <p role="alert" className="error">

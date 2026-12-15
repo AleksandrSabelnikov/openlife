@@ -106,7 +106,6 @@ class Recorder {
   private chunks: Blob[] = []
   private captureToken = ''
   private key = ''
-  private recordedAt = ''
   private timer: number | null = null
   private startedAt = 0
   private pausedTotal = 0
@@ -194,15 +193,15 @@ class Recorder {
       // without this check the "click the icon next to the address" advice
       // would be dead on arrival — there is no icon to click.
       const insecure = !window.isSecureContext
-      let message = 'Микрофон недоступен. Разрешите доступ в браузере.'
+      let message = 'Микрофон недоступен — разрешите доступ в браузере'
       if (insecure || name === 'NotSupportedError') {
-        message = 'Браузер не даёт доступ к микрофону с этого адреса. Откройте OpenLife через localhost или HTTPS.'
+        message = 'Браузер не даёт доступ к микрофону с этого адреса — откройте OpenLife через localhost или HTTPS'
       } else if (name === 'NotAllowedError' || name === 'SecurityError') {
-        message = 'Доступ к микрофону запрещён. Нажмите на значок рядом с адресом страницы, разрешите микрофон и попробуйте снова.'
+        message = 'Доступ к микрофону запрещён — нажмите на значок рядом с адресом страницы, разрешите микрофон и попробуйте снова'
       } else if (name === 'NotFoundError' || name === 'OverconstrainedError') {
-        message = 'Микрофон не найден. Подключите устройство или выберите другое в списке.'
+        message = 'Микрофон не найден — подключите устройство или выберите другое в списке'
       } else if (name === 'NotReadableError') {
-        message = 'Микрофон занят другим приложением. Закройте его и попробуйте снова.'
+        message = 'Микрофон занят другим приложением — закройте его и попробуйте снова'
       }
       toast(message, { kind: 'error', icon: 'mic' })
       this.set({ error: message })
@@ -211,14 +210,13 @@ class Recorder {
     const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'].find(m => MediaRecorder.isTypeSupported(m)) ?? ''
     this.recorder = new MediaRecorder(this.stream, mime ? { mimeType: mime } : undefined)
     this.chunks = []
-    this.recordedAt = new Date().toISOString()
     this.recorder.ondataavailable = e => { if (e.data.size) { this.chunks.push(e.data); void this.persistChunks() } }
     this.recorder.onstop = () => void this.finalize()
     this.recorder.start(1000)
     this.startedAt = Date.now()
     this.pausedTotal = 0
     this.set({ state: 'recording', seconds: 0, marks: [], error: null, progress: null, uncertain: false,
-      preview: null, text: '', captionStatus: live ? 'Слушаем…' : 'Запись без предварительной расшифровки.' })
+      preview: null, text: '', captionStatus: live ? 'Слушаем…' : 'Запись без предварительной расшифровки' })
     this.captions?.cancel()
     if (live) {
       this.captions = new LiveCaptions(this.captureToken, (text, captionStatus) =>
@@ -294,8 +292,8 @@ class Recorder {
     this.stream?.getTracks().forEach(t => t.stop())
     this.stream = null
     if (size === 0) {
-      toast('Получить данные с микрофона не удалось. Попробуйте ещё раз.', { kind: 'error', icon: 'mic' })
-      this.set({ state: 'idle', error: 'Получить данные с микрофона не удалось. Попробуйте ещё раз.' })
+      toast('Получить данные с микрофона не удалось — попробуйте ещё раз', { kind: 'error', icon: 'mic' })
+      this.set({ state: 'idle', error: 'Получить данные с микрофона не удалось — попробуйте ещё раз' })
       this.emitLifecycle('done')
       return
     }
@@ -340,8 +338,8 @@ class Recorder {
 
   private async uploadOne(token: string, blob: Blob, key: string, marks: MarkDraft[] = []) {
     if (!token) {
-      toast('Сессия истекла. Войдите и загрузите файл вручную.', { kind: 'error' })
-      this.set({ state: 'idle', error: 'Сессия истекла. Войдите и загрузите файл вручную.' }); this.emitLifecycle('done'); return
+      toast('Сессия истекла — войдите и загрузите файл вручную', { kind: 'error' })
+      this.set({ state: 'idle', error: 'Сессия истекла — войдите и загрузите файл вручную' }); this.emitLifecycle('done'); return
     }
     const controller = new AbortController()
     const ext = blob.type.includes('mp4') ? 'm4a' : blob.type.includes('ogg') ? 'ogg' : 'webm'
@@ -365,14 +363,14 @@ class Recorder {
       if (e instanceof DOMException && e.name === 'AbortError') return
       const network = e instanceof Error && (e.message === 'network' || /^HTTP 5/.test(e.message))
       if (network) {
-        toast('Связь прервалась. Запись сохранена локально и дойдёт позже.', { kind: 'error', icon: 'upload' })
+        toast('Связь прервалась — запись сохранена локально и дойдёт позже', { kind: 'error', icon: 'upload' })
       } else {
-        toast('Запись сохранена локально. Загрузите её, когда появится сеть.', { kind: 'error', icon: 'upload' })
+        toast('Запись сохранена локально — загрузите её, когда появится сеть', { kind: 'error', icon: 'upload' })
       }
       this.set({
         state: this.snapshot.preview ? 'review' : 'idle',
         uncertain: network,
-        error: network ? null : 'Запись сохранена локально. Загрузите её, когда появится сеть.',
+        error: network ? null : 'Запись сохранена локально — загрузите её, когда появится сеть',
       })
       this.emitLifecycle('done')
     }

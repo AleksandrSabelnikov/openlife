@@ -73,6 +73,9 @@ class Settings(BaseSettings):
     smtp_password: SecretStr | None = None
     email_from: str | None = None
     public_url: str = "http://localhost:8080"
+    public_contact: str | None = Field(
+        default=None, max_length=254, pattern=r"^[a-zA-Z0-9._+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$"
+    )
     webhook_timeout_seconds: float = Field(6, gt=0, le=30)
 
     @model_validator(mode="after")

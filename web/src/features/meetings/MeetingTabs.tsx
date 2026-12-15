@@ -1,11 +1,11 @@
 import {Icon} from '../../icons'
 
 const tabs = [
-    ['minutes', 'memory', 'Протокол'],
-    ['transcript', 'transcript', 'Расшифровка'],
-    ['tasks', 'tasks', 'Задачи и моменты'],
-    ['speakers', 'speakers', 'Спикеры'],
-    ['history', 'history', 'История'],
+    ['minutes', 'memory', 'Протокол', 'Протокол'],
+    ['transcript', 'transcript', 'Расшифровка', 'Текст'],
+    ['tasks', 'tasks', 'Задачи и моменты', 'Задачи'],
+    ['speakers', 'speakers', 'Спикеры', 'Спикеры'],
+    ['history', 'history', 'История', 'История'],
 ] as const
 export type MeetingTab = typeof tabs[number][0]
 
@@ -18,7 +18,8 @@ export function MeetingTabs({tab, select, taskCount}: {
     tab: MeetingTab; select: (key: MeetingTab) => void; taskCount: number
 }) {
     return <div className="tabs" role="tablist" aria-label="Разделы разговора">
-        {tabs.map(([key, icon, label], index) => <button key={key} id={`tab-${key}`} role="tab"
+        {tabs.map(([key, icon, label, compact], index) => <button key={key} id={`tab-${key}`} role="tab"
+            aria-label={`${label}${key === 'tasks' && taskCount > 0 ? ` · ${taskCount}` : ''}`}
             aria-selected={tab === key} aria-controls="meeting-panel" tabIndex={key === tab ? 0 : -1}
             onClick={() => select(key)} onKeyDown={e => {
                 const next = e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1
@@ -30,7 +31,9 @@ export function MeetingTabs({tab, select, taskCount}: {
                 select(value)
                 document.getElementById(`tab-${value}`)?.focus()
             }}>
-            <Icon name={icon} size={16}/>{label}{key === 'tasks' && taskCount > 0 ? ` · ${taskCount}` : ''}
+            <Icon name={icon} size={16}/>
+            <span className="tab-full">{label}{key === 'tasks' && taskCount > 0 ? ` · ${taskCount}` : ''}</span>
+            <span className="tab-compact">{compact}</span>
         </button>)}
     </div>
 }

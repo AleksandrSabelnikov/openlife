@@ -13,7 +13,7 @@
 // mathematically — its amplitude and dynamics come from the real signal,
 // never a fake oscilloscope.
 import { cssVar } from '../colors'
-import { audioSignal, type Pulse, type SignalMode, type SignalState } from './audio-signal'
+import { audioSignal, type SignalMode, type SignalState } from './audio-signal'
 import { prefersReducedMotion } from './tokens'
 
 const LAYERS = 5
@@ -45,23 +45,12 @@ export type VoiceWave = {
   destroy(): void
 }
 
-// Demo signal for the design-system playground (spec §24): a smooth
-// synthetic level with a regular pulse. Clearly labeled as synthetic in the
-// UI — product surfaces always use the real microphone signal.
-function demoSignal(t: number): SignalState {
-  const level = Math.max(0, 0.3 + 0.2 * Math.sin(t * 0.9) + 0.18 * Math.sin(t * 2.3 + 1.1) + 0.1 * Math.sin(t * 4.1 + 2.2))
-  const pulses: Pulse[] = []
-  const phase = t % 1.7
-  if (phase < 1.6) pulses.push({ t0: t - phase, strength: 0.7 })
-  return { mode: 'recording', level, raw: level, silenceFor: 0, pulses }
-}
-
-export function createVoiceWave(canvas: HTMLCanvasElement, opts: { compact?: boolean; demo?: boolean } = {}): VoiceWave {
+export function createVoiceWave(canvas: HTMLCanvasElement): VoiceWave {
   const ctx = canvas.getContext('2d')
   if (!ctx) return { setMode() {}, destroy() {} }
   let raf = 0
   let running = false
-  let mode: SignalMode = opts.demo ? 'recording' : audioSignal.state.mode
+  let mode: SignalMode = audioSignal.state.mode
   let destroyed = false
   let w = 0, h = 0
   let ink: [number, number, number] = [0, 0, 0]
@@ -133,7 +122,7 @@ export function createVoiceWave(canvas: HTMLCanvasElement, opts: { compact?: boo
   const drawLive = (t: number, s: SignalState) => {
     ctx.clearRect(0, 0, w, h)
     const mid = h / 2
-    const amp = h * (opts.compact ? 0.42 : 0.38)
+    const amp = h * 0.38
     const n = stepCount()
     const px = (k: number) => k * (w / (n - 1))
     for (let i = 0; i < LAYERS; i++) {
@@ -191,19 +180,16 @@ export function createVoiceWave(canvas: HTMLCanvasElement, opts: { compact?: boo
     }
   }
 
-  const signalAt = (now: number): SignalState =>
-    opts.demo ? demoSignal(now / 1000) : audioSignal.sample(now)
-
   const frame = (now: number) => {
     if (destroyed || !running) return
     const t = now / 1000
-    const s = signalAt(now)
+    const s = audioSignal.sample(now)
     if (!document.hidden) {
       if (reduced) drawStill(s)
       else if (mode === 'requesting') drawBreathing(t)
       else drawLive(t, s)
     }
-    const live = opts.demo || mode === 'recording' || mode === 'requesting'
+    const live = mode === 'recording' || mode === 'requesting'
     if (!live && s.level < REST_LEVEL) {
       stop()
       if (reduced) drawStill(s)

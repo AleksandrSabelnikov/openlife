@@ -1,9 +1,14 @@
-name: Проверка установки и браузера
+name: OpenLife acceptance
 on:
   push:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      live_models:
+        description: Run external ASR and embedding checks with configured test providers
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -38,7 +43,7 @@ jobs:
           OPENLIFE_LOCAL_S3_PORT: 59000
         run: |
           python3 scripts/configure.py
-          # Disposable CI only. Production signup always verifies the address by mail.
+          # Disposable CI only: exercise the optional email-code flow without SMTP.
           printf '\nOPENLIFE_TEST_AUTH=true\nOPENLIFE_COMPATIBLE_URL=http://127.0.0.1:9/v1\n' >> .env
           docker compose -p openlife-ci-test -f compose.yaml -f compose.test.yaml up -d --wait db redis s3
           bash scripts/test-env.sh uv run --locked alembic upgrade head
@@ -47,22 +52,45 @@ jobs:
           bash scripts/test-env.sh uv run --locked alembic check
           bash scripts/test-env.sh uv run --locked python -m openlife.storage
           bash scripts/test-env.sh uv run --locked pytest -m integration
-      - name: Установка браузера и сборка
+      - name: Web build, unit tests and browser installation
         working-directory: web
         run: |
           npm ci
           npm run build
           npm test
           npx playwright install --with-deps chromium --only-shell
-      - name: Чистый запуск Compose и вход через браузер
+      - name: Public pages and workspace with isolated API fixtures
+        working-directory: web
+        run: OPENLIFE_UI_PREVIEW=1 npm run smoke
+      - name: Validate public web proxy
+        run: docker run --rm -v "$PWD/web/nginx.conf:/etc/nginx/conf.d/default.conf:ro" nginxinc/nginx-unprivileged:1.28-alpine nginx -t
+      - name: Build the static demo
+        run: npm --prefix web run build:demo
+      - name: Configure external test models
+        if: github.event_name == 'workflow_dispatch' && inputs.live_models
+        env:
+          PROVIDERS: ${{ secrets.OPENLIFE_CI_MODEL_ENV }}
+        run: |
+          test -n "$PROVIDERS" || { echo "Configure OPENLIFE_CI_MODEL_ENV first"; exit 1; }
+          printf '\n%s\n' "$PROVIDERS" >> .env
+          sudo apt-get install -y espeak-ng
+          python3 scripts/qa/prepare-phase002-audio.py
+          bash scripts/fetch-test-audio.sh
+      - name: Compose readiness, privacy boundary and account lifecycle
         env:
           OPENLIFE_E2E_URL: http://127.0.0.1:8080
         run: |
           docker compose -p openlife-ci up -d --build --wait --wait-timeout 180
-          curl --fail --silent --show-error "$OPENLIFE_E2E_URL/readyz"
-          # Только account.spec обращается к настоящему API. Остальные сценарии
-          # не требуют SMTP, ASR или LLM; сквозной прогон с моделями — в deploy/FREE_V1.md.
-          npm --prefix web run smoke -- account.spec.ts cabinet.spec.ts entry-workspace.spec.ts meeting-wizard.spec.ts record.spec.ts
+          curl -fsS "$OPENLIFE_E2E_URL/readyz"
+          test "$(curl -sS -o /dev/null -w '%{http_code}' "$OPENLIFE_E2E_URL/metrics")" = 404
+          npm --prefix web run smoke -- account.spec.ts
+      - name: Actual models and full Compose pipeline
+        if: github.event_name == 'workflow_dispatch' && inputs.live_models
+        env:
+          OPENLIFE_E2E_URL: http://127.0.0.1:8080
+        run: |
+          uv run --locked pytest -m real_ai
+          npm --prefix web run smoke
       - name: Status on failure
         if: failure()
         run: |

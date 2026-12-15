@@ -65,6 +65,9 @@
     border-radius: 14px
 }
 
+.entryScreen button.primary:hover:not(:disabled) { background: #dedede; color: #181818; }
+.entryScreen :is(button, a, summary):focus-visible { outline-color: #ddd; }
+
 .entryScreen .linkish {
     color: var(--muted)
 }
@@ -975,7 +978,7 @@
         justify-content: flex-start;
         gap: 16px;
         padding: max(20px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
-        background: linear-gradient(155deg, #253337, #171a1c 42%, #171819);
+        background: linear-gradient(155deg, #303033, #171719 52%);
     }
 
     .entryScreen :is(.entryFilm, .entryLive), .entryScreen:after {
@@ -991,21 +994,21 @@
     .entryBrand .consoleMark {
         border-radius: 12px;
         padding: 9px;
-        background: #edf5f2;
-        color: #23332d;
+        background: #f5f5f5;
+        color: #181818;
     }
 
     .entryScreen .entryCard {
         padding: clamp(18px, 5vw, 26px);
         background: var(--surface);
-        border: 1px solid #44494a;
+        border: 1px solid var(--line);
         border-radius: 22px;
     }
 
     .entryCard .mobile-entry-caption {
         display: block;
         margin: 0 0 8px;
-        color: #addbc7;
+        color: #ddd;
         font-size: 12px;
         font-weight: 650;
     }
@@ -1022,7 +1025,7 @@
     }
 
     .entryCard .entryRules {
-        border-left: 2px solid #58615e;
+        border-left: 2px solid var(--line);
         padding-left: 12px;
     }
 

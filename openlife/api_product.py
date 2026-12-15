@@ -59,6 +59,23 @@ def owned_record(session, user, recording_id) -> Recording:
     return row
 
 
+def conversation_title(user: UUID):
+    fallback = (
+        select(func.substr(Memory.summary, 1, 120))
+        .join(TranscriptSegment, TranscriptSegment.id == Memory.segment_id)
+        .where(
+            Memory.user_id == user,
+            Memory.evidence == "asr_excerpt",
+            TranscriptSegment.user_id == user,
+            TranscriptSegment.recording_id == Recording.id,
+        )
+        .order_by(TranscriptSegment.position)
+        .limit(1)
+        .scalar_subquery()
+    )
+    return func.coalesce(func.nullif(Recording.title, ""), fallback, "Разговор")
+
+
 def title_map(session, user, record_ids) -> dict[UUID, str]:
     """Earliest memory summary per recording, used as a derived conversation title."""
     if not record_ids:
@@ -185,12 +202,12 @@ def conversation_count(
 ) -> dict[str, int]:
     if since >= until:
         raise HTTPException(422, "invalid_time_range")
-    total = session.scalar(
-        select(func.count())
-        .select_from(Recording)
-        .where(Recording.user_id == user, Recording.recorded_at >= since, Recording.recorded_at < until)
-    )
-    return {"count": total}
+    total, seconds = session.execute(
+        select(func.count(), func.coalesce(func.sum(Recording.duration_seconds), 0)).where(
+            Recording.user_id == user, Recording.recorded_at >= since, Recording.recorded_at < until
+        )
+    ).one()
+    return {"count": total, "audio_seconds": seconds}
 
 
 @router.get("/conversations")
@@ -205,29 +222,24 @@ def conversations(
     created_since: AwareDatetime | None = None,
     created_until: AwareDatetime | None = None,
     bookmarked_only: bool = False,
+    after_time: AwareDatetime | None = None,
+    after_id: UUID | None = None,
 ):
-    if since and until and since >= until:
+    if (since and until and since >= until) or (
+        created_since and created_until and created_since >= created_until
+    ):
         raise HTTPException(422, "invalid_time_range")
     stmt = select(Recording).where(Recording.user_id == user)
-    if title.strip():
-        fallback = (
-            select(func.substr(Memory.summary, 1, 120))
-            .join(TranscriptSegment, TranscriptSegment.id == Memory.segment_id)
-            .where(
-                Memory.user_id == user,
-                Memory.evidence == "asr_excerpt",
-                TranscriptSegment.user_id == user,
-                TranscriptSegment.recording_id == Recording.id,
-            )
-            .order_by(TranscriptSegment.position)
-            .limit(1)
-            .scalar_subquery()
-        )
+    if (after_time is None) != (after_id is None) or (after_id is not None and offset):
+        raise HTTPException(422, "invalid_cursor")
+    if after_time is not None and after_id is not None:
+        # Match the mixed DESC/ASC sort. The previous row may already have been deleted.
         stmt = stmt.where(
-            func.coalesce(func.nullif(Recording.title, ""), fallback, "Разговор").icontains(
-                title.strip(), autoescape=True
-            )
+            (Recording.recorded_at < after_time)
+            | ((Recording.recorded_at == after_time) & (Recording.id > after_id))
         )
+    if title.strip():
+        stmt = stmt.where(conversation_title(user).icontains(title.strip(), autoescape=True))
     if created_since:
         stmt = stmt.where(Recording.created_at >= created_since)
     if created_until:
@@ -244,7 +256,7 @@ def conversations(
     ids = [r.id for r in records]
     if not ids:
         return []
-    titles = title_map(session, user, ids)
+    titles = title_map(session, user, [r.id for r in records if not r.title])
     stats = dict(
         session.execute(
             select(TranscriptSegment.recording_id, func.count(Task.id))
@@ -486,6 +498,7 @@ def export_json(recording_id: UUID, user: Owner, session: DB):
 class GlobalQuery(BaseModel):
     query: str = Field(min_length=1, max_length=500, pattern=r"\S")
     limit: int = Field(8, ge=1, le=25)
+    meetings_only: bool = False
 
 
 @router.post("/search/global")
@@ -495,7 +508,14 @@ def search_global(body: GlobalQuery, user: Owner, session: DB):
     tsquery = None
     if tokens:
         tsquery = func.to_tsquery(cfg, " | ".join(tokens))
-    results: dict[str, list[dict]] = {}
+    title = conversation_title(user)
+    matches = session.execute(
+        select(Recording.id, title.label("title"), Recording.recorded_at, Recording.status)
+        .where(Recording.user_id == user, title.icontains(body.query.strip(), autoescape=True))
+        .order_by(Recording.recorded_at.desc(), Recording.id)
+        .limit(body.limit)
+    ).mappings()
+    results: dict[str, list[dict]] = {"conversations": [dict(row) for row in matches]}
 
     if tsquery is not None:
         segments = (
@@ -521,13 +541,15 @@ def search_global(body: GlobalQuery, user: Owner, session: DB):
             }
             for s in segments
         ][: body.limit]
-        hit_records = list(dict.fromkeys(s.recording_id for s in segments))[: body.limit]
+        matched = {row["id"] for row in results["conversations"]}
+        hit_records = list(dict.fromkeys(s.recording_id for s in segments if s.recording_id not in matched))
+        hit_records = hit_records[: body.limit - len(matched)]
         if hit_records:
             recs = session.scalars(
                 select(Recording).where(Recording.id.in_(hit_records), Recording.user_id == user)
             ).all()
             rec_titles = title_map(session, user, [r.id for r in recs])
-            results["conversations"] = [
+            results["conversations"].extend(
                 {
                     "id": r.id,
                     "title": r.title or rec_titles.get(r.id) or "Разговор",
@@ -535,7 +557,10 @@ def search_global(body: GlobalQuery, user: Owner, session: DB):
                     "status": r.status,
                 }
                 for r in recs
-            ]
+            )
+    if body.meetings_only:
+        return {k: v for k, v in results.items() if v}
+    if tsquery is not None:
         tasks = session.scalars(
             select(Task).where(Task.user_id == user, Task.tsv.bool_op("@@")(tsquery)).limit(5)
         ).all()

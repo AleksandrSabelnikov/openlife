@@ -1,0 +1,27 @@
+name: Ошибка
+description: Что пошло не так в OpenLife
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Это публичная заявка. Используйте вымышленные данные. Не прикладывайте аудио, стенограммы, `.env`, токены или коды из писем. Для проблем безопасности см. [SECURITY.md](https://github.com/AleksandrSabelnikov/openlife/blob/main/SECURITY.md).
+  - type: input
+    id: version
+    attributes:
+      label: Версия и окружение
+      placeholder: Коммит или версия, ОС, браузер, Docker Compose или демо
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Как воспроизвести
+      placeholder: С какой страницы начали и какие действия выполнили?
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Ожидаемый и фактический результат
+    validations:
+      required: true

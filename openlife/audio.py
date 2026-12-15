@@ -2,6 +2,7 @@ import json
 import math
 import os
 import subprocess
+import sys
 import wave
 from pathlib import Path
 
@@ -21,6 +22,9 @@ def normalize(source: Path, output: Path, max_seconds: int) -> tuple[int, str]:
     # Protocol and demuxer allowlists exclude playlists and remote inputs.
     restriction = ["-protocol_whitelist", "file", "-format_whitelist", FORMATS]
     env = {"PATH": os.defpath, "LANG": "C"}
+    if sys.platform == "darwin":
+        # Homebrew on Apple Silicon and Intel; keep the worker's environment isolated.
+        env["PATH"] += ":/opt/homebrew/bin:/usr/local/bin"
     try:
         probe = subprocess.run(
             [

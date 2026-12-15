@@ -41,8 +41,8 @@ export function Welcome({token, done}: { token?: string; done: () => void }) {
                 onClick={() => void finish()}><Icon name="close" size={16}/></button>
         <div className="welcome-copy">
             <h2 id="welcome-title">Добро пожаловать в OpenLife</h2>
-            <p>Записывайте разговоры, находите важные моменты и возвращайтесь к ним в протоколе встречи.</p>
-            {error && <p role="alert">Не удалось сохранить выбор. Попробуйте ещё раз</p>}
+            <p>Записывайте разговоры, находите важные моменты и возвращайтесь к ним в протоколе встречи</p>
+            {error && <p role="alert">Не удалось сохранить выбор — попробуйте ещё раз</p>}
             <div className="welcome-actions">
                 <button className="solid" disabled={busy} onClick={() => void finish()}>Открыть кабинет</button>
             </div>

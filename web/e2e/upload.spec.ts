@@ -8,7 +8,7 @@ test('login → upload → protocol → Word → transcript → reuse identical 
   test.setTimeout(210000)
   await page.goto(`${url}/login`)
   await expect(page.getByRole('heading', { name: 'С возвращением!' })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Загрузите запись.' })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Загрузите запись' })).toHaveCount(0)
   await register(page)
   const file = `${CORPUS}en_meeting.wav`
   let id:string|undefined
@@ -54,14 +54,14 @@ test('login card hides functionality until registration, then borderless upload 
   for (const width of [360, 390, 768, 1440]) {
     await page.setViewportSize({ width, height: 840 })
     await expect(page.getByRole('heading', { name: 'С возвращением!' })).toBeVisible()
-    await expect(page.getByRole('heading', { name: 'Загрузите запись.' })).toHaveCount(0)
+    await expect(page.getByRole('heading', { name: 'Загрузите запись' })).toHaveCount(0)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   }
   await register(page)
   const picker = page.getByRole('button',{name:'Прикрепить файл',exact:true})
   await picker.focus();const dialog=page.waitForEvent('filechooser');await page.keyboard.press('Enter');await (await dialog).setFiles([])
   const dt=await page.evaluateHandle(()=>{const d=new DataTransfer();d.items.add(new File([], 'пустой.wav'));return d})
-  await page.getByRole('region',{name:'Добавьте запись встречи'}).dispatchEvent('drop',{dataTransfer:dt})
+  await page.getByRole('region',{name:'Новая встреча'}).dispatchEvent('drop',{dataTransfer:dt})
   await expect(page.getByRole('alert')).toContainText('непустых')
 })
 
@@ -70,7 +70,7 @@ test('before login: only the auth card is visible, no navigation or sections', a
   await expect(page.getByRole('heading', { name: 'С возвращением!' })).toBeVisible()
   // The auth card may carry a legal-links landmark, but never the app nav.
   await expect(page.getByRole('navigation', { name: 'Разделы' })).toHaveCount(0)
-  for (const heading of ['Память.', 'Задачи.', 'Настройки.', 'Диалоги.']) {
+  for (const heading of ['Память', 'Задачи', 'Настройки', 'Диалоги']) {
     await expect(page.getByRole('heading', { name: heading })).toHaveCount(0)
   }
   await expect(page.getByRole('button', { name: 'Выбрать аудиофайл' })).toHaveCount(0)

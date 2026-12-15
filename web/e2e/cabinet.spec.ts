@@ -1,4 +1,5 @@
 import {expect, test, type Page} from '@playwright/test'
+import {readFile} from 'node:fs/promises'
 
 const origin = process.env.OPENLIFE_E2E_URL ?? 'http://127.0.0.1:8080'
 const id = 'c7045974-8ea4-4e8f-a01a-90ac1fe05cc5'
@@ -26,9 +27,25 @@ async function fixture(page: Page) {
     '/v1/auth/sessions': [{current:true, user_agent:'Тестовый браузер'}, {current:false, user_agent:'Второй вход'}],
     '/v1/auth/logout-all': {status:'logged_out'},
     '/v2/devices': [], '/v2/notifications': {items:[], unread:0},
-    '/v2/stats/conversations': {count:125}, '/v2/conversations': [record],
+    '/v2/stats/conversations': {count:125, audio_seconds: 98520},
+    '/v2/conversations': [
+      {...record, id:'exhibition', recorded_at:'2026-03-13T11:30:00Z', title:'Открытие выставки', speakers:2, tasks:3, duration_seconds:1265, bookmarked:true},
+      {...record, id:'design', recorded_at:'2026-03-12T08:15:00Z', title:'Обсуждение макетов', speakers:3, tasks:2, duration_seconds:2330},
+      {...record, id:'podcast', recorded_at:'2026-03-11T13:00:00Z', title:'Интервью для подкаста', speakers:2, duration_seconds:3125},
+      record,
+    ],
     '/v2/asr/config': {available:true, enabled:true},
     '/v2/chat/config': {external_consent_scope:null}, '/v2/meetings/templates': [spec],
+    [`/v2/media/${id}/peaks`]: Array.from({length: 288}, (_, i) =>
+      Math.abs(Math.sin(i * .076) * Math.sin(i * .48) * Math.cos(i * 1.77))),
+    '/v2/meetings/tasks': [
+      {id:'poster', meeting:'exhibition', title:'Открытие выставки', text:'Отправить афишу в печать',
+        assignee:'Михаил', start:84, status:'in_progress', priority:'high'},
+      {id:'layout', meeting:'design', title:'Обсуждение макетов', text:'Согласовать обложку каталога',
+        assignee:'Анна', start:137, status:'accepted'},
+      {id:'plan', meeting:id, title:record.title, text:'Отправить план команды',
+        assignee:'Анна', start:2, status:'suggested'},
+    ],
     [`/v2/activity/${id}`]: {record, run_id:'fixture', generation:1, sequence:1, events:[]},
     [`/v2/conversations/${id}`]: {...record, speakers:[], tasks:[], insights:[]},
     [`/v2/meetings/${id}`]: {...record, date, duration:8, version:1,
@@ -55,9 +72,116 @@ async function fixture(page: Page) {
   return calls
 }
 
+test('заметки к файлу работают на телефоне без API и сохраняют время в TXT', async ({page}) => {
+  const requests: string[] = []
+  page.on('request', r => { if (r.url().includes('/api/')) requests.push(r.url()) })
+  await page.setViewportSize({width:320,height:680})
+  await page.goto(origin+'/example')
+  await page.getByLabel('Локальный аудиофайл').setInputFiles({name:'Диктофон.wav',mimeType:'audio/wav',buffer:silentWav()})
+  const audio = page.locator('#notebook audio')
+  await expect(audio).toHaveJSProperty('duration',8)
+  const slider = page.getByRole('slider',{name:'Позиция воспроизведения'})
+  await slider.press('ArrowRight')
+  await slider.press('ArrowRight')
+  await slider.press('ArrowRight')
+  await expect(audio).toHaveJSProperty('currentTime',3)
+  await page.getByLabel('Заметка',{exact:true}).fill('Макет')
+  await audio.evaluate((el: HTMLAudioElement) => {el.currentTime = 6})
+  await page.getByRole('button',{name:'Добавить заметку'}).click()
+  await page.getByRole('button',{name:'Изменить заметку 0:03'}).click()
+  await page.getByLabel('Текст заметки').fill('Отправить макет')
+  await page.getByRole('button',{name:'Сохранить заметку'}).click()
+  await page.getByRole('button',{name:'Удалить заметку 0:03'}).click()
+  await expect(page.getByText('Отправить макет',{exact:true})).toHaveCount(0)
+  await page.getByRole('button',{name:'Вернуть',exact:true}).click()
+  await page.getByRole('button',{name:'Назад на 10 секунд'}).click()
+  await expect(audio).toHaveJSProperty('currentTime',0)
+  await page.getByRole('button',{name:'0:03',exact:true}).click()
+  await expect(audio).toHaveJSProperty('currentTime',3)
+  const file = page.waitForEvent('download')
+  await page.getByRole('button',{name:'Скачать заметки TXT'}).click()
+  expect(await readFile(await (await file).path(),'utf8')).toContain('[0:03] Отправить макет')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  expect(requests).toEqual([])
+})
+
+test('поиск с клавиатуры открывает нужную секунду и выделяет реплику', async ({page}) => {
+  await fixture(page)
+  await page.route('**/api/v2/search/global', route => route.fulfill({json:{
+    conversations:[record], transcripts:[{recording_id:id,segment_id:'row',text:quote,start:2,end:6}],
+  }}))
+  await page.goto(origin+'/app')
+  await expect(page.getByText('План команды').first()).toBeVisible()
+  await page.keyboard.press('Control+k')
+  const input = page.getByRole('combobox',{name:'Поисковый запрос'})
+  await input.fill('план')
+  await expect(page.getByRole('option')).toHaveCount(2)
+  await input.press('ArrowDown')
+  await input.press('Enter')
+  await expect(page.locator('.transcript-line.current')).toContainText(quote)
+  await expect(page.locator('audio').first()).toHaveJSProperty('currentTime',2)
+  await page.getByRole('slider',{name:'Позиция воспроизведения'}).press('ArrowRight')
+  await expect(page.locator('audio').first()).toHaveJSProperty('currentTime',3)
+  await page.evaluate(() => Object.defineProperty(navigator,'clipboard',{value:undefined}))
+  await page.getByRole('button',{name:'Ссылка на момент'}).click()
+  await expect(page.getByLabel('Ссылка на момент')).toHaveValue(`${origin}/app/conversations/${id}?tab=transcript&t=3`)
+})
+
+test('задачи на телефоне: смена статуса, фильтр и переход к источнику', async ({page}) => {
+  await fixture(page)
+  await page.setViewportSize({width:360,height:800})
+  let done = false
+  await page.route('**/api/v2/meetings/tasks?*', route => {
+    const scope = new URL(route.request().url()).searchParams.get('scope')
+    return route.fulfill({json:(scope === 'done') === done ? [{
+      id:'task', meeting:id, version:1, title:record.title, text:'Отправить макет', start:2,
+      assignee:'Анна', deadline:'2025-01-01', status:done ? 'done' : 'accepted',
+    }] : []})
+  })
+  await page.route(`**/api/v2/meetings/${id}/changes`, route => {
+    expect(route.request().postDataJSON()).toEqual({version:1,op:'task',data:{id:'task',patch:{status:'done'}}})
+    done = true
+    return route.fulfill({json:{version:2}})
+  })
+  await page.goto(origin+'/app')
+  await page.getByRole('navigation',{name:'Быстрая навигация'}).getByRole('link',{name:'Задачи'}).click()
+  await page.getByLabel('Статус: Отправить макет').selectOption('done')
+  await expect(page.getByText('Здесь пока нет задач')).toBeVisible()
+  await page.getByRole('button',{name:'Готовые',exact:true}).click()
+  await expect(page.getByLabel('Статус: Отправить макет')).toHaveValue('done')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.getByRole('link',{name:'Источник · 0:02'}).click()
+  await expect(page.locator('.transcript-line.current')).toContainText(quote)
+})
+
+test('архив сохраняет фильтры при догрузке и сбрасывает курсор при новом поиске', async ({page}) => {
+  await fixture(page)
+  const rows = Array.from({length: 21}, (_, i) => ({...record, id:`id-${i}`, title:`План ${i}`}))
+  const queries: URLSearchParams[] = []
+  await page.route('**/api/v2/conversations?*', route => {
+    const params = new URL(route.request().url()).searchParams
+    queries.push(params)
+    if (params.get('title') === 'Новый') return route.fulfill({json:[]})
+    return route.fulfill({json:params.has('after_id') ? rows.slice(20) : rows})
+  })
+  await page.goto(origin+'/app/favorites')
+  const search = page.getByPlaceholder('Найти разговор')
+  await search.fill('План')
+  await page.getByRole('button',{name:'Показать ещё'}).click()
+  await expect(page.getByRole('link',{name:'План 20',exact:true})).toBeVisible()
+  await expect(page.locator('.conv-card')).toHaveCount(21)
+  expect(Object.fromEntries(queries.at(-1)!)).toMatchObject({
+    title:'План', bookmarked_only:'true', after_id:'id-19', after_time:date,
+  })
+  await search.fill('Новый')
+  await expect(page.getByText('Разговоры не найдены')).toBeVisible()
+  expect(queries.at(-1)!.has('after_id')).toBe(false)
+  await expect(page.locator('.conv-card')).toHaveCount(0)
+})
+
 for (const width of [390, 1280]) {
   test(`кабинет ${width}px: запись, архив, источник протокола и управление сессиями`, async ({page}, info) => {
-    await page.setViewportSize({width, height:width < 700 ? 844 : 800})
+    await page.setViewportSize({width, height:width < 700 ? 844 : 980})
     await page.emulateMedia({reducedMotion:'reduce'})
     const calls = await fixture(page)
     const errors: string[] = []
@@ -69,10 +193,15 @@ for (const width of [390, 1280]) {
       }
     }
     await page.goto(origin+'/app')
-    await expect(page.getByText('Записей за последние 30 дней: 125.', {exact:false})).toBeVisible()
+    await expect(page.getByText('Записей за последние 30 дней: 125', {exact:false})).toBeVisible()
     expect(calls.filter(s => s === '/v2/stats/conversations')).toHaveLength(1)
-    expect(calls).not.toContain('/v2/conversations')
+    await expect(page.getByRole('link',{name:'Открытие выставки'})).toBeVisible()
+    expect(calls.filter(s => s === '/v2/conversations')).toHaveLength(1)
+    await expect(page.getByText('27 ч 22 мин аудио')).toBeVisible()
     await inspect('home')
+    await page.getByRole('button',{name:'В избранное: План команды'}).click()
+    await expect(page.getByRole('button',{name:'Убрать из избранного: План команды'})).toBeVisible()
+    expect(calls).toContain(`/v2/conversations/${id}/bookmark`)
     const transfer = await page.evaluateHandle(() => {
       const d = new DataTransfer()
       d.items.add(new File(['fixture'], 'Встреча.wav', {type:'audio/wav'}))
@@ -104,7 +233,15 @@ for (const width of [390, 1280]) {
     await page.keyboard.press('ArrowRight')
     await expect(page.getByRole('tab',{name:'Расшифровка'})).toBeFocused()
     await expect(page.getByRole('tabpanel',{name:'Расшифровка'})).toContainText(quote)
+    if (process.env.OPENLIFE_SYNTHETIC_SCREENSHOTS === '1') {
+      await page.locator('audio').evaluate(el => el.pause())
+      await page.getByRole('tab',{name:'Расшифровка'}).blur()
+      await page.evaluate(() => window.scrollTo({top:0, behavior:'instant'}))
+    }
     await inspect('transcript')
+    await page.goto(origin+'/app/tasks')
+    await expect(page.getByLabel('Статус: Отправить афишу в печать')).toHaveValue('in_progress')
+    await inspect('tasks')
     await page.goto(origin+'/app/settings')
     await expect(page.getByRole('heading',{name:'Устройства'})).toBeVisible()
     expect(calls).not.toContain('/v1/auth/sessions')

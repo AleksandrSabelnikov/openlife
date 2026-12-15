@@ -137,13 +137,27 @@ def test_unverified_code_cannot_set_password():
     assert resp.status_code == 422
 
 
-def test_public_registration_without_mail_is_closed(monkeypatch):
+def test_local_accounts_without_mail(monkeypatch):
     from openlife.config import settings
 
     monkeypatch.setattr(settings(), "test_auth", False)
     monkeypatch.setattr(settings(), "smtp_host", None)
     client = TestClient(app)
     email = f"{uuid4().hex}@example.test"
-    assert register(client, email, "long-enough-password").status_code == 503
+    assert register(client, email, "long-enough-password").status_code == 422
+    login = "Тест_" + uuid4().hex[:12]
+    credentials = {"username": login, "password": "long-enough-password"}
+    created = client.post("/api/v1/auth/register", json=credentials)
+    assert created.status_code == 201
+    headers = {"Authorization": f"Bearer {created.json()['access_token']}"}
+    profile = client.get("/api/v1/settings/profile", headers=headers).json()
+    assert profile["email_verified"] is False
+    credentials["username"] = login.upper()
+    assert client.post("/api/v1/auth/register", json=credentials).status_code == 409
+    assert client.post("/api/v1/auth/login", json=credentials).status_code == 200
+    assert register(client, "bad login", "long-enough-password").status_code == 422
     for purpose in ("register", "reset"):
         assert client.post("/api/v1/auth/otp", json={"email": email, "purpose": purpose}).status_code == 503
+    monkeypatch.setattr(settings(), "deployment_mode", "cloud")
+    assert client.get("/api/v1/public/access").json()["registration"] is False
+    assert client.post("/api/v1/auth/register", json=credentials).status_code == 403

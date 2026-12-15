@@ -47,8 +47,15 @@ start_bg() { # name cmd...
     return 0
   fi
   echo "$name: запускаю (лог: $LOG_DIR/$name.log)."
-  setsid nohup "$@" >>"$LOG_DIR/$name.log" 2>&1 &
-  echo $! >"$pidfile"
+  # Python creates an independent process group on Linux and macOS (no setsid CLI).
+  python3 - "$LOG_DIR/$name.log" "$@" >"$pidfile" <<'PY'
+import subprocess, sys
+
+with open(sys.argv[1], "ab") as log:
+    child = subprocess.Popen(sys.argv[2:], start_new_session=True, stdin=subprocess.DEVNULL,
+                             stdout=log, stderr=subprocess.STDOUT)
+    print(child.pid)
+PY
 }
 
 stop_one() {
@@ -96,17 +103,37 @@ migrate_now() {
   uv run python -m openlife.storage
 }
 
+select_web_port() {
+  if [ -s "$RUN_DIR/web.pid" ] && [ -s "$RUN_DIR/web.port" ] && kill -0 "$(cat "$RUN_DIR/web.pid")" 2>/dev/null; then
+    WEB_PORT=$(cat "$RUN_DIR/web.port")
+    return
+  fi
+  while [ -n "$(port_open "$WEB_PORT")" ]; do
+    if [ -n "${OPENLIFE_LOCAL_WEB_PORT:-}" ] || [ "$WEB_PORT" -ge 5193 ]; then
+      echo "Порт $WEB_PORT занят. Задайте свободный OPENLIFE_LOCAL_WEB_PORT." >&2
+      return 1
+    fi
+    WEB_PORT=$((WEB_PORT + 1))
+  done
+}
+
 start_web() {
-  if [ -n "$(port_open "$WEB_PORT")" ]; then
+  if [ -s "$RUN_DIR/web.pid" ] && kill -0 "$(cat "$RUN_DIR/web.pid")" 2>/dev/null; then
     echo "web: уже запущен (порт $WEB_PORT)."
     return 0
   fi
+  echo "$WEB_PORT" >"$RUN_DIR/web.port"
   start_bg web env OPENLIFE_DEV_API="http://127.0.0.1:$API_PORT" npm --prefix web run dev -- --host 127.0.0.1 --port "$WEB_PORT" --strictPort
+  wait_http "http://127.0.0.1:${WEB_PORT}/" 20 || {
+    echo "web: сервер не запустился — смотрите $LOG_DIR/web.log." >&2
+    return 1
+  }
 }
 
 case "$cmd" in
   back)
     mkdir -p "$RUN_DIR" "$LOG_DIR"
+    select_web_port
     [ -f .env ] || python3 scripts/configure.py
     set -a
     . ./.env
@@ -129,6 +156,7 @@ case "$cmd" in
     start_web
     echo
     echo "Готово."
+    echo "  Главная:     http://127.0.0.1:${WEB_PORT}/"
     echo "  Кабинет:     http://127.0.0.1:${WEB_PORT}/app"
     echo "  API:          http://127.0.0.1:${API_PORT}/readyz"
     echo "  Логи:         $LOG_DIR"
@@ -136,6 +164,7 @@ case "$cmd" in
     ;;
   front)
     mkdir -p "$RUN_DIR" "$LOG_DIR"
+    select_web_port
     [ -d web/node_modules ] || npm --prefix web ci
     start_web
     echo "Кабинет: http://127.0.0.1:${WEB_PORT}/app (API: http://127.0.0.1:${API_PORT})."
@@ -151,12 +180,16 @@ case "$cmd" in
         echo "  $name: не запущен."
       fi
     done
+    if [ -s "$RUN_DIR/web.port" ] && [ -s "$RUN_DIR/web.pid" ]; then
+      echo "Главная: http://127.0.0.1:$(cat "$RUN_DIR/web.port")/"
+    fi
     echo "API: $(curl -fsS --max-time 3 "http://127.0.0.1:${API_PORT}/readyz" 2>/dev/null || echo 'не отвечает')"
     ;;
   stop)
     for name in web scheduler worker api; do
       stop_one "$name"
     done
+    rm -f "$RUN_DIR/web.port"
     echo "Infra остаётся. Остановить её: make infra-down"
     ;;
   *)

@@ -64,15 +64,20 @@ test('local test password reset exchanges a code for a scoped token', async ({ p
 test('onboarding step persists on the server side', async ({ page }) => {
   const email = `${randomUUID()}@onboard.example.test`
   const pass = randomUUID()
-  const created = await page.request.post(`${url}/api/v1/auth/register`, { data: { email, password: pass } })
-  expect(created.status()).toBe(201)
-  const token = (await created.json()).access_token as string
-  const before = (await (await page.request.get(`${url}/api/v1/settings/profile`, { headers: { Authorization: `Bearer ${token}` } })).json()).onboarding as number
+  // The preceding password-reset scenario can exhaust the local proxy's burst.
+  let token = ''
+  await expect.poll(async () => {
+    const created = await page.request.post(`${url}/api/v1/auth/register`, { data: { email, password: pass } })
+    if (created.status() === 429) return false
+    expect(created.status()).toBe(201)
+    token = (await created.json()).access_token
+    return true
+  }, {timeout: 3000}).toBe(true)
   const upd = await page.request.put(`${url}/api/v1/settings/onboarding`, {
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     data: { step: 4 },
   })
   expect(upd.status()).toBe(200)
   const after = (await (await page.request.get(`${url}/api/v1/settings/profile`, { headers: { Authorization: `Bearer ${token}` } })).json()).onboarding as number
-  expect(after).toBeGreaterThanOrEqual(before)
+  expect(after).toBe(4)
 })

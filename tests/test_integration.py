@@ -16,7 +16,8 @@ from test_unit import wav
 
 from openlife import api, pipeline, storage
 from openlife.db import engine
-from openlife.models import MemorySource, Recording, Task, User, now
+from openlife.meetings.domain import default_workspace
+from openlife.models import MemorySource, Recording, Task, Transcript, TranscriptSegment, User, now
 from openlife.models_gateway import Segment
 from openlife.privacy import enforce_retention
 
@@ -71,6 +72,121 @@ def upload(client, auth, media, key=None, **headers):
             **headers,
         },
     )
+
+
+def test_task_board_filters_and_workspace_version():
+    client = TestClient(api.app)
+    auth, _ = account(client)
+    stranger, _ = account(client)
+    owner = UUID(client.get("/api/v1/settings/profile", headers=auth).json()["id"])
+    rid, sid = uuid4(), uuid4()
+    with Session(engine()) as session, session.begin():
+        record = Recording(
+            id=rid,
+            user_id=owner,
+            request_key=rid.hex,
+            sha256="0" * 64,
+            size_bytes=1,
+            title="Выставка",
+            recorded_at=now(),
+            duration_seconds=10,
+            status="ready",
+        )
+        session.add(record)
+        session.flush()
+        session.add(default_workspace(record))
+        session.add(Transcript(recording_id=rid, user_id=owner, language="ru", provider="fixture"))
+        session.flush()
+        session.add(
+            TranscriptSegment(
+                id=sid, user_id=owner, recording_id=rid, position=0, start=2, end=5, text="Печать"
+            )
+        )
+        session.flush()
+        session.add(
+            Task(
+                user_id=owner,
+                segment_id=sid,
+                description="Подготовить афишу",
+                assignee="Анна",
+                status="accepted",
+                deadline=now().date(),
+            )
+        )
+    path = "/api/v2/meetings/tasks"
+    assert client.get(path, headers=stranger).json() == []
+    assert client.get(path, headers=auth, params={"q": "%"}).json() == []
+    params = {"scope": "overdue", "q": "Анна", "today": now().date()}
+    assert client.get(path, headers=auth, params=params).json() == []
+    params["today"] += timedelta(days=1)
+    (task,) = client.get(path, headers=auth, params=params).json()
+    assert task["start"] == 2
+    change = f"/api/v2/meetings/{rid}/changes"
+    payload = {
+        "op": "task",
+        "version": task["version"],
+        "data": {"id": task["id"], "patch": {"status": "done"}},
+    }
+    assert client.post(change, headers=auth, json=payload).status_code == 200
+    assert client.post(change, headers=auth, json=payload).status_code == 409
+    assert client.get(path, headers=auth, params={"scope": "open"}).json() == []
+    (done,) = client.get(path, headers=auth, params={"scope": "done"}).json()
+    assert done["version"] == task["version"] + 1
+
+
+def test_archive_cursor_and_totals_are_scoped_to_owner():
+    client = TestClient(api.app)
+    first, _ = account(client)
+    second, _ = account(client)
+    instant = now() - timedelta(hours=1)
+    ids = sorted(uuid4() for _ in range(4))
+    owner, other = (
+        UUID(client.get("/api/v1/settings/profile", headers=h).json()["id"]) for h in (first, second)
+    )
+    with Session(engine()) as session, session.begin():
+        for i, rid in enumerate(ids):
+            session.add(
+                Recording(
+                    id=rid,
+                    user_id=other if i == 2 else owner,
+                    request_key=rid.hex,
+                    sha256="0" * 64,
+                    size_bytes=1,
+                    title="План",
+                    recorded_at=instant if i != 3 else instant - timedelta(minutes=1),
+                    duration_seconds=10,
+                    status="ready",
+                )
+            )
+        session.flush()
+        session.add(Transcript(recording_id=ids[1], user_id=owner, language="ru", provider="fixture"))
+    path = "/api/v2/conversations"
+    search = "/api/v2/search/global"
+    query = {"query": "План", "meetings_only": True, "limit": 2}
+    hits = client.post(search, headers=first, json=query).json()
+    assert [row["id"] for row in hits["conversations"]] == [str(ids[0]), str(ids[1])]
+    assert client.post(search, headers=first, json={**query, "query": "%"}).json() == {}
+    page = client.get(path, headers=first, params={"limit": 1}).json()
+    assert page[0]["id"] == str(ids[0])
+    cursor = {"after_time": page[0]["recorded_at"], "after_id": page[0]["id"]}
+    assert client.get(path, headers=first, params={"after_id": ids[0]}).status_code == 422
+    assert client.get(path, headers=first, params={**cursor, "offset": 1}).status_code == 422
+    detail = f"{path}/{ids[1]}"
+    assert client.get(detail, headers=first).json()["bookmarked"] is False
+    assert client.post(f"{detail}/bookmark", headers=first).status_code == 200
+    assert client.get(detail, headers=first).json()["bookmarked"] is True
+    assert client.get(detail, headers=second).status_code == 404
+    with Session(engine()) as session, session.begin():
+        session.delete(session.get(Recording, ids[0]))
+    rest = client.get(path, headers=first, params=cursor).json()
+    assert [r["id"] for r in rest] == [str(ids[1]), str(ids[3])]
+    favorites = client.get(path, headers=first, params={**cursor, "bookmarked_only": True}).json()
+    assert [r["id"] for r in favorites] == [str(ids[1])]
+    bounds = {"since": (instant - timedelta(hours=1)).isoformat(), "until": now().isoformat()}
+    assert client.get("/api/v2/stats/conversations", headers=first, params=bounds).json() == {
+        "count": 2,
+        "audio_seconds": 20,
+    }
 
 
 def test_lifecycle_and_tenant_boundaries(tmp_path, monkeypatch, caplog):

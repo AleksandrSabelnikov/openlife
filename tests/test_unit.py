@@ -1,10 +1,13 @@
 import wave
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 
+from openlife import api
 from openlife.api import app
 from openlife.audio import AudioTooLong, InvalidAudio, normalize
+from openlife.db import db
 from openlife.extract import extract
 from openlife.models_gateway import vectors
 
@@ -55,6 +58,32 @@ def test_invalid_vectors(result):
 
     with pytest.raises(ValueError):
         vectors(Provider(), ["sample"])
+
+
+@pytest.mark.parametrize(
+    ("smtp", "test_auth", "allowed", "registration", "recovery"),
+    [
+        (True, False, True, True, True),
+        (True, False, False, False, True),
+        (False, False, True, True, False),
+        (False, False, False, False, False),
+        (False, True, True, True, True),
+    ],
+)
+def test_public_access(monkeypatch, smtp, test_auth, allowed, registration, recovery):
+    monkeypatch.setitem(app.dependency_overrides, db, lambda: None)
+    cfg = SimpleNamespace(deployment_mode="community", test_auth=test_auth, public_contact="help@example.org")
+    monkeypatch.setattr(api, "settings", lambda: cfg)
+    monkeypatch.setattr(api.mail, "configured", lambda: smtp)
+    monkeypatch.setattr(api.free, "controls", lambda _: {"registration": allowed, "pending_jobs": 100})
+    response = TestClient(app).get("/api/v1/public/access")
+    assert response.json() == {
+        "registration": registration,
+        "local_accounts": not smtp and not test_auth,
+        "recovery": recovery,
+        "contact": cfg.public_contact,
+    }
+    assert response.headers["cache-control"] == "no-store"
 
 
 def test_openapi_and_errors_are_safe():

@@ -39,7 +39,7 @@ export function AdminPage({token}: { token: string }) {
             throw e
         })
         void load(v2<AdminOverview>(token, '/admin/overview', {signal: c.signal})).then(setOverview).catch(() => {
-            if (!c.signal.aborted) setErr('Не удалось открыть админку.')
+            if (!c.signal.aborted) setErr('Не удалось открыть админку')
         })
         void load(v2<AdminUser[]>(token, '/admin/users', {signal: c.signal})).then(setUsers).catch(() => {
         })
@@ -59,7 +59,7 @@ export function AdminPage({token}: { token: string }) {
             <div className="empty" style={{maxWidth: 680}}>
                 <Icon name="admin" size={28}/>
                 <h3>Нужны права оператора</h3>
-                <p>Эта страница доступна только учётным записям с флагом оператора (is_admin).</p>
+                <p>Эта страница доступна только учётным записям с флагом оператора (is_admin)</p>
             </div>
         )
     }
@@ -69,8 +69,8 @@ export function AdminPage({token}: { token: string }) {
         <>
             <div className="page-intro">
                 <span className="kicker">ОПЕРАТОР</span>
-                <h1>Админ<span className="dot">.</span></h1>
-                <p className="muted">Состояние контура: пользователи, работы, модели и учёт использования.</p>
+                <h1>Админ</h1>
+                <p className="muted">Состояние контура: пользователи, работы, модели и учёт использования</p>
                 <div className="line-actions">
                     <button className="ghost" onClick={() => refresh(n => n + 1)}>Обновить</button>
                 </div>
@@ -182,7 +182,7 @@ export function AdminPage({token}: { token: string }) {
                 <div style={{overflowX: 'auto'}}>
                     <label>Найти пользователя <input type="search" value={query}
                                                      onChange={e => setQuery(e.target.value)}
-                                                     placeholder="Имя или почта"/></label>
+                                                     placeholder="Имя или логин"/></label>
                     <table className="table">
                         <thead>
                         <tr>

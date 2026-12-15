@@ -1,0 +1,21 @@
+name: Предложить идею
+description: Как сделать OpenLife полезнее в вашем сценарии
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: Используйте вымышленные примеры. Не прикладывайте записи, расшифровки, ключи и личные данные.
+  - type: textarea
+    id: need
+    attributes:
+      label: Какую задачу вы решаете?
+      placeholder: После серии встреч хочу быстро найти, когда изменился срок
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Как должен выглядеть результат?
+      placeholder: Вижу даты и могу перейти к каждой исходной реплике
+    validations:
+      required: true

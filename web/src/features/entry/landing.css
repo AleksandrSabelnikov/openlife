@@ -65,7 +65,10 @@
 .mini-site .site-logo a { min-height: 44px; gap: .24em; }
 .mini-site .site-logo a svg { width: 1.25em; height: 1.25em; }
 .mini-site .site-logo > svg { width: .7em; height: .7em; color: #909094; }
-.mini-site .site-company { font-size: .73em; font-weight: 780; letter-spacing: -.035em; }
+.mini-site .site-company {
+    font: 550 .92em/1 'Oswald Variable', 'Arial Narrow', sans-serif;
+    letter-spacing: -.045em;
+}
 .mini-site nav { color: var(--secondary); }
 .site-header nav { display: flex; gap: clamp(16px, 2.4vw, 42px); }
 .mini-site .site-header > a { padding-left: 28px; border-left: 1px solid var(--line); }

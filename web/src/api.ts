@@ -1,3 +1,5 @@
+import {expireSession} from './session'
+
 export type Recording = {
   id: string; status: string; error_code: string | null; recorded_at: string
   size_bytes: number; title?: string | null; duration_seconds?: number | null; media_format?: string | null
@@ -46,29 +48,26 @@ export function apiError(detail: unknown,status:number):string {
   if(detail && typeof detail==='object' && 'code' in detail && detail.code==='free_limit_reached') {
     const d=detail as {resource?:string;resets_at?:string}
     const labels:Record<string,string>={storage_bytes:'место для записей',transcription_seconds_monthly:'время распознавания',max_recording_seconds:'длина одной записи',ai_requests_monthly:'запросы AI',protocol_generations_monthly:'генерации протокола'}
-    return `Достигнут лимит: ${labels[d.resource??'']??'ресурс'}.${d.resets_at?' Обновится '+d.resets_at+' (UTC).':''}`
+    return `Достигнут лимит: ${labels[d.resource??'']??'ресурс'}${d.resets_at?' — обновится '+d.resets_at+' (UTC)':''}`
   }
   return `HTTP ${status}`
 }
 export async function request<T>(path: string, token?: string, init: RequestInit = {}): Promise<T> {
-  const headers = new Headers(init.headers)
-  if (token) headers.set('Authorization', `Bearer ${token}`)
-  const response = await fetch(`/api/v1${path}`, { ...init, headers, cache: 'no-store' })
-  if (!response.ok) {
-    const body = await response.json().catch(() => null)
-    throw new Error(apiError(body?.detail,response.status))
-  }
-  return response.status === 204 ? undefined as T : (await response.json()) as T
+  return apiRequest<T>(`/api/v1${path}`, token, init)
 }
 
 export async function v2<T>(token: string, path: string, init: RequestInit = {}): Promise<T> {
+  return apiRequest<T>(`/api/v2${path}`, token, init)
+}
+
+async function apiRequest<T>(url: string, token: string | undefined, init: RequestInit): Promise<T> {
   const headers = new Headers(init.headers)
-  headers.set('Authorization', `Bearer ${token}`)
-  const response = await fetch(`/api/v2${path}`, { ...init, cache: 'no-store', headers })
+  if (token) headers.set('Authorization', `Bearer ${token}`)
+  const response = await fetch(url, { ...init, headers, cache: 'no-store' })
   if (!response.ok) {
     const body = await response.json().catch(() => null)
-    const detail = apiError(body?.detail,response.status)
-    throw new Error(detail)
+    if (token && response.status === 401 && body?.detail === 'authentication_required') expireSession(token)
+    throw new Error(apiError(body?.detail,response.status))
   }
   return response.status === 204 ? undefined as T : (await response.json()) as T
 }

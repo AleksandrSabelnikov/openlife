@@ -117,7 +117,7 @@ export function useActivity(id: string | undefined, token: string, active: boole
                         fresh.current = undefined;
                         setSnapshot(undefined);
                         setConnection('connected');
-                        setNotice('Запись больше недоступна.')
+                        setNotice('Запись больше недоступна')
                     } else setConnection(navigator.onLine ? 'reconnecting' : 'offline')
                 }
             } finally {
@@ -165,7 +165,7 @@ export function useActivity(id: string | undefined, token: string, active: boole
                         fresh.current = undefined;
                         setSnapshot(undefined);
                         setConnection('connected');
-                        setNotice('Запись больше недоступна.')
+                        setNotice('Запись больше недоступна')
                         return
                     }
                     if (event !== 'activity') continue
@@ -249,8 +249,8 @@ export function useActivity(id: string | undefined, token: string, active: boole
         } catch (e) {
             if (!controller.signal.aborted) {
                 setNotice(e instanceof Error && e.message === 'HTTP 409'
-                    ? 'Состояние уже изменилось. Сверяем фактический исход.'
-                    : 'Ответ на команду не получен. Сверяем состояние с сервером.')
+                    ? 'Состояние уже изменилось — сверяем фактический исход'
+                    : 'Ответ на команду не получен — сверяем состояние с сервером')
                 refresh()
             }
         } finally {

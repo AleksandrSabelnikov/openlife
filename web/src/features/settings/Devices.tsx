@@ -20,7 +20,7 @@ export function DevicesPage({token, onLogout}: { token: string; onLogout: () => 
                 }
             })
             .catch(() => {
-                if (!abort.signal.aborted) setError('Не удалось получить устройства.')
+                if (!abort.signal.aborted) setError('Не удалось получить устройства')
             })
         return () => abort.abort()
     }, [token, version])
@@ -41,7 +41,7 @@ export function DevicesPage({token, onLogout}: { token: string; onLogout: () => 
             }
             setVersion((v) => v + 1)
         } catch {
-            setError('Изменение не сохранено.')
+            setError('Изменение не сохранено')
         } finally {
             setBusy(false)
         }
@@ -50,7 +50,7 @@ export function DevicesPage({token, onLogout}: { token: string; onLogout: () => 
     return (
         <section className="setting">
             <h3>Устройства</h3>
-            <p>Название относится к текущему сеансу. При отзыве доступа сеанс завершается.</p>
+            <p>Название относится к текущему сеансу — при отзыве доступа сеанс завершается</p>
             <form
                 onSubmit={(e) => {
                     e.preventDefault()
@@ -70,7 +70,7 @@ export function DevicesPage({token, onLogout}: { token: string; onLogout: () => 
                 </button>
             )}
             {!rows && !error ? <SectionSkeleton count={1}/> : rows?.length === 0 ?
-                <p>Именованных сеансов пока нет.</p> : null}
+                <p>Именованных сеансов пока нет</p> : null}
             {rows?.map((d) => (
                 <div className="card" key={d.id}>
                     <h2>{d.label}</h2>

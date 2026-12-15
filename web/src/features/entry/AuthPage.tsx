@@ -4,6 +4,7 @@ import {AnimatePresence} from 'motion/react'
 import {EntryBackdrop, GuideDock, Mark} from './Entry'
 import {Field, CodeField, Link, StrengthLine} from './fields'
 import {submit, sendCode, readRecovery, recoveryKey, message} from './authService'
+import {useAccess} from './useAccess'
 import './access.css'
 
 type Step = 'login' | 'register' | 'register-code' | 'reset-email' | 'reset-code' | 'new-password'
@@ -15,6 +16,8 @@ const passwordRules = [
 ] as const
 
 export function AuthPage({done}: { done: (token: string) => void }) {
+    const access = useAccess()
+    const local = access?.local_accounts === true
     const [pending] = useState(readRecovery)
     const [step, go] = useState<Step>(
         pending
@@ -39,6 +42,9 @@ export function AuthPage({done}: { done: (token: string) => void }) {
         )
     const mail = email.trim(),
         verifying = step === 'register-code' || step === 'reset-code'
+    const validLogin = local
+        ? /^[a-zа-яё0-9][a-zа-яё0-9_-]{2,31}$/i.test(mail)
+        : /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)
     useEffect(() => {
         if (!remaining) return
         const id = setTimeout(() => tick((v) => Math.max(0, v - 1)), 1000)
@@ -82,12 +88,12 @@ export function AuthPage({done}: { done: (token: string) => void }) {
                 return
             }
             if (verifying && !/^\d{6}$/.test(code)) {
-                invalid('Введите шестизначный код из письма.')
+                invalid('Введите шестизначный код из письма')
                 ;(form.elements.namedItem('code') as HTMLInputElement)?.select()
                 return
             }
             if (step === 'new-password' && repeat !== password) {
-                fail('Пароли не совпадают.')
+                fail('Пароли не совпадают')
                 ;(form.elements.namedItem('repeat') as HTMLInputElement)?.select()
                 return
             }
@@ -98,8 +104,11 @@ export function AuthPage({done}: { done: (token: string) => void }) {
                     )
                     break
                 case 'register':
-                    if (!agreed || !passwordRules.every(([, rule]) => rule.test(password))) return
-                    await send('register')
+                    if (!access?.registration || !validLogin || !agreed || !passwordRules.every(([, rule]) => rule.test(password))) return
+                    if (local) {
+                        const result = await submit<{access_token:string}>('/auth/register', {username: mail, password})
+                        done(result.access_token)
+                    } else await send('register')
                     break
                 case 'register-code':
                     done(
@@ -125,7 +134,7 @@ export function AuthPage({done}: { done: (token: string) => void }) {
                 case 'new-password':
                     await submit('/auth/reset', {token, password})
                     change('login')
-                    fail('Пароль сменён. Войдите с новым паролем')
+                    fail('Пароль сменён — войдите с новым паролем')
                     break
             }
         } catch (e) {
@@ -140,20 +149,20 @@ export function AuthPage({done}: { done: (token: string) => void }) {
 
     const mailField = (
         <Field
-            label="Ваш e-mail"
-            name="email"
-            type="email"
+            label={local ? 'Логин' : 'Ваш e-mail'}
+            name={local ? 'username' : 'email'}
+            type={local || step === 'login' ? 'text' : 'email'}
             value={email}
             set={setEmail}
-            autoComplete="email"
-            maxLength={254}
+            autoComplete={local || step === 'login' ? 'username' : 'email'}
+            maxLength={local && step === 'register' ? 32 : 254}
         />
     )
     const passwordFields = (
         <>
             <Field
                 name="password"
-                accessory={step === 'login' ? link('reset-email', 'Забыли пароль?') : undefined}
+                accessory={step === 'login' && access?.recovery ? link('reset-email', 'Забыли пароль?') : undefined}
                 label={step === 'new-password' ? 'Новый пароль' : 'Пароль'}
                 type="password"
                 autoComplete={step === 'login' ? 'current-password' : 'new-password'}
@@ -205,20 +214,27 @@ export function AuthPage({done}: { done: (token: string) => void }) {
     return (
         <main className="entryScreen">
             <EntryBackdrop/>
-            <div className="entryBrand">
-                <Mark/> OpenLife X НЕШТАТ
-            </div>
+            <a className="entryBrand" href="/">
+                <Mark/> OpenLife
+            </a>
             <section className="entryCard">
                 {(step === 'register' || step === 'login') && <p className="mobile-entry-caption">
-                    {step === 'register' ? 'Регистрация · Шаг 1 из 2' : 'Личный кабинет'}
+                    {step === 'register' ? (local ? 'Регистрация' : 'Регистрация · Шаг 1 из 2') : 'Личный кабинет'}
                 </p>}
                 <AnimatePresence mode="wait" initial={false}>
-                    {step === 'login' ? (
+                    {(step === 'register' && access?.registration === false) ||
+                    (step === 'reset-email' && access?.recovery === false) ? (
+                        <div className="entryMode" key="unavailable">
+                            <h1>{step === 'register' ? 'Регистрация закрыта' : 'Восстановление недоступно'}</h1>
+                            <p className="entrySub">Обратитесь к администратору сервера</p>
+                            {link('login', 'Вернуться к входу')}
+                        </div>
+                    ) : step === 'login' ? (
                         <LoginForm
                             key={step}
                             {...controls}
                             ready={!!mail && !!password}
-                            bottom={
+                            bottom={access?.registration === false ? <a href="/contact">Как получить доступ</a> :
                                 <span className="entryPair">
                                     <span className="entryHint">Нет аккаунта?</span>
                                     {link('register', 'Создать аккаунт')}
@@ -233,9 +249,10 @@ export function AuthPage({done}: { done: (token: string) => void }) {
                             key={step}
                             {...controls}
                             verifying={verifying}
+                            local={local}
                             email={mail}
                             cancel={() => change('register')}
-                            ready={verifying ? code.length === 6 : agreed && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail) && passwordRules.every(([, rule]) => rule.test(password))}
+                            ready={verifying ? code.length === 6 : !!access?.registration && agreed && validLogin && passwordRules.every(([, rule]) => rule.test(password))}
                             bottom={
                                 verifying
                                     ? null
@@ -263,7 +280,7 @@ export function AuthPage({done}: { done: (token: string) => void }) {
                                     <label className="entryConsent"><input type="checkbox" required checked={agreed}
                                                                            onChange={e => setAgreed(e.target.checked)}/>
                                         <span>Я принимаю <a href="/terms" target="_blank" rel="noreferrer">условия использования</a> и ознакомлен с <a
-                                            href="/privacy-policy" target="_blank" rel="noreferrer">политикой конфиденциальности</a>.</span>
+                                            href="/privacy-policy" target="_blank" rel="noreferrer">политикой конфиденциальности</a></span>
                                     </label>
                                 </>
                             )}

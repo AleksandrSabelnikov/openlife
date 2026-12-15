@@ -264,7 +264,7 @@ export function ProcessingTimeline({ activity, variant = 'expanded', actions }: 
               >
                 <div className="tl-log-inner">
                   {activity.events.length === 0
-                    ? <p className="muted">Событий пока нет.</p>
+                    ? <p className="muted">Событий пока нет</p>
                     : activity.events.map(e => (
                       <p key={e.sequence} className="tl-log-row">
                         <time>{new Date(e.at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</time>

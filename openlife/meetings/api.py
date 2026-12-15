@@ -193,10 +193,36 @@ def dashboard(user: Owner, session: DB):
 
 
 @router.get("/tasks")
-def all_tasks(user: Owner, session: DB, offset: int = Query(0, ge=0)):
+def all_tasks(
+    user: Owner,
+    session: DB,
+    offset: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=100),
+    scope: Literal["all", "open", "overdue", "done"] = "all",
+    q: str = Query("", max_length=120),
+    today: date | None = None,
+):
+    stmt = task_query(user).add_columns(Meeting.version, Meeting.edits)
+    if scope == "open":
+        stmt = stmt.where(Task.status.in_(["suggested", "accepted", "in_progress"]))
+    elif scope == "overdue":
+        stmt = stmt.where(
+            Task.status.in_(["accepted", "in_progress"]), Task.deadline < (today or date.today())
+        )
+    elif scope == "done":
+        stmt = stmt.where(Task.status == "done")
+    if q.strip():
+        stmt = stmt.where(
+            or_(
+                Task.description.icontains(q.strip(), autoescape=True),
+                Task.assignee.icontains(q.strip(), autoescape=True),
+                Recording.title.icontains(q.strip(), autoescape=True),
+            )
+        )
     return [
         {
             "id": t.id,
+            "version": version,
             "text": t.description,
             "status": t.status,
             "deadline": t.deadline,
@@ -208,12 +234,8 @@ def all_tasks(user: Owner, session: DB, offset: int = Query(0, ge=0)):
             "title": title,
             "coassignees": edits.get("task:" + str(t.id), {}).get("coassignees", []),
         }
-        for t, s, title, edits in session.execute(
-            task_query(user)
-            .add_columns(Meeting.edits)
-            .order_by(Task.deadline.asc().nulls_last(), Task.id)
-            .offset(offset)
-            .limit(100)
+        for t, s, title, version, edits in session.execute(
+            stmt.order_by(Task.deadline.asc().nulls_last(), Task.id).offset(offset).limit(limit)
         )
     ]
 

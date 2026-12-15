@@ -59,7 +59,7 @@ test('pick a recording once, then review and submit it without a second picker',
   await lang.selectOption({label: 'Русский'})
   await expect(lang).toHaveValue('ru')
   await next.click()
-  await expect(page.getByRole('heading', {name: 'Всё готово к обработке.'})).toBeVisible()
+  await expect(page.getByRole('heading', {name: 'Всё готово к обработке'})).toBeVisible()
   await expect(page.getByText('meeting.wav', {exact: false})).toBeVisible()
   await expect(page.locator('input[type=file]')).toHaveCount(0)
   await expect(page.getByText('Участники уведомлены о записи и обработке')).toHaveCount(0)

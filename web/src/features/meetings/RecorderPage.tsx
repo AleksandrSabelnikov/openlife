@@ -33,6 +33,7 @@ export function RecorderPage({token, onOpenRecorded}: { token: string; onOpenRec
     const waveRef = useRef<VoiceWave | null>(null)
     const [permitted, setPermitted] = useState(false)
     const [audioUrl, setAudioUrl] = useState('')
+    const review = useRef<HTMLAudioElement>(null)
     useEffect(() => {
         if (!snap.preview) {setAudioUrl(''); return}
         const url = URL.createObjectURL(snap.preview)
@@ -116,9 +117,9 @@ export function RecorderPage({token, onOpenRecorded}: { token: string; onOpenRec
             : snap.state === 'recording' ? 'Запись идёт'
                 : 'Передача на сервер'
     const actionDesc = snap.state === 'idle'
-        ? (insecure ? 'Браузер отдал микрофон только по localhost или HTTPS. Откройте OpenLife по одному из этих адресов.'
-            : starting ? 'Разрешите доступ в браузере.' : 'Нажмите «Начать запись», когда участники будут готовы.')
-        : snap.state === 'review' ? 'Прослушайте запись перед отправкой.' : snap.state === 'paused' ? 'Микрофон на паузе. Нажмите «Продолжить», чтобы снова записывать звук.'
+        ? (insecure ? 'Для записи с микрофона откройте OpenLife через localhost или HTTPS'
+            : starting ? 'Разрешите доступ в браузере' : 'Нажмите «Начать запись», когда участники будут готовы')
+        : snap.state === 'review' ? 'Прослушайте запись перед отправкой' : snap.state === 'paused' ? 'Микрофон на паузе — нажмите «Продолжить», чтобы снова записывать звук'
             : snap.state === 'recording' ? (silent ? 'Речь пока не обнаружена — запись продолжается' : 'Волна реагирует на ваш голос')
                 : snap.progress != null ? `Отправлено ${snap.progress}%` : 'Собираем файл…'
 
@@ -127,8 +128,8 @@ export function RecorderPage({token, onOpenRecorded}: { token: string; onOpenRec
     return (
         <section className="record-room">
             <div className="page-intro"><span className="kicker">ЗАПИСЬ</span>
-                <h1>Записать разговор<span className="dot">.</span></h1>
-                <p className="muted">Запишите встречу, чтобы получить текст и протокол.</p></div>
+                <h1>Записать разговор</h1>
+                <p className="muted">Запишите встречу, чтобы получить текст и протокол</p></div>
 
             <ProcessingPrefs token={token} onReady={setPermitted}/>
             <div className="recorder-card" data-state={snap.state}>
@@ -182,16 +183,14 @@ export function RecorderPage({token, onOpenRecorded}: { token: string; onOpenRec
                     </div>
                     {insecure && snap.state === 'idle' && (
                         <p className="rec-insecure" role="alert">
-                            С этого адреса (обычный HTTP в локальной сети) браузер не отдаёт микрофон —
-                            это ограничение браузера, а не OpenLife. Запись работает по
-                            <code>localhost</code> или по HTTPS: например, откройте
+                            В локальной сети браузер блокирует микрофон по HTTP — откройте
                             <code>http://localhost:8080</code> через SSH-туннель
-                            <code>ssh -L 8080:127.0.0.1:8080 &lt;сервер&gt;</code>.
+                            <code>ssh -L 8080:127.0.0.1:8080 &lt;сервер&gt;</code>
                         </p>
                     )}
                     {offline && (busy || snap.state === 'uploading') && (
                         <p className="rec-offline" aria-live="polite">Связь
-                            прервалась. {busy ? 'Запись продолжается локально.' : 'Загрузка продолжится, когда появится сеть.'}</p>
+                            прервалась — {busy ? 'запись продолжается локально' : 'загрузка продолжится, когда появится сеть'}</p>
                     )}
                     {snap.state === 'uploading' && snap.progress != null && (
                         <progress value={snap.progress} max={100} aria-label="Прогресс передачи"/>
@@ -232,7 +231,9 @@ export function RecorderPage({token, onOpenRecorded}: { token: string; onOpenRec
                             }} disabled={snap.state === 'paused'}>
                                 <Icon name="flag" size={16}/> Отметить момент
                             </motion.button>
-                            <motion.button className="ghost" {...tap} onClick={() => recorder.cancel()}>
+                            <motion.button className="ghost" {...tap} onClick={() => {
+                                if (window.confirm('Остановить и удалить эту запись вместе с отметками?')) recorder.cancel()
+                            }}>
                                 <Icon name="close" size={16}/> Отменить запись
                             </motion.button>
                         </div>
@@ -261,8 +262,8 @@ export function RecorderPage({token, onOpenRecorded}: { token: string; onOpenRec
                         <p role="status"
                            style={{textAlign: 'center'}}>{snap.progress !== null && snap.progress !== undefined ? `Передача · ${snap.progress}%` : 'Собираем файл…'}</p>
                         {snap.uncertain &&
-                            <p className="muted" style={{textAlign: 'center'}}>Связь прервалась. Файл сохранён
-                                локально.</p>}
+                            <p className="muted" style={{textAlign: 'center'}}>Связь прервалась — файл сохранён
+                                локально</p>}
                     </div>
                 )}
 
@@ -270,7 +271,7 @@ export function RecorderPage({token, onOpenRecorded}: { token: string; onOpenRec
 
                 {(busy || (snap.state === 'review' && snap.text)) && <section>
                     <h3>Предварительная расшифровка</h3>
-                    <p aria-live="polite">{snap.text || 'Здесь появится текст разговора.'}</p>
+                    <p aria-live="polite">{snap.text || 'Здесь появится текст разговора'}</p>
                     {busy && snap.captionStatus && <small>{snap.captionStatus}</small>}
                 </section>}
                 {snap.state === 'review' && snap.preview && (
@@ -279,18 +280,26 @@ export function RecorderPage({token, onOpenRecorded}: { token: string; onOpenRec
                         <p className="muted" style={{textAlign: 'center'}}>
                             Аудиозапись встречи · {fmtBytes(snap.preview.size)}
                         </p>
-                        {audioUrl && <><audio controls src={audioUrl} aria-label="Запись встречи"/>
+                        {audioUrl && <><audio ref={review} controls src={audioUrl} aria-label="Запись встречи"/>
+                            {snap.marks.length > 0 && <div className="rec-review-marks">
+                                {snap.marks.map((mark, i) => <button key={i} onClick={() => {
+                                    if (review.current) review.current.currentTime = mark.at
+                                }}><time>{fmtClock(mark.at)}</time>{mark.label || 'Важный момент'}</button>)}
+                            </div>}
                             <a href={audioUrl} download={`Встреча.${snap.preview.type.includes('mp4') ? 'm4a' : snap.preview.type.includes('ogg') ? 'ogg' : 'webm'}`}>Скачать аудиофайл</a></>}
                         <div className="rec-controls">
                             <button className="solid" disabled={!permitted} onClick={() => void recorder.retryPending()}>Сформировать протокол
                             </button>
-                            <button onClick={() => void recorder.discardPending()}>Удалить</button>
+                            <button onClick={() => {
+                                if (window.confirm('Удалить локальную запись и все её отметки?')) void recorder.discardPending()
+                            }}>Удалить</button>
                         </div>
                     </div>
                 )}
 
                 <p className="rec-footnote muted">
-                    {permitted ? 'Во время записи фрагменты аудио отправляются на сервер распознавания. Текст появляется по ходу разговора.' : 'Можно записать звук локально. Для расшифровки разрешите обработку перед началом записи.'} Протокол формируется только после вашей отправки.
+                    {permitted ? 'Во время записи фрагменты аудио отправляются на сервер распознавания — текст появляется по ходу разговора' : 'Можно записать звук локально — для расшифровки разрешите обработку перед началом записи'}
+                    <br/>Протокол формируется только после отправки записи
                 </p>
             </div>
 

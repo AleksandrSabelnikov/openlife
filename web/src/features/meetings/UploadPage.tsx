@@ -18,20 +18,20 @@ type Template = {
 }
 
 const errors: Record<string, string> = {
-    invalid_credentials: 'Проверьте почту и пароль.',
-    registration_conflict: 'Этот адрес уже зарегистрирован.',
-    registration_disabled: 'Регистрация закрыта.',
-    audio_too_large: 'Файл превышает допустимый размер.',
-    prepared_audio_too_large: 'Подготовленная запись превышает лимит.',
-    processing_consent_required: 'Разрешите обработку аудио перед отправкой.',
-    audio_too_long: 'Запись длиннее допустимого. Разделите её на части.',
-    invalid_audio: 'Не удалось прочитать аудио. Проверьте формат файла.',
-    no_decodable_audio: 'В файле нет поддерживаемой звуковой дорожки.',
-    unsupported_media_type: 'Формат файла не поддерживается.',
-    invalid_meeting_upload: 'Проверьте поля формы и файлы.',
-    idempotency_key_conflict: 'Файл уже отправлялся. Откройте предыдущую запись.',
-    media_preparation_busy: 'Сервер занят подготовкой другой записи. Повторите через минуту.',
-    recording_not_ready: 'Выбранная запись ещё не готова.',
+    invalid_credentials: 'Проверьте логин и пароль',
+    registration_conflict: 'Этот адрес уже зарегистрирован',
+    registration_disabled: 'Регистрация закрыта',
+    audio_too_large: 'Файл превышает допустимый размер',
+    prepared_audio_too_large: 'Подготовленная запись превышает лимит',
+    processing_consent_required: 'Разрешите обработку аудио перед отправкой',
+    audio_too_long: 'Запись длиннее допустимого — разделите её на части',
+    invalid_audio: 'Не удалось прочитать аудио — проверьте формат файла',
+    no_decodable_audio: 'В файле нет поддерживаемой звуковой дорожки',
+    unsupported_media_type: 'Формат файла не поддерживается',
+    invalid_meeting_upload: 'Проверьте поля формы и файлы',
+    idempotency_key_conflict: 'Файл уже отправлялся — откройте предыдущую запись',
+    media_preparation_busy: 'Сервер занят подготовкой другой записи — повторите через минуту',
+    recording_not_ready: 'Выбранная запись ещё не готова',
 }
 
 const STEPS = ['Детали', 'Участники и анализ', 'Обработка']
@@ -76,7 +76,7 @@ function FileDetails({file, index}: {file: File; index: number}) {
         return dispose
     }, [file])
     return <div className="upload-file-details">
-        <strong>{index + 1}. {file.name}</strong>
+        <strong>{index + 1} · {file.name}</strong>
         <small className="muted">{file.name.split('.').pop()?.toUpperCase()} · {file.size < 1048576
             ? `${Math.ceil(file.size / 1024)} КиБ` : fmtBytes(file.size)} · {duration}</small>
     </div>
@@ -115,7 +115,7 @@ export function UploadPage({token, initialFiles = []}: {
     const [pct, setPct] = useState<number | null>(null)
     const [transferInfo, setTransferInfo] = useState('')
     const [drag, setDrag] = useState(false)
-    const [err, fail] = useState(initialFiles.length !== files.length ? 'Проверьте файлы: принимаются до 12 непустых записей поддерживаемого формата.' : '')
+    const [err, fail] = useState(initialFiles.length !== files.length ? 'Проверьте файлы: принимаются до 12 непустых записей поддерживаемого формата' : '')
     const [notice, inform] = useState('')
     const [revision, refresh] = useState(0)
     const input = useRef<HTMLInputElement>(null)
@@ -151,7 +151,7 @@ export function UploadPage({token, initialFiles = []}: {
                 if (!c.signal.aborted) setTemplates(t.filter(item => item.builtin))
             })
             .catch(() => {
-                if (!c.signal.aborted) setDataErr('Не удалось загрузить шаблоны протокола.')
+                if (!c.signal.aborted) setDataErr('Не удалось загрузить шаблоны протокола')
             })
         return () => c.abort()
     }, [token, revision, id])
@@ -166,13 +166,13 @@ export function UploadPage({token, initialFiles = []}: {
         if (inflight.current) return
         const bad = incoming.filter(f => !AUDIO_EXT.test(f.name) || !f.size)
         if (bad.length) {
-            fail('Выберите непустые аудио- или видеофайлы поддерживаемого формата.');
+            fail('Выберите непустые аудио- или видеофайлы поддерживаемого формата');
             return
         }
         fail('')
         setFiles(prev => {
             const next = [...prev, ...incoming]
-            if (next.length > 12) fail('Не больше 12 файлов в одной встрече.')
+            if (next.length > 12) fail('Не больше 12 файлов в одной встрече')
             return next.slice(0, 12)
         })
         key.current = makeId()
@@ -234,7 +234,7 @@ export function UploadPage({token, initialFiles = []}: {
                     setProtocolConsent(cfg)
                     setEnableAutoProtocol(false)
                 } catch {
-                    if (!c.signal.aborted) fail('Не удалось сохранить согласие на автоматический протокол. Попробуйте ещё раз.')
+                    if (!c.signal.aborted) fail('Не удалось сохранить согласие на автоматический протокол — попробуйте ещё раз')
                     return
                 }
             }
@@ -250,14 +250,14 @@ export function UploadPage({token, initialFiles = []}: {
                 setTransferInfo(`${fmtBytes(loaded)} из ${fmtBytes(total)}${estimate}`)
             })
             if (r.reused || r.status === 'ready') {
-                toast(r.status === 'ready' ? 'Эта запись уже расшифрована. Открываем ваш протокол.'
-                    : 'Такая запись уже есть. Открываем её карточку.')
+                toast(r.status === 'ready' ? 'Эта запись уже расшифрована — открываем ваш протокол'
+                    : 'Такая запись уже есть — открываем её карточку')
                 navigate(`/app/conversations/${r.id}`)
             } else received(r)
         } catch (e) {
             if (e instanceof DOMException && e.name === 'AbortError') { /* cancelled by the user */
-            } else if (e instanceof Error && e.message === 'network') fail('Связь прервана. Повторите отправку — повторный запрос безопасен.')
-            else fail(errors[e instanceof Error ? e.message : ''] ?? (e instanceof Error && e.message.startsWith('Достигнут лимит:') ? e.message : 'Файл не принят. Проверьте формат и попробуйте ещё раз.'))
+            } else if (e instanceof Error && e.message === 'network') fail('Связь прервана — файл можно безопасно отправить ещё раз')
+            else fail(errors[e instanceof Error ? e.message : ''] ?? (e instanceof Error && e.message.startsWith('Достигнут лимит:') ? e.message : 'Файл не принят — проверьте формат и попробуйте ещё раз'))
         } finally {
             inflight.current = null
             if (alive.current) setPct(null)
@@ -322,7 +322,7 @@ export function UploadPage({token, initialFiles = []}: {
                 </div>}
             </div>
         ))}
-        {overLimit && <p role="alert">Файлы превышают допустимый размер загрузки.</p>}
+        {overLimit && <p role="alert">Файлы превышают допустимый размер загрузки</p>}
     </>
 
     const templatePicker = <label style={F_LABEL}>Шаблон протокола
@@ -337,11 +337,11 @@ export function UploadPage({token, initialFiles = []}: {
     </label>
     const autoProtocolOption = analysis && permitted && Boolean(protocolConsent?.external_consent_scope) && (
         protocolConsent?.auto_protocol
-            ? <p className="muted small">После расшифровки протокол сформируется автоматически.</p>
+            ? <p className="muted small">После расшифровки протокол сформируется автоматически</p>
             : <label className="consent-check">
                 <input type="checkbox" checked={enableAutoProtocol} disabled={transferring}
                        onChange={e => setEnableAutoProtocol(e.target.checked)}/>
-                Разрешаю передавать стенограммы новых записей настроенной AI-модели для автоматического протокола.
+                Разрешаю передавать стенограммы новых записей настроенной AI-модели для автоматического протокола
             </label>
     )
 
@@ -349,7 +349,7 @@ export function UploadPage({token, initialFiles = []}: {
         <div className="meeting-wizard">
             {!id && <>
                 {!advanced ? <>
-                    <div className="page-intro"><span className="kicker">НОВАЯ ВСТРЕЧА</span><h1>Расшифровать запись<span className="dot">.</span></h1></div>
+                    <div className="page-intro"><span className="kicker">НОВАЯ ВСТРЕЧА</span><h1>Расшифровать запись</h1></div>
                     <section className="wiz-form">
                         {fileList}
                          {!transferring && filePicker}
@@ -364,8 +364,7 @@ export function UploadPage({token, initialFiles = []}: {
                     </section>
                 </> : <>
                 <div className="page-intro"><span className="kicker">НОВАЯ ВСТРЕЧА</span>
-                    <h1 key={step} className="wiz-slide">{['Детали встречи', 'Участники и анализ', 'Всё готово к обработке'][step]}<span
-                        className="dot">.</span>
+                    <h1 key={step} className="wiz-slide">{['Детали встречи', 'Участники и анализ', 'Всё готово к обработке'][step]}
                     </h1></div>
                 <nav className="wiz-steps" aria-label="Шаги создания встречи">
                     {STEPS.map((l, i) => <span key={l} aria-current={i === step ? 'step' : undefined}
@@ -429,7 +428,7 @@ export function UploadPage({token, initialFiles = []}: {
                             <button disabled={transferring} onClick={() => setPersonModal(true)}>Добавить участника
                             </button>
                         </div>
-                        <p className="muted small">Имена сопоставляются с голосами вручную после распознавания.</p>
+                        <p className="muted small">Имена сопоставляются с голосами вручную после распознавания</p>
                         <label className="consent-check"><input type="checkbox" checked={analysis}
                                                                 onChange={e => setAnalysis(e.target.checked)}/>Выделять
                             решения и предлагать поручения</label>
@@ -461,7 +460,7 @@ export function UploadPage({token, initialFiles = []}: {
                 )}
                 </>}
                  {(dataErr || err || overLimit) && <p className="error" role="alert">
-                    {overLimit ? 'Файлы превышают допустимый размер.' : err || dataErr}
+                    {overLimit ? 'Файлы превышают допустимый размер' : err || dataErr}
                      {(err || dataErr) && <button onClick={() => {
                         fail('');
                         refresh(n => n + 1)
@@ -497,7 +496,7 @@ function PersonForm({close, save}: { close: () => void; save: (p: Person) => voi
     function submit(e: React.FormEvent) {
         e.preventDefault()
         if (!v.first.trim()) {
-            setErr('Укажите имя участника.');
+            setErr('Укажите имя участника');
             return
         }
         save(v);
@@ -568,7 +567,7 @@ function JobPanel({title, activity, ready, onOpen, onCollapse}: {
     const a = activity.snapshot
     const stage = a?.events.at(-1)?.stage ?? a?.record.status ?? ''
     const finished = !!a && terminal(a.record.status)
-    const label = !a ? 'Файл принят. Получаем статус обработки…'
+    const label = !a ? 'Файл принят — получаем статус обработки…'
         : ready ? 'Расшифровка готова'
             : finished || a.cancel_requested ? describe(a) : meetingStatuses[stage] ?? describe(a)
     return (
@@ -578,15 +577,15 @@ function JobPanel({title, activity, ready, onOpen, onCollapse}: {
                  <h2>{a?.record.title || title}</h2></div>
             </div>
             <p role="status"><strong>{label}</strong></p>
-            {!finished && <p className="muted">Можно уйти со страницы. Обработка продолжится, а статус останется в карточке встречи.</p>}
+            {!finished && <p className="muted">Можно уйти со страницы — обработка продолжится, а статус останется в карточке встречи</p>}
             {(activity.connection === 'offline' || activity.connection === 'reconnecting') &&
-                <p>Связи нет. Показан последний известный статус.</p>}
+                <p>Связи нет — показан последний известный статус</p>}
             {a?.record.error_code &&
-                <p className="error">{errors[a.record.error_code] ?? 'Обработка не завершена.'}</p>}
+                <p className="error">{errors[a.record.error_code] ?? 'Обработка не завершена'}</p>}
             {a?.record.status === 'failed' &&
-                <p>Запись осталась в «Разговорах». Повторите обработку — загружать файл заново не нужно.</p>}
+                <p>Повторите обработку без новой загрузки — запись осталась в «Разговорах»</p>}
             {a?.record.status === 'upload_failed' &&
-                <p>Загрузка прервалась. Выберите исходный файл и отправьте его ещё раз.</p>}
+                <p>Загрузка прервалась — выберите исходный файл и отправьте его ещё раз</p>}
             {a?.record.status === 'queued' && <button disabled={Boolean(activity.pending || a.cancel_requested)}
                                                       onClick={() => void activity.act('cancel')}>Остановить
                 обработку</button>}

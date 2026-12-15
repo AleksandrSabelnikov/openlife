@@ -29,7 +29,7 @@ export function MemoryPage({token}: { token: string }) {
                 if (!c.signal.aborted) {
                     setRows([]);
                     setLoaded(true);
-                    setErr('Не удалось открыть память. Проверьте соединение.')
+                    setErr('Не удалось открыть память — проверьте соединение')
                 }
             })
         return () => c.abort()
@@ -44,7 +44,7 @@ export function MemoryPage({token}: { token: string }) {
             setEdit(undefined);
             refresh(n => n + 1)
         } catch {
-            setErr('Не удалось сохранить наблюдение.')
+            setErr('Не удалось сохранить наблюдение')
         } finally {
             setBusyId('')
         }
@@ -58,7 +58,7 @@ export function MemoryPage({token}: { token: string }) {
             await request<void>(`/memories/${id}`, token, {method: 'DELETE'});
             refresh(n => n + 1)
         } catch {
-            setErr('Не удалось удалить наблюдение.')
+            setErr('Не удалось удалить наблюдение')
         } finally {
             setBusyId('')
         }
@@ -68,8 +68,8 @@ export function MemoryPage({token}: { token: string }) {
         <section aria-label="Раздел «Память»">
             <div className="page-intro">
                 <span className="kicker">ПАМЯТЬ</span>
-                <h1>Память<span className="dot">.</span></h1>
-                <p className="muted">Наблюдения, извлечённые из ваших расшифровок. Их можно поправить или удалить.</p>
+                <h1>Память</h1>
+                <p className="muted">Наблюдения, извлечённые из ваших расшифровок — их можно поправить или удалить</p>
             </div>
             {err && <ErrorState title={err} onRetry={() => refresh(n => n + 1)}/>}
             {loaded && !err && (rows.length ? rows.map(m => (
@@ -108,12 +108,12 @@ export function MemoryPage({token}: { token: string }) {
                         .then(list => setRelated(old => ({
                             ...old,
                             [m.id]: list
-                        }))).catch(() => setErr('Не удалось получить связанные воспоминания.'))}>Связанные воспоминания
+                        }))).catch(() => setErr('Не удалось получить связанные воспоминания'))}>Связанные воспоминания
                     </button>
                     {related[m.id] && <ul>{related[m.id].length ? related[m.id].map(r => <li key={r.id}>
                         <button
                             onClick={() => navigate(`/app/conversations/${r.source.recording_id}?tab=transcript&t=${r.source.start}`)}>{r.summary} · {fmtClock(r.source.start)}</button>
-                    </li>) : <li>Связанные фрагменты не найдены.</li>}</ul>}
+                    </li>) : <li>Связанные фрагменты не найдены</li>}</ul>}
                     {edit !== m.id && <div className="line-actions row-actions">
                         <button onClick={() => {
                             setEdit(m.id);
@@ -124,7 +124,7 @@ export function MemoryPage({token}: { token: string }) {
                     </div>}
                 </article>
             )) : <EmptyState icon="memory" title="Пока нет наблюдений">
-                На вкладке «Расшифровка» выберите реплику и нажмите «Подтвердить для памяти».
+                На вкладке «Расшифровка» выберите реплику и нажмите «Подтвердить для памяти»
             </EmptyState>)}
         </section>
     )

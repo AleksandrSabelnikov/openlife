@@ -4,7 +4,7 @@ OpenLife's Apache-2.0 license does not relicense third-party software, media, fo
 
 | Material | Origin and terms |
 |---|---|
-| Interface fonts | Inter, JetBrains Mono and Manrope: SIL Open Font License 1.1. The license texts are in `web/public/fonts/`. |
+| Interface fonts | Inter, JetBrains Mono, Manrope and [Geist](https://github.com/vercel/geist-font) via Fontsource: SIL Open Font License 1.1. The license texts are in `web/public/fonts/`. |
 | Telephone video and poster | MART PRODUCTION, Pexels. Attribution, source URL, license URL and edits: `web/public/video/rotary-call-source.txt`. Not Apache-licensed footage. |
 | Runtime and web client | Python distributions are pinned in `uv.lock`; npm packages and their license identifiers are in `web/package-lock.json`. Preserve upstream license texts when redistributing bundles and images. FFmpeg licensing depends on the distribution build, not the OpenLife license. |
 | Synthetic QA | Original text in `tests/evaluation/corpus.json`, generated via eSpeak NG + FFmpeg. Additional public test clips have separate upstream sources in `scripts/fetch-test-audio.sh`; they are not shipped in the application. |

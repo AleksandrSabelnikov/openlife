@@ -1,14 +1,9 @@
-# uv is fetched from the pinned GitHub release because ghcr.io intermittently
-# denies anonymous token pulls (2026-11-29); same pinned version as the old image.
+# Use the native Linux wheel on amd64 and arm64, including Apple Silicon Docker.
 FROM python:3.12-slim-bookworm AS uv
-RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates \
-    && curl -fsSL --retry 3 \
-        https://github.com/astral-sh/uv/releases/download/0.11.5/uv-x86_64-unknown-linux-gnu.tar.gz -o /tmp/uv.tar.gz \
-    && tar -xzf /tmp/uv.tar.gz -C /tmp uv-x86_64-unknown-linux-gnu/uv \
-    && mv /tmp/uv-x86_64-unknown-linux-gnu/uv /uv && chmod +x /uv \
-    && rm -f /tmp/uv.tar.gz && rm -rf /var/lib/apt/lists/*
+RUN printf '%s\n' 'uv==0.11.5 --hash=sha256:8fb1b7cedbe6e6f60e08cdd7aa64dcbd29ae4712089fbaab15dc2a8e8f243c4f --hash=sha256:8d0e40e5216714c8f5a502b27282c5f0bbf7994ae4d09fb09a728a2fe8f74799 --hash=sha256:eeadc114cc6c076f93526e89f70323865568f2b46c3209d731e7e6496ad5bc31' > /tmp/uv.txt \
+    && pip install --no-cache-dir --require-hashes --only-binary=:all: -r /tmp/uv.txt
 FROM python:3.12-slim-bookworm AS backend
-COPY --from=uv /uv /usr/local/bin/uv
+COPY --from=uv /usr/local/bin/uv /usr/local/bin/uv
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
     && useradd -m -u 10001 openlife

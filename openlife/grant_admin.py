@@ -11,12 +11,12 @@ from .models import User
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("email")
-    email = parser.parse_args().email.strip().casefold()
+    parser.add_argument("login")
+    login = parser.parse_args().login.strip().casefold()
     with Session(engine()) as session, session.begin():
-        user = session.scalar(select(User).where(User.email == email, User.email_verified.is_(True)))
-        if user is None:
-            raise SystemExit("Подтверждённый аккаунт не найден")
+        user = session.scalar(select(User).where(User.email == login))
+        if user is None or ("@" in login and not user.email_verified):
+            raise SystemExit("Аккаунт не найден или почта не подтверждена")
         user.is_admin = True
     print("Права администратора назначены")
 

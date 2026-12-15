@@ -21,7 +21,7 @@ function Counters({u}: { u: Usage }) {
         использовано {unit(k, u.used?.[k] ?? 0)}, в обработке {unit(k, u.reserved?.[k] ?? 0)}, осталось {unit(k, n)}
     </p>)}
         {u.resets_at &&
-            <small>Месячные лимиты обновятся {u.resets_at} (UTC). Место освобождается при удалении записей.</small>}</>
+            <small>Месячные лимиты обновятся {u.resets_at} (UTC) — место освобождается при удалении записей</small>}</>
 }
 
 export function FreeUsage({token}: { token: string }) {
@@ -45,7 +45,7 @@ export function FreeUsage({token}: { token: string }) {
                 auto_protocol: autoProtocol
             })))
         } catch {
-            fail('Не удалось изменить согласие на обработку AI.')
+            fail('Не удалось изменить согласие на обработку AI')
         } finally {
             wait(false)
         }
@@ -54,7 +54,7 @@ export function FreeUsage({token}: { token: string }) {
     useEffect(() => {
         const c = new AbortController();
         void v2<Usage>(token, '/usage', {signal: c.signal}).then(set).catch(() => {
-            if (!c.signal.aborted) fail('Не удалось получить данные.')
+            if (!c.signal.aborted) fail('Не удалось получить данные')
         });
         return () => c.abort()
     }, [token])
@@ -71,7 +71,7 @@ export function FreeUsage({token}: { token: string }) {
             a.click();
             window.setTimeout(() => URL.revokeObjectURL(url), 60000)
         } catch {
-            fail('Не удалось скачать архив.')
+            fail('Не удалось скачать архив')
         } finally {
             wait(false)
         }
@@ -90,8 +90,8 @@ export function FreeUsage({token}: { token: string }) {
                        onChange={e => void changeConsent(e.target.checked)}/>
                 Автоматически формировать протокол после расшифровки
             </label>
-            <p className="muted small">Согласие на передачу стенограмм новых записей настроенной модели AI. Можно
-                отключить в любой момент.</p>
+            <p className="muted small">Согласие на передачу стенограмм новых записей настроенной модели AI — можно
+                отключить в любой момент</p>
         </>}
         <button disabled={busy} onClick={() => void download()}>Скачать мои данные</button>
         {err && <p role="alert">{err}</p>}</section>
@@ -121,14 +121,14 @@ export function FreeAdmin({token, users}: { token: string; users: AdminUser[] })
     const [mode, setMode] = useState(''), [owner, setOwner] = useState(''), [summary, setSummary] = useState<Summary>(), [resource, setResource] = useState(Object.keys(labels)[0])
     const [value, setValue] = useState('1'), [reason, setReason] = useState(''), [expires, setExpires] = useState(''), [revision, refresh] = useState(0), [err, fail] = useState(''), [busy, wait] = useState(false)
     useEffect(() => {
-        void v2<Usage>(token, '/usage').then(u => setMode(u.mode)).catch(() => fail('Нет данных о режиме.'))
+        void v2<Usage>(token, '/usage').then(u => setMode(u.mode)).catch(() => fail('Нет данных о режиме'))
     }, [token])
     useEffect(() => {
         if (mode !== 'cloud') return;
         const c = new AbortController();
         setSummary(undefined);
         void v2<Summary>(token, '/admin/free' + (owner ? '?owner=' + owner : ''), {signal: c.signal}).then(setSummary).catch(() => {
-            if (!c.signal.aborted) fail('Не удалось получить лимиты.')
+            if (!c.signal.aborted) fail('Не удалось получить лимиты')
         });
         return () => c.abort()
     }, [token, mode, owner, revision])
@@ -147,7 +147,7 @@ export function FreeAdmin({token, users}: { token: string; users: AdminUser[] })
             refresh(n => n + 1);
             setReason('')
         } catch {
-            fail('Изменение не сохранено. Проверьте поля и права.')
+            fail('Изменение не сохранено — проверьте поля и права')
         } finally {
             wait(false)
         }

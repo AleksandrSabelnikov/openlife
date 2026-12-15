@@ -1,9 +1,12 @@
-import {fmtRelDate, type Conversation} from '../../api'
+import {useState} from 'react'
+import {AudioLines, Clock3, Users, ListChecks} from 'lucide-react'
+import {fmtRelDate, v2, type Conversation} from '../../api'
+import {toast} from '../../toast-store'
 import {Icon} from '../../icons'
 import {navigate} from '../../router'
 import {stageName} from '../../activity'
 
-function fmtDurH(sec: number): string {
+export function fmtDurH(sec: number): string {
     const s = Math.round(sec)
     if (s < 60) return `${s} сек`
     const m = Math.round(s / 60)
@@ -13,7 +16,22 @@ function fmtDurH(sec: number): string {
     return rm ? `${h} ч ${rm} мин` : `${h} ч`
 }
 
-export function ConversationCard({c}: { c: Conversation }) {
+export function ConversationCard({c, token, onBookmark}: {
+    c: Conversation; token: string; onBookmark: (bookmarked: boolean) => void
+}) {
+    const [saving, setSaving] = useState(false)
+    async function toggle() {
+        setSaving(true)
+        try {
+            await v2(token, `/conversations/${c.id}/bookmark`, {method: c.bookmarked ? 'DELETE' : 'POST'})
+            onBookmark(!c.bookmarked)
+            toast(c.bookmarked ? 'Удалено из избранного' : 'Добавлено в избранное')
+        } catch {
+            toast('Не удалось обновить избранное', {kind:'error'})
+        } finally {
+            setSaving(false)
+        }
+    }
     const state: Record<string, string> = {
         ready: 'ready',
         queued: !c.phase || c.phase === 'queued' ? 'queued' : 'processing',
@@ -25,6 +43,7 @@ export function ConversationCard({c}: { c: Conversation }) {
     const url = `/app/conversations/${c.id}`
     return (
         <div className="conv-card">
+            <span className="conv-symbol" aria-hidden="true"><AudioLines size={21}/></span>
             <div className="conv-main">
                 <a className="conv-title" href={url} onClick={e => {
                     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
@@ -33,15 +52,15 @@ export function ConversationCard({c}: { c: Conversation }) {
                 }}>{c.title}</a>
                 <span className="conv-meta">
           <span>{fmtRelDate(c.recorded_at)}</span>
-                    {c.duration_seconds ? <span>{fmtDurH(c.duration_seconds)}</span> : null}
-                    {c.speakers ? <span>{c.speakers} спик.</span> : null}
-                    {c.tasks ? <span>{c.tasks} задач</span> : null}
+                    {c.duration_seconds ? <span><Clock3 size={13}/>{fmtDurH(c.duration_seconds)}</span> : null}
+                    {c.speakers ? <span aria-label={`Спикеров: ${c.speakers}`}><Users size={13}/>{c.speakers}</span> : null}
+                    {c.tasks ? <span aria-label={`Задач: ${c.tasks}`}><ListChecks size={14}/>{c.tasks}</span> : null}
         </span>
             </div>
             <div className="conv-side">
         <span className={`status-badge ${state[c.status] ?? 'processing'}`}>
           {c.phase ? stageName[c.phase] ?? 'Обработка' : ({
-              ready: 'Готов',
+              ready: 'Готово',
               failed: 'Ошибка обработки',
               upload_failed: 'Ошибка загрузки',
               cancelled: 'Остановлено',
@@ -51,7 +70,7 @@ export function ConversationCard({c}: { c: Conversation }) {
         </span>
                 {c.status === 'ready' && (
                     <span className="conv-quick">
-            <button className="icon-btn" aria-label="Прослушать" title="Прослушать"
+            <button className="icon-btn" aria-label="Расшифровка" title="Расшифровка и аудио"
                     onClick={() => navigate(`${url}?tab=transcript`)}><Icon name="play" size={14}/></button>
             <button className="icon-btn" aria-label="Протокол" title="Протокол"
                     onClick={() => navigate(`${url}?tab=minutes`)}><Icon name="memory" size={14}/></button>
@@ -59,7 +78,11 @@ export function ConversationCard({c}: { c: Conversation }) {
                     onClick={() => navigate(`${url}?tab=tasks`)}><Icon name="tasks" size={14}/></button>
           </span>
                 )}
-                {c.bookmarked && <Icon name="bookmark-filled" size={16}/>}
+                {c.status === 'ready' && <button className="icon-btn conv-bookmark" aria-pressed={c.bookmarked}
+                    aria-label={`${c.bookmarked ? 'Убрать из избранного' : 'В избранное'}: ${c.title}`}
+                    title={c.bookmarked ? 'Убрать из избранного' : 'В избранное'} disabled={saving} onClick={toggle}>
+                    <Icon name={c.bookmarked ? 'bookmark-filled' : 'bookmark'} size={18}/>
+                </button>}
             </div>
         </div>
     )

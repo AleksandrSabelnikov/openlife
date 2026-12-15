@@ -25,7 +25,7 @@ export class LiveCaptions {
             }
             ctx.createMediaStreamSource(stream).connect(node)
         } catch {
-            if (!this.stopped) this.update('', 'Предпросмотр недоступен. Запись звука продолжается.')
+            if (!this.stopped) this.update('', 'Предпросмотр недоступен — запись звука продолжается')
         }
     }
     pause() { if (this.ctx?.state === 'running') void this.ctx.suspend() }
@@ -46,7 +46,7 @@ export class LiveCaptions {
         this.frames = []
         if (this.controller.signal.aborted) return
         if (this.queue.length >= 3) {
-            this.update('', 'Распознавание отстаёт. Полная запись сохранится.')
+            this.update('', 'Распознавание отстаёт — полная запись сохранится')
             return
         }
         this.queue.push(blob)
@@ -62,7 +62,7 @@ export class LiveCaptions {
                 })
                 if (!this.controller.signal.aborted) this.update(text, '')
             } catch {
-                if (!this.controller.signal.aborted) this.update('', 'Не удалось распознать фрагмент. Аудио сохранено в записи.')
+                if (!this.controller.signal.aborted) this.update('', 'Не удалось распознать фрагмент — аудио сохранено в записи')
             }
         }
         this.sending = false

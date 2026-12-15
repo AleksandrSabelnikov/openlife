@@ -39,7 +39,8 @@ export function LoginForm(props: Props) {
     return <Form {...props} title="С возвращением!" action="Войти"/>
 }
 
-export function RegistrationForm({verifying, email, cancel, ...props}: Props & {
+export function RegistrationForm({verifying, email, cancel, local, ...props}: Props & {
+    local: boolean;
     verifying: boolean;
     email: string;
     cancel: () => void
@@ -52,7 +53,7 @@ export function RegistrationForm({verifying, email, cancel, ...props}: Props & {
         return () => el.close()
     }, [verifying])
     if (!verifying) return <Form {...props} title="Создайте аккаунт"
-                                 hint="Укажите почту и придумайте пароль. На следующем шаге мы попросим код из письма."
+                                 hint={local ? 'Логин от 3 до 32 символов: буквы, цифры, дефис и подчёркивание — начните с буквы или цифры' : 'Укажите почту и придумайте пароль — на следующем шаге мы попросим код из письма'}
                                  action="Зарегистрироваться"/>
     return <dialog ref={dialog} className="entryVerification" aria-label="Подтвердите почту"
                    onCancel={e => {
@@ -64,15 +65,15 @@ export function RegistrationForm({verifying, email, cancel, ...props}: Props & {
         </button>
         <p className="mobile-entry-caption">Регистрация · Шаг 2 из 2</p>
         <Form {...props} title="Подтвердите почту"
-              hint={`Мы отправили код на ${email}. Введите его, чтобы завершить регистрацию.`}
+              hint={`Введите код из письма на ${email}, чтобы завершить регистрацию`}
               action="Подтвердить и войти"/>
     </dialog>
 }
 
 const recovery = {
-    'reset-email': ['Забыли пароль?', 'Укажите почту — отправим код восстановления.', 'Получить код'],
-    'reset-code': ['Подтвердите код', 'Введите шестизначный код из письма.', 'Подтвердить код'],
-    'new-password': ['Новый пароль', 'Код подтверждён. Придумайте новый пароль.', 'Сменить пароль'],
+    'reset-email': ['Забыли пароль?', 'Укажите почту — отправим код восстановления', 'Получить код'],
+    'reset-code': ['Подтвердите код', 'Введите шестизначный код из письма', 'Подтвердить код'],
+    'new-password': ['Новый пароль', 'Код подтверждён — придумайте новый пароль', 'Сменить пароль'],
 } as const
 
 export function RecoveryForm({step, ...props}: Props & { step: keyof typeof recovery }) {

@@ -2,11 +2,23 @@ from datetime import date, datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
+from pydantic import AliasChoices, AwareDatetime, BaseModel, ConfigDict, Field, model_validator
+
+
+class PublicAccess(BaseModel):
+    registration: bool
+    recovery: bool
+    local_accounts: bool
+    contact: str | None
 
 
 class Credentials(BaseModel):
-    email: str = Field(max_length=254, pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
+    # Existing clients send email. Local logins occupy a disjoint namespace without @.
+    email: str = Field(
+        validation_alias=AliasChoices("email", "username"),
+        max_length=254,
+        pattern=r"^(?:[a-zA-Zа-яА-ЯёЁ0-9][a-zA-Zа-яА-ЯёЁ0-9_-]{2,31}|[^\s@]+@[^\s@]+\.[^\s@]+)$",
+    )
     password: str = Field(min_length=8, max_length=256)
     # Optional display name for registration; ignored on the login path.
     name: str | None = Field(default=None, max_length=80)

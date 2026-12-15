@@ -5,12 +5,15 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "demo": "vite --mode demo --host 127.0.0.1",
     "build": "tsc --noEmit && vite build",
+    "build:demo": "tsc --noEmit && vite build --mode demo && node -e \"const fs=require('node:fs');for(const name of ['fonts','favicon.svg'])fs.cpSync('public/'+name,'dist-demo/'+name,{recursive:true})\"",
     "test": "vitest run",
     "test:ui": "npm run build && OPENLIFE_UI_PREVIEW=1 playwright test",
     "smoke": "playwright test"
   },
   "dependencies": {
+    "@fontsource-variable/geist": "5.3.1",
     "lucide-react": "^1.84.0",
     "motion": "^14.14.0",
     "react": "^19.1.1",

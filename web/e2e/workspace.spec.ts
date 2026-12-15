@@ -43,15 +43,15 @@ test('conversation page = workspace: edit, protocol builder, speakers, history, 
   // Step 0: meeting details.
   await page.locator('input[type="file"]').setInputFiles(file)
   await page.getByRole('button', {name:'Настроить', exact:true}).click()
-  await expect(page.getByRole('heading', { name: 'Детали встречи.' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Детали встречи' })).toBeVisible()
   await page.getByLabel('Название').fill('QA Workspace')
   await page.getByRole('button', { name: 'Далее', exact: true }).click()
   // Step 1: participants and analysis (template list must load first).
-  await expect(page.getByRole('heading', { name: 'Участники и анализ.' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Участники и анализ' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Далее', exact: true })).toBeEnabled({ timeout: 15000 })
   await page.getByRole('button', { name: 'Далее', exact: true }).click()
   // Step 2: the recording.
-  await expect(page.getByRole('heading', { name: 'Всё готово к обработке.' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Всё готово к обработке' })).toBeVisible()
   await expect(page.locator('input[type="file"]')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Начать обработку' })).toBeEnabled({ timeout: 15000 })
   let id: string | undefined
@@ -126,7 +126,7 @@ test('conversation page = workspace: edit, protocol builder, speakers, history, 
     await expect(mapping).toBeVisible()
     await mapping.selectOption({ label: 'Ольга' })
     await page.getByRole('button', { name: 'Готово', exact:true }).click()
-    await expect(page.getByText('Проверка спикеров сохранена.')).toBeVisible()
+    await expect(page.getByText('Проверка спикеров сохранена')).toBeVisible()
     await page.screenshot({ path: `${shots}/4-speakers.png` })
 
     // History tab: the operations above are recorded.

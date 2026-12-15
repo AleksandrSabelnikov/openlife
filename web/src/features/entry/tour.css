@@ -1,0 +1,76 @@
+.mini-site .site-tour { grid-template-columns: minmax(0,.78fr) minmax(0,1.22fr); }
+.tour-options { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 20px; }
+.tour-options button {
+    min-height: 44px;
+    border: 1px solid var(--line);
+    padding: 8px 14px;
+    color: #484842;
+    border-radius: 6px;
+    font-size: 13px;
+}
+.tour-options button[aria-pressed=true] { color: #fff; background: #1a1b18; border-color: #1a1b18; }
+.mini-site button.tour-art {
+    display: grid;
+    position: relative;
+    width: 100%;
+    padding: 7%;
+    background: linear-gradient(145deg, #fafafa, #e6e6e8);
+    cursor: zoom-in;
+    border-radius: 16px;
+    border: 1px solid var(--line);
+}
+.mini-site .tour-art:focus-visible { outline: 2px solid var(--blue); }
+.tour-art img, .tour-view img { display: block; width: 100%; aspect-ratio: 1269 / 980; }
+.tour-art img { border-radius: 10px; box-shadow: 0 16px 40px #13142b40; }
+.tour-art > span {
+    position: absolute;
+    bottom: 12px;
+    right: 12px;
+    display: grid;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    background: white;
+    box-shadow: 0 3px 14px #13142b30;
+}
+.tour-view {
+    width: min(94vw, 1280px, (94dvh - 54px) * 1.295);
+    margin: auto;
+    background: #fdfcf9;
+    border: none;
+    border-radius: 12px;
+    padding: 0;
+    color: #1c1c19;
+}
+.tour-view::backdrop { background: #101117bf; backdrop-filter: blur(7px); }
+.tour-bar, .site-code > div { display: flex; align-items: center; padding: 4px 8px 4px 16px; }
+.tour-bar span, .site-code span { margin-right: auto; font-size: 13px; }
+.tour-bar button, .site-code button { min-width: 44px; min-height: 44px; justify-content: center; padding: 0; }
+.mini-site .install-docs { margin-top: 20px; font-size: 14px; color: var(--blue); }
+.install-guide p { color: var(--secondary); font-size: 15px; }
+.site-code {
+    background: #20211f;
+    color: white;
+    border-radius: 12px;
+    margin: 16px 0;
+}
+.site-code > div { border-bottom: 1px solid #ffffff24; color: #e4d9cc; }
+.site-code button:hover:not(:disabled) { background: #ffffff20; }
+.site-code button:focus-visible { outline-color: white; }
+.site-code pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 18px; font: 15px/1.9 var(--font-mono); }
+.site-code code { user-select: all; }
+@media (max-width: 760px) {
+    .mini-site .site-tour { grid-template-columns: minmax(0,1fr); }
+    .tour-options { display: grid; grid-template-columns: 1fr 1fr; }
+    .tour-options button { justify-content: center; padding-inline: 5px; }
+    .site-tour p { min-height: 4.7em; }
+}
+@media (max-width: 600px) {
+    .tour-art img, .tour-view img { aspect-ratio: 379 / 844; }
+    .tour-art picture { width: min(100%, 220px); margin: auto; }
+    .tour-view { width: 94vw; }
+    .tour-view img { max-height: calc(90dvh - 60px); object-fit: contain; }
+    .tour-bar { padding-left: 10px; }
+    .tour-bar span { font-size: 12px; }
+}

@@ -3,15 +3,17 @@ import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { motion } from 'motion/react'
 import { AudioLines } from 'lucide-react'
 import { request, v2, type NotificationItem, type Profile } from './api'
-import { clearSession, loadSession, saveSession } from './session'
+import { clearSession, loadSession, saveSession, watchSession } from './session'
 import { match, navigate, usePath } from './router'
 import { Icon, type IconName } from './icons'
 import { SearchModal } from './search'
 import { LegalPage } from './features/entry/LegalPage'
 import { AuthPage } from './features/entry/AuthPage'
+import { Landing, ExamplePage } from './features/entry/Landing'
 import { Welcome } from './features/entry/Welcome'
 import { toast } from './toast-store'
 const HomePage = lazy(() => import('./features/meetings/HomePage').then(m => ({ default: m.HomePage })))
+const TasksPage = lazy(() => import('./features/meetings/TasksPage'))
 const ConversationsPage = lazy(() => import('./features/meetings/ArchivePage').then(m => ({ default: m.ConversationsPage })))
 const ConversationDetail = lazy(() => import('./features/meetings/DetailPage').then(m => ({ default: m.ConversationDetail })))
 const UploadPage = lazy(() => import('./features/meetings/UploadPage').then(m => ({ default: m.UploadPage })))
@@ -19,7 +21,6 @@ const RecorderPage = lazy(() => import('./features/meetings/RecorderPage').then(
 const MemoryPage = lazy(() => import('./features/settings/MemoryPage').then(m => ({default:m.MemoryPage})))
 const SettingsPage = lazy(() => import('./features/settings/SettingsPage').then(m => ({ default: m.SettingsPage })))
 const AdminPage = lazy(() => import('./features/admin').then(m => ({ default: m.AdminPage })))
-const PlaygroundPage = import.meta.env.DEV ? lazy(() => import('./features/playground').then(m => ({ default: m.PlaygroundPage }))) : null
 
 // The left sidebar carries every section; it collapses to an icon rail on
 // desktop (preference persisted). Upload and record stay reachable as
@@ -27,6 +28,7 @@ const PlaygroundPage = import.meta.env.DEV ? lazy(() => import('./features/playg
 const NAV: Array<{ to: string; label: string; icon: IconName }> = [
   { to: '/app', label: 'Главная', icon: 'home' },
   { to: '/app/conversations', label: 'Разговоры', icon: 'chat' },
+  { to: '/app/tasks', label: 'Задачи', icon: 'tasks' },
   { to: '/app/favorites', label: 'Избранное', icon: 'bookmark' },
 ]
 const MOBILE_NAV = [...NAV.slice(0, 2), {to: '/app/record', label: 'Запись', icon: 'mic'} as const, ...NAV.slice(2)]
@@ -60,10 +62,25 @@ export function App() {
     if (!path.startsWith('/app') && path !== '/admin') navigate('/app', true)
   }
 
-  const logout = useCallback(async () => {
-    try { await request('/auth/logout', token, { method: 'POST' }) } catch { /* token is dropped anyway */ }
-    clearSession(); setToken(''); setProfile(null); navigate('/')
-  }, [token])
+  const leave = useCallback((expired: boolean) => {
+    setToken('')
+    setProfile(null)
+    setSearchOpen(false)
+    setPicked([])
+    navigate(expired ? '/login' : '/', true)
+    if (expired) toast('Сессия истекла — войдите снова')
+  }, [])
+
+  useEffect(() => {
+    if (token) return watchSession(token, leave)
+  }, [token, leave])
+
+  const logout = useCallback(() => {
+    clearSession(token)
+    leave(false)
+    void request('/auth/logout', token, { method: 'POST', keepalive: true })
+      .catch(() => toast('Вы вышли на этом устройстве — сервер не подтвердил завершение сессии'))
+  }, [token, leave])
 
   // Profile supplies the account menu and operator navigation.
   useEffect(() => {
@@ -92,12 +109,10 @@ export function App() {
 
   useEffect(() => { if (cleanPath !== '/app/upload') setPicked([]) }, [cleanPath])
 
-  // The marketing landing is gone: "/" is the login screen itself, so a
-  // signed-in visitor hitting it goes straight to the app.
   useEffect(() => {
     if (token && cleanPath === '/app/live') navigate('/app/record', true)
     else if (token && cleanPath === '/app/devices') navigate('/app/settings', true)
-    else if (token && (cleanPath === '/' || cleanPath === '/onboarding')) navigate('/app', true)
+    else if (token && ['/', '/onboarding', '/login', '/register', '/forgot-password'].includes(cleanPath)) navigate('/app', true)
   }, [token, cleanPath])
 
   // The mobile drawer closes on route change and on Escape.
@@ -118,12 +133,11 @@ export function App() {
     }
   }, [navOpen])
 
-  // Unauthenticated visitors get the entry screens on this port (8080 is the
-  // single auth front since 09.12.2026); legal pages stay reachable for
-  // direct links.
   let page: React.ReactNode
   if (cleanPath === '/welcome') return <Welcome done={() => navigate(token ? '/app' : '/', true)} />
+  if (cleanPath === '/example') return <ExamplePage signedIn={!!token}/>
   if (!token) {
+    if (cleanPath === '/') return <Landing />
     if (cleanPath === '/terms') page = <LegalPage kind="terms" />
     else if (cleanPath === '/privacy-policy') page = <LegalPage kind="privacy" />
     else if (cleanPath === '/contact') page = <LegalPage kind="contact" />
@@ -131,14 +145,15 @@ export function App() {
     return <>{page}</>
   }
 
-  const wide = cleanPath === '/app' || cleanPath === '/app/settings' || cleanPath.startsWith('/app/conversations/') || cleanPath.startsWith('/app/upload')
+  const wide = cleanPath === '/app' || cleanPath === '/app/settings' || cleanPath === '/app/tasks' || cleanPath === '/app/favorites' || cleanPath.startsWith('/app/conversations') || cleanPath.startsWith('/app/upload')
   const conversationMatch = match('/app/conversations/:id', cleanPath)
   page =
     cleanPath === '/' || cleanPath === '/app' ? <HomePage onFiles={startUpload} token={token} />
     : cleanPath === '/app/conversations' ? <ConversationsPage token={token} />
+    : cleanPath === '/app/tasks' ? <TasksPage token={token} />
     : cleanPath === '/app/favorites' ? <ConversationsPage key="favorites" token={token} favorites />
     : conversationMatch ? (
-      <ConversationDetail key={conversationMatch.id} token={token} id={conversationMatch.id} />
+      <ConversationDetail key={path} token={token} id={conversationMatch.id} />
     )
     : cleanPath === '/app/upload' ? <UploadPage initialFiles={picked} token={token} />
     : cleanPath === '/app/record' ? <RecorderPage token={token} onOpenRecorded={openRecorded} />
@@ -147,7 +162,6 @@ export function App() {
         profileFailed={profileFailed} retryProfile={() => refreshProfile(v => v + 1)} />
     : cleanPath === '/app/settings/memory' ? <MemoryPage token={token}/>
     : cleanPath === '/admin' ? <AdminPage token={token} />
-    : cleanPath === '/design-system' && PlaygroundPage ? <PlaygroundPage />
     : cleanPath === '/terms' ? <LegalPage kind="terms" />
     : cleanPath === '/privacy-policy' ? <LegalPage kind="privacy" />
     : cleanPath === '/contact' ? <LegalPage kind="contact" />
@@ -195,7 +209,7 @@ function NotFound() {
   return (
     <div className="empty" style={{ maxWidth: 680 }}>
       <h1 style={{ fontSize: '2rem' }}>404</h1>
-      <p>Такой страницы нет.</p>
+      <p>Такой страницы нет</p>
       <div className="line-actions"><button className="solid" onClick={() => navigate('/app')}>К «Главная»</button></div>
     </div>
   )
@@ -240,7 +254,7 @@ function TopBar({ token, path, onSearch, onMenu, navOpen }: {
 
   async function markAllRead() {
     try { await v2(token, '/notifications/read', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }) }
-    catch { toast('Не удалось отметить уведомления прочитанными.', {kind: 'error'}); return }
+    catch { toast('Не удалось отметить уведомления прочитанными', {kind: 'error'}); return }
     setNotifs(rows => rows.map(r => ({ ...r, read: true })))
     setUnread(0)
   }
@@ -281,7 +295,7 @@ function TopBar({ token, path, onSearch, onMenu, navOpen }: {
             {bellOpen && (
               <div className="popover right" role="menu" aria-label="Уведомления">
                 <header>УВЕДОМЛЕНИЯ</header>
-                {notifs.length === 0 && <p className="muted" style={{ padding: '.6rem .7rem', fontSize: '.88rem' }}>Пока пусто.</p>}
+                {notifs.length === 0 && <p className="muted" style={{ padding: '.6rem .7rem', fontSize: '.88rem' }}>Пока пусто</p>}
                 {notifs.map(n => (
                   <button key={n.id} role="menuitem" className={'pop-item notif-item' + (n.read ? ' read' : '')} onClick={() => { markAllRead(); setBellOpen(false) }}>
                     <span className="notif-dot" />
@@ -347,7 +361,7 @@ function Sidebar({ path, profile, collapsed, isDesktop, navOpen, onToggle, onNav
           <span className="brand-mark" aria-hidden="true">
             <AudioLines size={22} />
           </span>
-          <span className="brand-word" aria-hidden="true">openlife</span>
+          <span className="brand-word" aria-hidden="true">OpenLife</span>
         </button>
         <div className="sidebar-head-actions">
           <button className="icon-btn sidebar-toggle" onClick={onToggle}
@@ -396,6 +410,9 @@ function Sidebar({ path, profile, collapsed, isDesktop, navOpen, onToggle, onNav
         {menuOpen && (
           <div data-pop className="popover account-menu" role="menu" aria-label="Меню аккаунта">
             <p className="pop-meta" style={{ padding: '.5rem .7rem .2rem' }}>{profile?.email || displayName}</p>
+            {profile?.is_admin && <button role="menuitem" className="pop-item" onClick={() => { setMenuOpen(false); navigate('/admin'); onNavigate() }}>
+              <Icon name="panel" size={17} /> Администрирование
+            </button>}
             <button role="menuitem" className="pop-item" onClick={() => { setMenuOpen(false); navigate('/app/settings'); onNavigate() }}>
               <Icon name="user" size={17} /> Профиль и настройки
             </button>
@@ -416,12 +433,12 @@ function sectionTitle(path: string): string {
   if (path === '/app') return 'Главная'
   if (path.startsWith('/app/conversations')) return 'Разговоры'
   if (path === '/app/favorites') return 'Избранное'
+  if (path === '/app/tasks') return 'Задачи'
   if (path === '/app/record') return 'Запись разговора'
   if (path === '/app/timeline') return 'Разговоры'
   if (path === '/app/settings/memory') return 'Персональная память'
   if (path.startsWith('/app/upload')) return 'Загрузка'
   if (path.startsWith('/app/settings')) return 'Настройки'
-  if (path.startsWith('/admin')) return 'Админ.'
-  if (path.startsWith('/design-system')) return 'Playground'
+  if (path.startsWith('/admin')) return 'Админ'
   return 'OpenLife'
 }

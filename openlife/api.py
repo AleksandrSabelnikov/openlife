@@ -53,6 +53,7 @@ from .schemas import (
     MemoryUpdate,
     MemoryView,
     Preferences,
+    PublicAccess,
     RecordingView,
     RetentionUpdate,
     SearchQuery,
@@ -117,8 +118,7 @@ def metrics(session: DB) -> Response:
     """Operator metrics in Prometheus text format, read from the database.
 
     No cross-process state and no personal data: counts and totals only.
-    Served unauthenticated like /readyz; publish it only inside the trusted
-    network (Compose binds the web port to loopback).
+    Scrape directly on the internal API network. The web proxy blocks this route.
     """
     lines = [
         "# HELP openlife_recordings Recordings by processing status.",
@@ -147,12 +147,30 @@ def metrics(session: DB) -> Response:
     return Response("\n".join(lines) + "\n", media_type="text/plain; version=0.0.4; charset=utf-8")
 
 
+@api.get("/public/access")
+def public_access(session: DB) -> PublicAccess:
+    """Expose only the actions available to anonymous visitors."""
+    cfg = settings()
+    email_codes = mail.configured() or cfg.test_auth
+    local_accounts = cfg.deployment_mode == "community" and not email_codes
+    return PublicAccess(
+        registration=(local_accounts or email_codes) and free.controls(session)["registration"],
+        local_accounts=local_accounts,
+        recovery=email_codes,
+        contact=cfg.public_contact,
+    )
+
+
 @api.post("/auth/register", status_code=201)
 def register(body: Credentials, session: DB) -> Token:
-    if not free.controls(session)["registration"]:
+    access = public_access(session)
+    if not access.registration:
         raise HTTPException(403, "registration_disabled")
-    if not mail.configured() and not settings().test_auth:
-        raise HTTPException(503, "otp_send_failed")
+    if access.local_accounts:
+        if "@" in body.email or body.email_otp is not None:
+            raise HTTPException(422, "invalid_username")
+    elif "@" not in body.email:
+        raise HTTPException(422, "email_required")
     if mail.configured() and body.email_otp is None:
         raise HTTPException(409, "otp_required")
     if body.email_otp is not None:
@@ -167,9 +185,7 @@ def register(body: Credentials, session: DB) -> Token:
         password_hash=passwords.hash(body.password),
         name=body.name,
         is_admin=False,
-        # Reaches here only with a verified code (SMTP mode) or in
-        # an explicitly enabled, isolated test stack.
-        email_verified=True,
+        email_verified=not access.local_accounts,
     )
     session.add(user)
     try:

@@ -47,7 +47,7 @@ export function SettingsPage({token, onLogout, profile, onProfile, profileFailed
             setLimits(l);
             setGpu(g)
         }).catch(() => {
-            if (!c.signal.aborted) setErr('Не удалось открыть настройки. Проверьте соединение.')
+            if (!c.signal.aborted) setErr('Не удалось открыть настройки — проверьте соединение')
         })
         return () => c.abort()
     }, [token, ver, category])
@@ -62,7 +62,7 @@ export function SettingsPage({token, onLogout, profile, onProfile, profileFailed
             onProfile(p)
             setName(null)
         } catch {
-            setErr('Имя не сохранено.')
+            setErr('Имя не сохранено')
         } finally {
             setBusy(false)
         }
@@ -78,7 +78,7 @@ export function SettingsPage({token, onLogout, profile, onProfile, profileFailed
                 policy_version: privacy.policy_version
             })))
         } catch {
-            setErr('Согласие не сохранено. Попробуйте ещё раз.')
+            setErr('Согласие не сохранено — попробуйте ещё раз')
         } finally {
             setBusy(false)
         }
@@ -91,7 +91,7 @@ export function SettingsPage({token, onLogout, profile, onProfile, profileFailed
         try {
             setPrivacy(await request<Privacy>('/settings/retention', token, json('PUT', {days})))
         } catch {
-            setErr('Срок хранения не сохранён. Попробуйте ещё раз.')
+            setErr('Срок хранения не сохранён — попробуйте ещё раз')
         } finally {
             setBusy(false)
         }
@@ -104,7 +104,7 @@ export function SettingsPage({token, onLogout, profile, onProfile, profileFailed
         try {
             setGpu(await v2<Gpu>(token, '/asr/consent', json('PUT', {accepted: !gpu.enabled, scope: gpu.scope})))
         } catch {
-            setErr('Не удалось изменить режим распознавания.')
+            setErr('Не удалось изменить режим распознавания')
         } finally {
             setBusy(false)
         }
@@ -116,8 +116,8 @@ export function SettingsPage({token, onLogout, profile, onProfile, profileFailed
         <section className="settings-page" aria-label="Раздел «Настройки»">
             <div className="page-intro">
                 <span className="kicker">НАСТРОЙКИ</span>
-                <h1>Настройки<span className="dot">.</span></h1>
-                <p className="muted">Управляйте аккаунтом, записями и интеграциями.</p>
+                <h1>Настройки</h1>
+                <p className="muted">Управляйте аккаунтом, записями и интеграциями</p>
             </div>
             {err && <ErrorState title={err} onRetry={() => refresh(n => n + 1)}/>}
 
@@ -133,7 +133,7 @@ export function SettingsPage({token, onLogout, profile, onProfile, profileFailed
                 </label>
                 <div className="settings-body">
                     {category === 'Аккаунт' && <div className="settings-group">
-                        {profileFailed && <ErrorState title="Не удалось загрузить профиль." onRetry={retryProfile}/>}
+                        {profileFailed && <ErrorState title="Не удалось загрузить профиль" onRetry={retryProfile}/>}
                         <div className="setting">
                             <h3>Профиль</h3>
                             <form onSubmit={e => void saveName(e)} className="line-actions start"
@@ -153,7 +153,7 @@ export function SettingsPage({token, onLogout, profile, onProfile, profileFailed
                                 </button>
                             </form>
                             {profile && <small
-                                className="muted">{profile.email}{profile.email_verified ? ' · почта подтверждена' : ' · почта не подтверждена'}</small>}
+                                className="muted">{profile.email}{profile.email_verified && ' · почта подтверждена'}</small>}
                         </div>
 
                         {profile?.is_admin && <div className="setting"><a href="/admin">Администрирование</a></div>}
@@ -167,7 +167,7 @@ export function SettingsPage({token, onLogout, profile, onProfile, profileFailed
                     {category === 'Записи и память' && (!privacy && !err ? <SectionSkeleton/> : <div className="settings-group">
                         <div className="setting">
                             <h3>Обработка записей</h3>
-                            <p className="muted">{privacy?.accepted ? 'Разрешена: аудио сохраняется на срок хранения и обрабатывается.' : 'Не разрешена: без согласия новые записи не принимаются.'}</p>
+                            <p className="muted">{privacy?.accepted ? 'Разрешена: аудио сохраняется на срок хранения и обрабатывается' : 'Не разрешена: без согласия новые записи не принимаются'}</p>
                             <div className="line-actions">
                                 <button className="solid" disabled={busy || !privacy || privacy.accepted}
                                         onClick={() => void consent(true)}>Разрешить обработку
@@ -178,24 +178,24 @@ export function SettingsPage({token, onLogout, profile, onProfile, profileFailed
                                     }}>Отозвать согласие</button>}
                             </div>
                             {privacy?.accepted &&
-                                <small className="muted">Отзыв согласия удаляет ваши записи и память.</small>}
+                                <small className="muted">Отзыв согласия удаляет ваши записи и память</small>}
                         </div>
 
                         {privacy && <div className="setting">
                             <h3>Срок хранения</h3>
-                            <p className="muted">Записи и память хранятся с даты загрузки.</p>
+                            <p className="muted">Записи и память хранятся с даты загрузки</p>
                             <div className="line-actions">
                                 <select aria-label="Срок хранения" value={String(privacy.retention_days)}
                                         disabled={busy}
                                         onChange={e => void retention(Number(e.target.value))}>
-                                    {retentionDays.map(d => <option key={d} value={d}>{d} дн.</option>)}
+                                    {retentionDays.map(d => <option key={d} value={d}>{d} дн</option>)}
                                 </select>
                             </div>
                         </div>}
 
                         {gpu?.available && <div className="setting">
                             <h3>Распознавание</h3>
-                            <p className="muted">{gpu.enabled ? 'Передача аудио на сервер для расшифровки разрешена.' : 'Разрешите передачу аудио на сервер для расшифровки.'}</p>
+                            <p className="muted">{gpu.enabled ? 'Передача аудио на сервер для расшифровки разрешена' : 'Разрешите передачу аудио на сервер для расшифровки'}</p>
                             <div className="line-actions">
                                 <button disabled={busy}
                                         onClick={() => void toggleGpu()}>{gpu.enabled ? 'Отключить' : 'Разрешить распознавание'}</button>
@@ -205,7 +205,7 @@ export function SettingsPage({token, onLogout, profile, onProfile, profileFailed
                         {limits && <div className="setting">
                             <h3>Ограничения записей</h3>
                             <p className="muted">Максимум на одну
-                                запись: {fmtBytes(limits.max_upload_bytes)} и {Math.floor(limits.max_audio_seconds / 60)} мин.</p>
+                                запись: {fmtBytes(limits.max_upload_bytes)} и {Math.floor(limits.max_audio_seconds / 60)} мин</p>
                         </div>}
 
                         <section className="setting"><h3>Персональная память</h3><a href="/app/settings/memory">Посмотреть
@@ -234,9 +234,9 @@ function ChangePassword({token}: { token: string }) {
             await request('/auth/change-password', token, json('POST', {current, password: next}))
             setCurrent('');
             setNext('');
-            setMsg('Пароль сменён.')
+            setMsg('Пароль сменён')
         } catch (e) {
-            setErr(e instanceof Error && e.message === 'invalid_credentials' ? 'Текущий пароль неверен.' : 'Пароль не сменён.')
+            setErr(e instanceof Error && e.message === 'invalid_credentials' ? 'Текущий пароль неверен' : 'Пароль не сменён')
         } finally {
             setBusy(false)
         }
@@ -272,7 +272,7 @@ function Sessions({token}: { token: string }) {
     useEffect(() => {
         const c = new AbortController()
         void request<SessionInfo[]>('/auth/sessions', token, {signal: c.signal}).then(setRows)
-            .catch(() => { if (!c.signal.aborted) setMessage('Не удалось получить список сессий.') })
+            .catch(() => { if (!c.signal.aborted) setMessage('Не удалось получить список сессий') })
         return () => c.abort()
     }, [token])
 
@@ -281,9 +281,9 @@ function Sessions({token}: { token: string }) {
         try {
             await request('/auth/logout-all', token, {method: 'POST'});
             setRows(previous => previous.filter(s => s.current))
-            setMessage('Другие сессии закрыты. Эта сессия активна.')
+            setMessage('Другие сессии закрыты — эта сессия активна')
         } catch {
-            setMessage('Не удалось закрыть другие сессии. Попробуйте ещё раз.')
+            setMessage('Не удалось закрыть другие сессии — попробуйте ещё раз')
         } finally {
             setBusy(false)
         }
@@ -293,7 +293,7 @@ function Sessions({token}: { token: string }) {
     return (
         <div className="setting">
             <h3>Сессии</h3>
-            <p className="muted">Активные входы в вашу учётную запись.</p>
+            <p className="muted">Активные входы в вашу учётную запись</p>
             {rows.length > 0 && (
                 <ul style={{listStyle: 'none', padding: 0, margin: '0 0 .6rem', display: 'grid', gap: '.3rem'}}>
                     {rows.map((s, i) => (
@@ -346,7 +346,7 @@ function Webhooks({token}: { token: string }) {
             setUrl('');
             setRows(r => [...r, res])
         } catch (e2) {
-            setErr(e2 instanceof Error ? e2.message : 'Вебхук не создан.')
+            setErr(e2 instanceof Error ? e2.message : 'Вебхук не создан')
         }
     }
 
@@ -359,7 +359,7 @@ function Webhooks({token}: { token: string }) {
         <div className="setting">
             <h3>Вебхуки</h3>
             <p className="muted">Уведомления вашему серверу о готовых разговорах и задачах (HMAC-подпись
-                X-OpenLife-Signature).</p>
+                X-OpenLife-Signature)</p>
             {loaded && rows.length > 0 && (
                 <ul style={{listStyle: 'none', padding: 0, margin: '0 0 .6rem', display: 'grid', gap: '.3rem'}}>
                     {rows.map(w => (
@@ -408,7 +408,7 @@ function DeleteAccount({token, onLogout}: { token: string; onLogout: () => void 
             await request('/auth/account', token, {method: 'DELETE'});
             onLogout()
         } catch {
-            setErr('Аккаунт не удалён. Попробуйте ещё раз.');
+            setErr('Аккаунт не удалён — попробуйте ещё раз');
             setBusy(false)
         }
     }
@@ -416,8 +416,8 @@ function DeleteAccount({token, onLogout}: { token: string; onLogout: () => void 
     return (
         <div className="setting">
             <h3>Удаление аккаунта</h3>
-            <p className="muted">Удаляет согласие, записи, память, задачи и историю диалогов. Файлы в хранилище
-                удаляются фоновым процессом.</p>
+            <p className="muted">Удаляет согласие, записи, память, задачи и историю диалогов — файлы в хранилище
+                удаляются фоновым процессом</p>
             <form onSubmit={e => void submit(e)} className="line-actions start" style={{display: 'grid', gap: '.5rem'}}>
                 <label style={{display: 'grid', gap: '.3rem', fontSize: '.85rem', color: 'var(--muted)'}}>
                     Напишите «удалить», чтобы подтвердить

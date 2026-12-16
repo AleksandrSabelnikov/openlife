@@ -5,6 +5,7 @@ import {useAccess} from './useAccess'
 import './landing.css'
 import {AudioNotebook} from './AudioNotebook'
 import {ProductTour, QuickStart} from './ProductTour'
+import githubMark from './github.svg'
 import {useSiteMotion} from './useSiteMotion'
 import {destinations, drawSignal, ease} from '../../soundText'
 import './story.css'
@@ -288,9 +289,9 @@ export function PublicSite({access}: {access?: ReturnType<typeof useAccess>}) {
                 <a href="#notebook">Аудиоблокнот</a>
                 <a href="#tour">Обзор</a>
                 <a href="#install">Установка</a>
-                <a className="mobile-repo" href={repository}>GitHub <ArrowUpRight size={14}/></a>
+                <a className="mobile-repo" href={repository}><img src={githubMark} width="18" height="18" alt=""/>GitHub</a>
             </nav>
-            <a href={repository}>GitHub <ArrowUpRight size={15}/></a>
+            <a href={repository}><img src={githubMark} width="18" height="18" alt=""/>GitHub</a>
             {!demo && <button onClick={() => navigate('/login')}>Войти <ArrowRight size={17}/></button>}
             <button ref={menu} className="site-menu" aria-label="Меню сайта" aria-expanded={expanded} aria-controls="site-nav"
                 onClick={() => setExpanded(!expanded)}>{expanded ? <X size={20}/> : <Menu size={20}/>}</button>

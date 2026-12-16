@@ -183,7 +183,7 @@ export function SettingsPage({token, onLogout, profile, onProfile, profileFailed
                                 <small className="muted">Отзыв согласия удаляет ваши записи и память</small>}
                         </div>
 
-                        <VoiceProfile token={token} enabled={!!privacy?.accepted}/>
+                        <VoiceProfile key={String(!!privacy?.accepted)} token={token} enabled={!!privacy?.accepted}/>
                         {privacy && <div className="setting">
                             <h3>Срок хранения</h3>
                             <p className="muted">Записи и память хранятся с даты загрузки</p>

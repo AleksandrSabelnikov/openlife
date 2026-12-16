@@ -119,6 +119,20 @@ def test_remote_whisper_accepts_only_pinned_tailnet_transcription_routes():
             asr_url(unsafe)
 
 
+def test_voice_enrollment_requires_one_speaker_and_five_seconds_of_speech():
+    from fastapi import HTTPException
+
+    from openlife.voice import enrollment_intervals
+
+    with pytest.raises(HTTPException) as short:
+        enrollment_intervals([(0, 2, "a"), (10, 12, "a")])
+    assert short.value.detail == "insufficient_speech"
+    with pytest.raises(HTTPException) as mixed:
+        enrollment_intervals([(0, 6, "a"), (6, 9, "b")])
+    assert mixed.value.detail == "multiple_voices"
+    assert enrollment_intervals([(0, 3, "a"), (4, 7, "a")]) == [(0, 3), (4, 7)]
+
+
 def test_chat_suppresses_summary_when_evidence_is_incomplete():
     from openlife.chat import verified_response
 

@@ -868,9 +868,7 @@ h1, h2, h3, h4, p {
     }
 
     .app-main .topbar {
-        background: color-mix(in srgb, var(--bg) 70%, transparent);
-        backdrop-filter: blur(18px);
-        -webkit-backdrop-filter: blur(18px);
+        background: var(--bg);
         border-bottom: 1px solid transparent;
     }
 
@@ -4218,6 +4216,12 @@ h1, h2, h3, h4, p {
 }
 .settings-nav button[aria-pressed=true] { background:var(--ink);color:var(--surface); }
 .settings-group { display:grid;gap:.9rem; }
+.voice-profile { min-width:0; scroll-margin-block:5rem 1rem; }
+.voice-profile blockquote { margin:1rem 0; padding-left:1rem; border-left:2px solid var(--line); line-height:1.55; }
+.voice-profile audio { display:block; width:100%; margin:.9rem 0; }
+.voice-profile .line-actions { flex-wrap:wrap; margin-top:.85rem; }
+.voice-live { display:flex; align-items:center; gap:1rem; font-variant-numeric:tabular-nums; }
+.voice-live canvas { flex:1; min-width:0; height:76px; }
 .settings-group input:not([type=checkbox]), .settings-group select { max-width:100%; min-width:0; }
 /* Conversation controls */
 .conversation-ui { --control-edge: var(--border); }

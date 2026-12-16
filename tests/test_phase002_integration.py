@@ -118,6 +118,7 @@ def test_voice_consent_is_personal_and_revocable(monkeypatch):
     owner, _ = account(client)
     other, _ = account(client)
     monkeypatch.setattr(settings(), "diarization_embedding", "fixture")
+    monkeypatch.setattr(settings(), "diarization_segmentation", "fixture")
     monkeypatch.setattr(voice, "enroll", lambda data: ("model", b"sample"))
     url = "/api/v2/voice"
     headers = {**owner, "X-Voice-Consent": "enroll-v1"}

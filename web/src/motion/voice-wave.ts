@@ -10,7 +10,7 @@ export type VoiceWave = {
 const COLUMN_MS = 32
 const HISTORY = 512
 
-export function createVoiceWave(canvas: HTMLCanvasElement): VoiceWave {
+export function createVoiceWave(canvas: HTMLCanvasElement, signal = audioSignal): VoiceWave {
   const ctx = canvas.getContext('2d')
   if (!ctx) return { setMode() {}, destroy() {} }
   const motion = matchMedia('(prefers-reduced-motion: reduce)')
@@ -19,7 +19,7 @@ export function createVoiceWave(canvas: HTMLCanvasElement): VoiceWave {
     const n = Math.sin(i * 73.17 + 3.19) * 43758.5453
     return n - Math.floor(n)
   })
-  let mode = audioSignal.state.mode
+  let mode = signal.state.mode
   let frame = 0, last = 0, elapsed = 0, head = 0
   let pitch = 8, size = 5
 
@@ -52,7 +52,7 @@ export function createVoiceWave(canvas: HTMLCanvasElement): VoiceWave {
   }
 
   const tick = (now: number) => {
-    const {raw, level} = audioSignal.sample(now)
+    const {raw, level} = signal.sample(now)
     elapsed += last ? Math.min(now - last, 100) : 0
     last = now
     while (elapsed >= COLUMN_MS) {

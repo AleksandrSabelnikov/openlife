@@ -3,6 +3,40 @@ import {expect, test} from '@playwright/test'
 const origin = process.env.OPENLIFE_E2E_URL ?? 'http://127.0.0.1:8080'
 test.use({launchOptions:{args:['--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream']},permissions:['microphone']})
 
+test('образец голоса остаётся в браузере до сохранения и удаляется при отмене', async ({page}) => {
+  await page.setViewportSize({width:390,height:844})
+  await page.addInitScript(() => localStorage.setItem('openlife.session',JSON.stringify({token:'fixture'})))
+  let uploads = 0
+  await page.route('**/api/**', route => {
+    const url = new URL(route.request().url()).pathname
+    if (url.endsWith('/voice')) {
+      if (route.request().method() === 'PUT') {
+        expect(route.request().headers()['x-voice-consent']).toBe('enroll-v1')
+        expect(route.request().postDataBuffer()?.length).toBeGreaterThan(0)
+        uploads++
+      }
+      return route.fulfill({json:{available:true,enrolled:uploads > 0}})
+    }
+    return route.fulfill({json:url.endsWith('/settings/privacy') ? {accepted:true,retention_days:30}
+        : url.endsWith('/settings/profile') ? {onboarding:4,name:'Тест'} : []})
+  })
+  await page.goto(origin+'/app/settings?section=voice')
+  const start = page.getByRole('button',{name:'Записать мой голос'})
+  await start.click()
+  await expect(page.getByRole('timer')).toBeVisible()
+  await page.getByRole('button',{name:'Отменить запись'}).click()
+  await expect(page.locator('.voice-profile audio')).toHaveCount(0)
+  await start.click()
+  await expect(page.locator('.voice-live canvas')).toBeVisible()
+  await expect(page.locator('.voice-profile audio')).toHaveAttribute('src',/^blob:/,{timeout:15000})
+  expect(uploads).toBe(0)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  await page.getByRole('button',{name:'Сохранить голосовой профиль'}).click()
+  await expect(page.getByText(/Профиль сохранён/)).toBeVisible()
+  expect(uploads).toBe(1)
+  await expect(page.locator('.voice-profile audio')).toHaveCount(0)
+})
+
 test('capture links open the microphone without starting it automatically', async ({page}) => {
   await page.addInitScript(() => localStorage.setItem('openlife.session',JSON.stringify({token:'fixture'})))
   await page.route('**/api/**', route => route.fulfill({json: []}))

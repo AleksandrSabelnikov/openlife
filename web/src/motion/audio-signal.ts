@@ -35,7 +35,7 @@ const FLOOR_WINDOW = 120      // ~2s of frames for the noise floor
 const GAIN_MIN = 0.6
 const GAIN_MAX = 14
 
-class AudioSignalController {
+export class AudioSignalController {
   private ctx: AudioContext | null = null
   private analyser: AnalyserNode | null = null
   private source: MediaStreamAudioSourceNode | null = null
@@ -81,9 +81,7 @@ class AudioSignalController {
       if (this.ctx.state === 'suspended') void this.ctx.resume()
     } catch {
       // No WebAudio: the recorder still works, the wave falls back to idle.
-      this.ctx = null
-      this.analyser = null
-      this.stream = null
+      this.teardown()
       return
     }
     this.resetMetrics()

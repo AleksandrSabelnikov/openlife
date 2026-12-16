@@ -14,6 +14,7 @@ from sqlalchemy import delete, update
 from .audio import InvalidAudio, normalize
 from .auth import DB, Owner
 from .config import settings
+from .diarization import diarizer
 from .models_v2 import Speaker, VoiceProfile
 from .privacy import can_process, lock_user
 
@@ -87,19 +88,33 @@ def match_voice(path, turns, profile):
     return scores[0][1]
 
 
+def enrollment_intervals(turns):
+    intervals = [(start, end) for start, end, _ in turns if end - start >= 0.6]
+    if len({label for start, end, label in turns if end - start >= 0.6}) > 1:
+        raise HTTPException(422, "multiple_voices")
+    if sum(end - start for start, end in intervals) < 5:
+        raise HTTPException(422, "insufficient_speech")
+    return intervals
+
+
 def enroll(data):
     with TemporaryDirectory(prefix="voice-") as tmp:
         source, pcm = Path(tmp) / "input", Path(tmp) / "sample.wav"
         source.write_bytes(data)
         normalize(source, pcm, 20)
-        digest, vector = signature(pcm)
+        with inference:
+            detector = diarizer()
+            if not detector:
+                raise HTTPException(409, "voice_unavailable")
+            intervals = enrollment_intervals(detector.speakers(pcm))
+        digest, vector = signature(pcm, intervals)
         return digest, vector.tobytes()
 
 
 @router.get("")
 def status(user: Owner, session: DB):
     return {
-        "available": bool(settings().diarization_embedding),
+        "available": bool(settings().diarization_embedding and settings().diarization_segmentation),
         "enrolled": session.get(VoiceProfile, user) is not None,
     }
 
@@ -121,7 +136,7 @@ def forget(user: Owner, session: DB):
 
 @router.put("")
 async def register(request: Request, user: Owner, session: DB):
-    if not settings().diarization_embedding:
+    if not (settings().diarization_embedding and settings().diarization_segmentation):
         raise HTTPException(409, "voice_unavailable")
     if request.headers.get("x-voice-consent") != "enroll-v1" or not can_process(session, user):
         raise HTTPException(403, "voice_consent_required")

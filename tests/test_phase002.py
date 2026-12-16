@@ -9,7 +9,7 @@ import pytest
 
 from openlife import llm
 from openlife.avatar import State, transition
-from openlife.chat import Claim, verify
+from openlife.chat import Claim, comparison_note, decision_stage, verify
 from openlife.diarization import speaker_for
 from openlife.intelligence import analyze, opposition_key
 from openlife.llm import ProviderError, endpoint
@@ -170,6 +170,33 @@ def test_voice_enrollment_requires_one_speaker_and_five_seconds_of_speech():
         enrollment_intervals([(0, 6, "a"), (6, 9, "b")])
     assert mixed.value.detail == "multiple_voices"
     assert enrollment_intervals([(0, 3, "a"), (4, 7, "a")]) == [(0, 3), (4, 7)]
+
+
+def test_deadline_trace_separates_a_move_from_a_suggestion():
+    def trace(*lines):
+        claims = [
+            Claim(
+                text=text,
+                stage=decision_stage(text),
+                source=Source(recording_id=uuid4(), segment_id=uuid4(), start=1, end=2, quote=text),
+            )
+            for text in lines
+        ]
+        return comparison_note(claims, len(lines), "Как менялся срок запуска?")
+
+    first = "Договорились запустить выставку 18 мая"
+    move = "Запуск выставки переносим на 22 мая"
+    assert "перенесли с 18 мая на 22 мая" in trace(first, move)
+    assert "новую дату подтвердили" in trace(first, move, "Подтверждаем запуск выставки 22 мая")
+    assert "подтверждения не нашёл" in trace(first, move, "Предложили перенести запуск на 25 мая")
+    for text in [
+        "Переносим запуск на 22 мая?",
+        "Если переносим запуск на 22 мая",
+        "Запуск не переносим на 22 мая",
+        "Обсудили запуск 22 мая",
+        "Запуск переносим на 22 мая или 23 мая",
+    ]:
+        assert "перенесли с" not in trace(first, text)
 
 
 def test_chat_suppresses_summary_when_evidence_is_incomplete():

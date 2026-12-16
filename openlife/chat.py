@@ -52,6 +52,7 @@ class Claim(BaseModel):
     source: Source
     title: str | None = None
     recorded_at: datetime | None = None
+    stage: Literal["decision", "move", "confirmation", "proposal", "question", "mention"] | None = None
 
 
 class Result(BaseModel):
@@ -169,6 +170,55 @@ SPOKEN_DATE = re.compile(
 )
 
 
+def decision_stage(text: str):
+    if "?" in text:
+        return "question"
+    if NEGATION.search(text) or re.search(
+        r"\b(?:отмен\w*|отказ\w*|передумали|без подтверждения)\b", text, re.I
+    ):
+        return "mention"
+    if re.search(
+        r"\b(?:если|может|можно|возможно|хотим|давайте|предлага\w*|предлож\w*|попробуем|обсудим|пока|бы|ли|условии|планируем|обсудить)\b",
+        text,
+        re.I,
+    ):
+        return "proposal"
+    if re.search(r"\b(?:перенесли|переносим|сдвинули|отложили|решили перенести)\b", text, re.I):
+        return "move"
+    if re.search(r"\b(?:подтвердили|подтверждаем|оставляем|оставили)\b", text, re.I):
+        return "confirmation"
+    if re.search(r"\b(?:решили|согласовали|утвердили|договорились|назначили)\b", text, re.I):
+        return "decision"
+    return "mention"
+
+
+def deadline_summary(claims: list[Claim]) -> str | None:
+    """Describe explicit decisions only. A later mention is not a new deadline."""
+    events = []
+    for claim in claims:
+        if claim.stage not in {"move", "confirmation", "decision"}:
+            continue
+        dates = SPOKEN_DATE.findall(claim.text)
+        if len(dates) != 1:
+            return None
+        events.append((claim.stage, dates[0].lower()))
+    if not events:
+        return None
+    stage, date = events[-1]
+    if claims[-1].stage == "proposal":
+        return f"Ранее договорились на {date}. Позже прозвучало предложение, но его подтверждения не нашёл"
+    if len(events) < 2 or len(events) != len(claims):
+        return None
+    previous_stage, previous_date = events[-2]
+    if stage == "confirmation" and date == previous_date:
+        if previous_stage == "move" and len(events) >= 3 and events[-3][1] != date:
+            return f"Срок перенесли с {events[-3][1]} на {date}. На следующей встрече новую дату подтвердили"
+        return f"На последней встрече подтвердили срок: {date}"
+    if stage == "move" and date != previous_date:
+        return f"Срок перенесли с {previous_date} на {date}"
+    return None
+
+
 def comparison_note(claims: list[Claim], requested: int, question: str) -> str:
     count = len({c.source.recording_id for c in claims})
     if count < 2:
@@ -183,6 +233,11 @@ def comparison_note(claims: list[Claim], requested: int, question: str) -> str:
             ):
                 return note + ". В репликах есть возможное противоречие — сверьте их с записью"
     if re.search(r"\b(?:срок|дедлайн|дат[ауые]|когда)", question, re.I):
+        summary = deadline_summary(claims)
+        if summary:
+            return summary if count == requested else f"{summary}. Источники: {count} из {requested} встреч"
+        if any(c.stage in {"proposal", "question"} for c in claims):
+            return note + ". Вопросы и предложения сами по себе не подтверждают смену срока"
         dates = [SPOKEN_DATE.findall(c.text) for c in claims]
         if all(len(row) == 1 for row in dates) and not any(NEGATION.search(c.text) for c in claims):
             mentioned = [row[0].lower() for row in dates]
@@ -366,7 +421,8 @@ def save_turn(user: UUID, body: ChatQuery, result: Result):
                     kind=result.kind,
                     mode=result.mode,
                     claims=[
-                        claim.model_dump(mode="json", include={"text", "source"}) for claim in result.claims
+                        claim.model_dump(mode="json", include={"text", "source", "stage"}, exclude_none=True)
+                        for claim in result.claims
                     ],
                     usage=result.usage.model_dump() if result.usage else None,
                 )
@@ -428,8 +484,15 @@ async def run_chat(
         answer = None
     if current and (count := meeting_count(body.query)):
         current.sort(key=lambda c: (c.recorded_at, c.source.start))
+        for claim in current:
+            # Check the whole original, even if a model selected only part of a question.
+            claim.stage = (
+                decision_stage(claim.source.quote) if claim.text == claim.source.quote else "mention"
+            )
         note = comparison_note(current, count, body.query)
-        if len({c.source.recording_id for c in current}) < 2:
+        if len({c.source.recording_id for c in current}) < 2 or any(
+            c.stage in {"proposal", "question"} for c in current
+        ):
             answer = None
         answer = f"{note}\n\n{answer}" if answer else note
     return Result(

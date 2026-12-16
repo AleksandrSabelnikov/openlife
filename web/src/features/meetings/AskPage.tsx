@@ -7,7 +7,9 @@ import {Listen,VoiceQuestion} from './VoiceQuestion'
 import {HandsFree} from './HandsFree'
 import './ask.css'
 
-type Claim = {text: string; source: Source; title?: string; recorded_at?: string}
+const stages = {decision:'Договорённость', move:'Перенос', confirmation:'Подтверждение',
+    proposal:'Предложение', question:'Вопрос', mention:'Упоминание'}
+type Claim = {text: string; source: Source; title?: string; recorded_at?: string; stage?:keyof typeof stages}
 type Result = {kind:'grounded'|'insufficient'|'unavailable'; claims:Claim[]; reason?:string; answer?:string}
 type Overview = {message:string; links?:{href:string; label:string}[]}
 type Turn = {question:string; period:string; model?:string; result?:Result; overview?:Overview; error?:string}
@@ -69,9 +71,10 @@ function StreamedReply({claims = [], message, links}: {claims?:Claim[]; message?
     return <div ref={root} className="ask-reply">
         {message && <p><Words text={message}/></p>}
         {links?.map(({href,label}) => <a className="ask-link" key={href} href={href}><Words text={label}/></a>)}
-        {claims.map(({text,source,title,recorded_at},i) =>
-        <a className="ask-quote" key={`${source.segment_id}-${i}`}
+        {claims.map(({text,source,title,recorded_at,stage},i) =>
+        <a className={stage?'ask-quote ask-step':'ask-quote'} key={`${source.segment_id}-${i}`}
             href={`/app/conversations/${source.recording_id}?tab=transcript&t=${source.start}`}>
+            {stage && <strong><Words text={stages[stage]}/></strong>}
             <span><Words text={`«${text}»`}/></span>
             <small><AudioLines size={15}/>{fmtClock(source.start)} · {title || 'Разговор'}
                 {recorded_at && ` · ${new Date(recorded_at).toLocaleDateString('ru-RU')}`}</small>
@@ -282,7 +285,7 @@ export default function AskPage({token,draft}: {token:string; draft:string}) {
                 if (event === 'error') throw new Error('chat_error')
                 if (event === 'citation') {
                     claims.push(data as Claim)
-                    if (!model) update({result:{kind:'grounded',claims:[...claims]}})
+                    if (!model && !claims[0].stage) update({result:{kind:'grounded',claims:[...claims]}})
                 }
                 if (event === 'answer') {
                     const result=data as Result

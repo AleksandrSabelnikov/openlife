@@ -19,6 +19,7 @@ from openlife.db import engine
 from openlife.meetings.domain import default_workspace
 from openlife.models import MemorySource, Recording, Task, Transcript, TranscriptSegment, User, now
 from openlife.models_gateway import Segment
+from openlife.models_v2 import Insight
 from openlife.privacy import enforce_retention
 
 pytestmark = [
@@ -113,6 +114,30 @@ def test_task_board_filters_and_workspace_version():
                 deadline=now().date(),
             )
         )
+        for polarity in ("stated", "negated"):
+            session.add(
+                Insight(
+                    user_id=owner,
+                    segment_id=sid,
+                    kind="decision",
+                    family="episodic",
+                    observed_at=now(),
+                    value=polarity,
+                    polarity=polarity,
+                    fingerprint=uuid4().hex,
+                )
+            )
+        day = record.recorded_at.date()
+    params = {"date": day, "highlights": True}
+    assert client.get("/api/v2/day", params=params, headers=stranger).json()["highlights"] == []
+    assert "highlights" not in client.get("/api/v2/day", params={"date": day}, headers=auth).json()
+    feed = client.get("/api/v2/day", params=params, headers=auth).json()
+    assert feed["conversations"][0]["tasks"] == 1
+    assert [(item["kind"], item["label"]) for item in feed["highlights"]] == [
+        ("task", "Подготовить афишу"),
+        ("decision", "stated"),
+    ]
+    assert all(item["start"] == 2 and item["quote"] == "Печать" for item in feed["highlights"])
     path = "/api/v2/meetings/tasks"
     assert client.get(path, headers=stranger).json() == []
     assert client.get(path, headers=auth, params={"q": "%"}).json() == []

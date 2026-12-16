@@ -1,0 +1,21 @@
+{
+  "expo": {
+    "name": "OpenLife",
+    "slug": "openlife-mobile",
+    "version": "0.2.0",
+    "scheme": "openlife",
+    "icon": "./assets/icon.png",
+    "platforms": ["ios", "android"],
+    "ios": { "bundleIdentifier": "ru.neshtat.openlife" },
+    "android": { "package": "ru.neshtat.openlife", "allowBackup": false },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      ["expo-audio", {
+        "microphonePermission": "OpenLife использует микрофон для записи разговора по вашему запросу",
+        "enableBackgroundRecording": true,
+        "enableBackgroundPlayback": false
+      }]
+    ]
+  }
+}

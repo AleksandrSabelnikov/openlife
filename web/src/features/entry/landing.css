@@ -88,6 +88,20 @@
 }
 .site-hero { padding: clamp(28px, 5vh, 90px) 0 var(--space); }
 .hero-copy { display: flex; flex-direction: column; align-items: center; text-align: center; }
+.hero-copy .site-release {
+    display:inline-flex;
+    align-items:center;
+    gap:.4rem;
+    min-height:44px;
+    margin-bottom:1rem;
+    padding:0 .9rem;
+    border-radius:99px;
+    background:#f5f5f5;
+    font-size:13px;
+    color:var(--secondary);
+}
+.site-release strong { font-weight:600; color:#171717; }
+.hero-copy .site-release:hover { background:#ebebeb; }
 .site-index {
     display: flex;
     align-items: center;

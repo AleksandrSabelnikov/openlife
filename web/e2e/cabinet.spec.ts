@@ -453,6 +453,24 @@ test('поиск с клавиатуры открывает нужную сек�
   await expect(page.locator('audio').first()).toHaveJSProperty('currentTime',3)
 })
 
+test('на телефоне дополнительные разделы доступны через плюс и закрываются по Escape', async ({page}) => {
+  await fixture(page)
+  await page.route('**/api/v2/day?*',route=>route.fulfill({json:{conversations:[],highlights:[]}}))
+  await page.setViewportSize({width:320,height:640})
+  await page.goto(origin+'/app')
+  const nav = page.getByRole('navigation',{name:'Быстрая навигация'})
+  const more = nav.getByRole('button',{name:'Все разделы'})
+  await more.click()
+  await expect(nav.getByRole('link',{name:'Мой день'})).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(more).toBeFocused()
+  await more.click()
+  await nav.getByRole('link',{name:'Мой день'}).click()
+  await expect(page).toHaveURL(/\/app\/day$/)
+  await expect(more).toHaveAttribute('aria-expanded','false')
+  await expect(page.getByRole('button',{name:'Предыдущий день'})).toBeEnabled()
+})
+
 test('задачи на телефоне: смена статуса, фильтр и переход к источнику', async ({page}) => {
   await fixture(page)
   await page.setViewportSize({width:360,height:800})

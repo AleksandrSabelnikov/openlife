@@ -1,7 +1,7 @@
 import { PageSkeleton } from './motion/Skeleton'
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { motion } from 'motion/react'
-import { AudioLines, Moon, Sun } from 'lucide-react'
+import { AudioLines, Moon, Plus, Sun } from 'lucide-react'
 import './workspace.css'
 import { request, v2, type NotificationItem, type Profile } from './api'
 import { clearSession, loadSession, saveSession, watchSession } from './session'
@@ -43,7 +43,13 @@ const NAV: Array<{ to: string; label: string; icon: IconName }> = [
   { to: '/app/ask', label: 'Спросить OpenLife', icon: 'spark' },
   { to: '/app/favorites', label: 'Избранное', icon: 'bookmark' },
 ]
-const MOBILE_NAV = [...NAV.slice(0, 2), {to: '/app/record', label: 'Запись', icon: 'mic'} as const, ...NAV.slice(2, 4)]
+const recordTab = {to:'/app/record', label:'Запись', icon:'mic'} as const
+const MOBILE_NAV = [NAV[0], recordTab, NAV[2], NAV[3]]
+const MOBILE_SECTIONS = [
+  NAV[0], NAV[1], recordTab, ...NAV.slice(2),
+  {to:'/app/settings/memory', label:'Память', icon:'memory'},
+  {to:'/app/settings', label:'Настройки', icon:'settings'},
+] as const
 export function App() {
   const [picked, setPicked] = useState<File[]>([])
   const [draft, setDraft] = useState('')
@@ -134,8 +140,6 @@ export function App() {
   }, [token])
 
   const cleanPath = path.split('?')[0]
-  const mobileIndex = MOBILE_NAV.findIndex(({to}) => cleanPath === to ||
-    (to === '/app/conversations' && cleanPath.startsWith(to + '/')))
 
   useEffect(() => { if (cleanPath !== '/app/upload') setPicked([]) }, [cleanPath])
   useEffect(() => { if (cleanPath !== '/app/ask') setDraft('') }, [cleanPath])
@@ -146,12 +150,10 @@ export function App() {
     else if (token && ['/', '/onboarding', '/login', '/register', '/forgot-password'].includes(cleanPath)) navigate('/app', true)
   }, [token, cleanPath])
 
-  // Only tablets use the navigation drawer.
   useEffect(() => { setNavOpen(false) }, [cleanPath])
   useEffect(() => {
     if (!navOpen) return
-    const drawer = document.getElementById('app-sidebar')
-    drawer?.querySelector<HTMLButtonElement>('.sidebar-close')?.focus()
+    if (!phone) document.querySelector<HTMLButtonElement>('.sidebar-close')?.focus()
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setNavOpen(false) }
     window.addEventListener('keydown', onKey)
     const prev = document.body.style.overflow
@@ -159,9 +161,9 @@ export function App() {
     return () => {
       window.removeEventListener('keydown', onKey)
       document.body.style.overflow = prev
-      document.querySelector<HTMLButtonElement>('.topbar-menu')?.focus()
+      document.querySelector<HTMLButtonElement>(phone ? '.mobile-more' : '.topbar-menu')?.focus({preventScroll:true})
     }
-  }, [navOpen])
+  }, [navOpen, phone])
 
   let page: React.ReactNode
   if (cleanPath === '/welcome') return <Welcome done={() => navigate(token ? '/app' : '/', true)} />
@@ -201,7 +203,7 @@ export function App() {
 
   return (
     <>
-      <div className={'app-shell' + (navOpen ? ' sidebar-open' : '')}>
+      <div className={'app-shell' + (navOpen && !phone ? ' sidebar-open' : '')}>
         {!phone && <Sidebar
           path={cleanPath} profile={profile} navOpen={navOpen}
           collapsed={collapsed} isDesktop={isDesktop}
@@ -219,22 +221,7 @@ export function App() {
           </main>
         </div>
       </div>
-      <nav className="mobile-nav" aria-label="Быстрая навигация" inert={navOpen}>
-        {mobileIndex >= 0 && <span className="mobile-active-pill" aria-hidden="true"
-          style={{transform:`translateX(calc(${mobileIndex} * (100% + var(--nav-gap))))`}}>
-          <span key={mobileIndex}/>
-        </span>}
-        {MOBILE_NAV.map(({to, label, icon}, index) => {
-          return <a key={to} href={to} aria-current={index === mobileIndex ? 'page' : undefined}
-            onClick={e => {
-              if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
-              e.preventDefault()
-              navigate(to)
-            }}>
-            <Icon name={icon} size={19}/><span>{label}</span>
-          </a>
-        })}
-      </nav>
+      {phone && <MobileNav path={cleanPath} open={navOpen} setOpen={setNavOpen}/>}
       <SearchModal token={token} open={searchOpen} onClose={() => setSearchOpen(false)} />
       {cleanPath === '/app' && profile?.onboarding === 0 && <Welcome token={token} done={() => {
         setProfile(p => p && {...p, onboarding: 4})
@@ -467,6 +454,42 @@ function Sidebar({ path, profile, collapsed, isDesktop, navOpen, onToggle, onNav
   )
 }
 
+function MobileNav({path,open,setOpen}: {path:string; open:boolean; setOpen:(open:boolean)=>void}) {
+  const active = path.startsWith('/app/conversations/') ? '/app/conversations' : path
+  const index = MOBILE_NAV.findIndex(tab=>tab.to===active)
+  const go = (to:string) => (e:React.MouseEvent) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+    e.preventDefault()
+    setOpen(false)
+    navigate(to)
+  }
+  return <>
+    <div className="mobile-shade" aria-hidden="true" data-open={open} onClick={()=>setOpen(false)}/>
+    <nav className="mobile-nav" aria-label="Быстрая навигация" data-open={open}>
+      <div className="mobile-glass">
+        <div className="mobile-tabs" inert={open}>
+          {index >= 0 && <span className="mobile-active-pill" aria-hidden="true"
+            style={{transform:`translateX(${index * 100}%)`}}><span key={index}/></span>}
+          {MOBILE_NAV.map(({to,label,icon})=>
+            <a key={to} href={to} aria-label={label} title={label} aria-current={active===to?'page':undefined} onClick={go(to)}>
+              <Icon name={icon} size={23}/>
+            </a>)}
+        </div>
+        <div className="mobile-sections" id="mobile-sections" inert={!open}>
+          {MOBILE_SECTIONS.map(({to,label,icon})=>
+            <a key={to} href={to} aria-current={active===to?'page':undefined} onClick={go(to)} aria-label={label}>
+              <Icon name={icon} size={21}/>{to==='/app/ask'?'Спросить':label}
+            </a>)}
+        </div>
+      </div>
+      <button className="mobile-more" aria-label={open?'Закрыть разделы':'Все разделы'}
+        aria-expanded={open} aria-controls="mobile-sections" onClick={()=>setOpen(!open)}>
+        <Plus size={26} aria-hidden="true"/>
+      </button>
+    </nav>
+  </>
+}
+
 function PhoneAccount({profile,path,onLogout}: {profile:Profile|null; path:string; onLogout:()=>void}) {
   const sheet = useRef<HTMLDialogElement>(null)
   const name = profile?.name?.trim() || profile?.email || 'Пользователь'
@@ -476,21 +499,12 @@ function PhoneAccount({profile,path,onLogout}: {profile:Profile|null; path:strin
     <button className="phone-avatar" aria-label="Меню аккаунта" aria-haspopup="dialog" onClick={()=>sheet.current?.showModal()}>
       <span className="su-avatar">{name[0].toUpperCase()}</span>
     </button>
-    <dialog ref={sheet} className="popover phone-sheet" aria-label="Разделы и аккаунт"
+    <dialog ref={sheet} className="popover phone-sheet" aria-label="Аккаунт"
       onClick={e=>{ if(e.target === e.currentTarget) close() }}>
       <div>
         <div className="phone-sheet-head"><strong>{name}</strong>
           <button className="icon-btn" aria-label="Закрыть меню" onClick={close}><Icon name="close" size={18}/></button>
         </div>
-        <nav aria-label="Другие разделы">
-          {NAV.filter(item=>!MOBILE_NAV.some(tab=>tab.to===item.to)).map(item=>
-            <a key={item.to} href={item.to} aria-current={path===item.to?'page':undefined} onClick={e=>{
-              if(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)return
-              e.preventDefault()
-              close()
-              navigate(item.to)
-            }}><Icon name={item.icon} size={17}/>{item.label}</a>)}
-        </nav>
         <div className="pop-sep"/>
         <div role="menu" aria-label="Меню аккаунта">
           <AccountActions profile={profile} close={close} onLogout={onLogout}/>

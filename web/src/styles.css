@@ -819,60 +819,143 @@ h1, h2, h3, h4, p {
     display: none;
 }
 
-.mobile-nav { display: none; }
 @media (max-width: 700px) {
-    .app-main .content { padding-bottom: calc(5.5rem + env(safe-area-inset-bottom)); }
+    .app-main .content { padding-bottom: calc(6rem + env(safe-area-inset-bottom)); }
+    .mobile-shade {
+        position:fixed;
+        inset:0;
+        z-index:var(--z-pop);
+        background:rgb(18 20 28 / .16);
+        opacity:0;
+        pointer-events:none;
+    }
+    .mobile-shade[data-open=true] { opacity:1; pointer-events:auto; }
     .mobile-nav {
-        --nav-gap: .25rem;
-        --nav-radius: .7rem;
+        --size:clamp(54px,14vw,62px);
+        --gap:clamp(10px,3vw,16px);
+        --lift:calc(14px + env(safe-area-inset-bottom));
+        --panel:min(100dvh - var(--lift) - 16px, clamp(294px,82vw,370px));
+        --glass:rgb(247 247 251 / .78);
+        --edge:rgb(255 255 255 / .95);
+        --tile:rgb(50 52 68 / .065);
+        --lens:rgb(255 255 255 / .88);
+        --depth:0 6px 24px #1516251c, 0 1px 5px #15162510, inset 0 0 0 1px var(--edge);
         font-family: 'Geist Variable', Inter, sans-serif;
         position: fixed;
-        z-index: var(--z-topbar);
-        inset: auto 0 0;
+        z-index: var(--z-pop);
+        inset: auto 0 var(--lift);
+        margin:auto;
+        width:min(440px,100% - 1.75rem);
         display: grid;
-        grid-template-columns: repeat(5, minmax(0, 1fr));
-        gap: var(--nav-gap);
-        padding: .35rem max(.5rem, env(safe-area-inset-right)) calc(.35rem + env(safe-area-inset-bottom)) max(.5rem, env(safe-area-inset-left));
-        background: var(--surface);
-        border-top: 1px solid var(--border);
+        grid-template-columns: minmax(0,1fr) var(--size);
+        align-items:end;
+        gap:var(--gap);
+        pointer-events:none;
+    }
+    html[data-workspace=dark] .mobile-nav {
+        --glass:rgb(37 37 42 / .84);
+        --edge:rgb(255 255 255 / .15);
+        --tile:rgb(255 255 255 / .08);
+        --lens:rgb(255 255 255 / .16);
+    }
+    .mobile-glass,.mobile-nav .mobile-more {
+        position:relative;
+        height:var(--size);
+        border-radius:calc(var(--size) / 2);
+        pointer-events:auto;
+        background:var(--glass);
+        -webkit-backdrop-filter:blur(22px) saturate(145%);
+        backdrop-filter:blur(22px) saturate(145%);
+        box-shadow:var(--depth);
+    }
+    .mobile-nav .mobile-more {
+        padding:0;
+        display:grid;
+        place-items:center;
+        color:var(--ink);
+        -webkit-tap-highlight-color: transparent;
+    }
+    .mobile-tabs {
+        position:absolute;
+        inset:auto 5px 0;
+        height:var(--size);
+        display:grid;
+        grid-template-columns:repeat(4,minmax(0,1fr));
     }
     .mobile-nav a {
-        position: relative;
-        -webkit-tap-highlight-color: transparent;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        min-height: 48px;
-        gap: .2rem;
-        border-radius: var(--nav-radius);
-        font-size: clamp(.58rem, 2.8vw, .72rem);
-        color: var(--muted);
+        display:flex;
+        align-items:center;
+        justify-content:center;
+        position:relative;
+        -webkit-tap-highlight-color:transparent;
+        color:var(--ink);
+        border-radius:99px;
     }
-    .mobile-nav [aria-current=page] {
-        color: var(--ink);
-        font-weight: 610;
-    }
-    .mobile-nav a:focus-visible { outline:1px solid var(--muted); outline-offset:-2px; }
+    .mobile-tabs a:not([aria-current]) { color:var(--muted); }
+    .mobile-tabs a[aria-current] svg { stroke-width:2.1; }
+    .mobile-nav a:focus-visible { outline:1px solid var(--ink); outline-offset:-3px; }
     .mobile-active-pill {
         position: absolute;
         grid-area: 1 / 1 / 2 / 2;
-        inset: 0;
+        inset: -2px 0;
         pointer-events: none;
-        border-radius: var(--nav-radius);
     }
     .mobile-active-pill > span {
         display:block;
         height:100%;
+        border-radius:99px;
+        background:linear-gradient(145deg,var(--lens),transparent),var(--tile);
+        box-shadow:inset 0 0 0 1.5px var(--edge), inset 0 -3px 8px #9494a31c, 0 3px 12px #18192521;
+    }
+    .mobile-sections {
+        position:absolute;
+        inset:0;
+        overflow:auto;
+        overscroll-behavior:contain;
+        scrollbar-width:none;
+        display:grid;
+        grid-template-columns:repeat(3,minmax(0,1fr));
+        grid-auto-rows:minmax(58px,1fr);
+        gap:clamp(4px,1.4vw,8px);
+        padding:clamp(7px,2.1vw,11px);
         border-radius:inherit;
-        background:var(--fill-hover);
+    }
+    .mobile-sections a {
+        flex-direction:column;
+        gap:.4rem;
+        font-size:clamp(.625rem,3vw,.8125rem);
+        font-weight:500;
+        background:var(--tile);
+        border-radius:clamp(15px,4.7vw,22px);
+    }
+    .mobile-sections a[aria-current] {
+        background:var(--lens);
+        box-shadow:inset 0 0 0 1px var(--edge),0 2px 9px #20203810;
+        font-weight:650;
+    }
+    .mobile-nav [inert] { opacity:0; pointer-events:none; visibility:hidden; }
+    .mobile-sections[inert] { transform:scale(.92); }
+    .mobile-tabs[inert] { transform:scale(.94); }
+    .mobile-nav[data-open=true] .mobile-glass { height:var(--panel); }
+    .mobile-nav[data-open=true] .mobile-more svg { rotate:45deg; }
+    @media (prefers-reduced-transparency:reduce) {
+        .mobile-glass,.mobile-nav .mobile-more { background:var(--surface); }
+    }
+    @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {
+        .mobile-glass,.mobile-nav .mobile-more { background:var(--surface); }
     }
     @media (prefers-reduced-motion:no-preference) {
-        .mobile-nav a { transition:color .22s ease; }
+        .mobile-shade { transition:opacity .24s; }
+        .mobile-glass { transition:height .36s cubic-bezier(.22,.85,.25,1); }
+        .mobile-more svg { transition:rotate .32s cubic-bezier(.2,.8,.25,1); }
+        .mobile-sections,.mobile-tabs { transition:opacity .2s .1s, transform .28s .07s; }
+        .mobile-nav [inert] { transition:opacity .1s,transform .12s,visibility 0s .1s; }
+        .mobile-nav a { transition:color .22s ease,scale .16s ease; }
+        .mobile-nav a:active { scale:.93; }
         .mobile-active-pill { transition:transform .42s cubic-bezier(.32,.08,.14,1); }
         .mobile-active-pill > span { animation:nav-stretch .42s ease-in-out; }
         @keyframes nav-stretch {
-            32% { scale:1.22 .92; }
+            32% { scale:1.14 .92; }
             76% { scale:.98 1.02; }
         }
     }
@@ -1070,8 +1153,9 @@ h1, h2, h3, h4, p {
         :root:active-view-transition .route-view { opacity: 1; }
     }
     .app-main > .content { view-transition-name: workspace; }
-    /* Keep the live tab bar above both workspace snapshots during navigation. */
-    .mobile-nav { view-transition-name: mobile-tabs; }
+    /* A permanent snapshot layer would isolate the glass from the page behind it. */
+    :root:active-view-transition .mobile-nav { view-transition-name: mobile-tabs; }
+    :root:active-view-transition .mobile-nav :is(.mobile-glass,.mobile-more) { background:var(--surface); }
     ::view-transition-group(mobile-tabs) { z-index:1; animation:none; }
     ::view-transition-old(mobile-tabs) { display:none; }
     ::view-transition-new(mobile-tabs) { animation:none; mix-blend-mode:normal; }
@@ -1316,8 +1400,7 @@ h1, h2, h3, h4, p {
     .phone-sheet > div { padding:.65rem .85rem calc(1rem + env(safe-area-inset-bottom)); }
     .phone-sheet-head { display:flex; align-items:center; justify-content:space-between; padding-left:.7rem; margin-bottom:.4rem; }
     .phone-sheet-head strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-    .phone-sheet [aria-current] { background:var(--fill); }
-    .phone-sheet a,.phone-sheet button.pop-item { min-height:44px; }
+    .phone-sheet button.pop-item { min-height:44px; }
     @media (prefers-reduced-motion:no-preference) {
         .phone-sheet[open] { animation:sheet-in .26s cubic-bezier(.2,.8,.25,1); }
         .phone-sheet[open]::backdrop { animation:fade-in .2s ease-out; }

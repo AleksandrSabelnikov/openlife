@@ -88,7 +88,7 @@
     to { opacity: 1; transform: translateY(0); }
 }
 @media (max-width: 700px) {
-    .app-main .content:has(.ask-page) { padding-bottom: calc(4.5rem + env(safe-area-inset-bottom)); }
+    .app-main .content:has(.ask-page) { padding-bottom: calc(5.5rem + env(safe-area-inset-bottom)); }
     .ask-start p { max-width: 19rem; }
     .ask-turn { padding-inline: 0; }
     .ask-tools { gap: .25rem; }

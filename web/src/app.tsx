@@ -38,6 +38,7 @@ const NAV: Array<{ to: string; label: string; icon: IconName }> = [
 const MOBILE_NAV = [...NAV.slice(0, 2), {to: '/app/record', label: 'Запись', icon: 'mic'} as const, ...NAV.slice(2, 4)]
 export function App() {
   const [picked, setPicked] = useState<File[]>([])
+  const [draft, setDraft] = useState('')
   const path = usePath()
   const startUpload = useCallback((files: File[]) => { setPicked(files); navigate('/app/upload') }, [])
   const openRecorded = useCallback((id: string) => navigate(`/app/conversations/${id}`), [])
@@ -71,6 +72,7 @@ export function App() {
     setProfile(null)
     setSearchOpen(false)
     setPicked([])
+    setDraft('')
     navigate('/login', true)
     if (expired) toast('Сессия истекла — войдите снова')
   }, [])
@@ -112,6 +114,7 @@ export function App() {
   const cleanPath = path.split('?')[0]
 
   useEffect(() => { if (cleanPath !== '/app/upload') setPicked([]) }, [cleanPath])
+  useEffect(() => { if (cleanPath !== '/app/ask') setDraft('') }, [cleanPath])
 
   useEffect(() => {
     if (token && cleanPath === '/app/live') navigate('/app/record', true)
@@ -154,8 +157,8 @@ export function App() {
     cleanPath === '/' || cleanPath === '/app' ? <HomePage key={token} name={profile?.name} onFiles={startUpload} token={token} />
     : cleanPath === '/app/conversations' ? <ConversationsPage token={token} />
     : cleanPath === '/app/tasks' ? <TasksPage token={token} />
-    : cleanPath === '/app/day' ? <DayPage key={path} token={token} />
-    : cleanPath === '/app/ask' ? <AskPage key={token} token={token} />
+    : cleanPath === '/app/day' ? <DayPage key={path} token={token} onDraft={setDraft} />
+    : cleanPath === '/app/ask' ? <AskPage key={token} token={token} draft={draft} />
     : cleanPath === '/app/favorites' ? <ConversationsPage key="favorites" token={token} favorites />
     : conversationMatch ? (
       <ConversationDetail key={path} token={token} id={conversationMatch.id} />

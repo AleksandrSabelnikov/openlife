@@ -106,6 +106,29 @@ test('мой день сохраняет дату, фильтрует поруч
   await expect(page.locator('.transcript-line.current')).toContainText(quote)
 })
 
+test('общая тема связывает цитаты и переносит в чат черновик с периодом', async ({page}) => {
+  const calls = await fixture(page)
+  await page.setViewportSize({width:320,height:740})
+  await page.route('**/api/v2/day?*',route => route.fulfill({json:{
+    conversations:[record,{...record,id:'previous',recorded_at:'2026-03-09T12:00:00Z'}],
+    stats:{audio_seconds:16,tasks_confirmed:0},digest:[],themes:[{word:'выставка',count:2}],
+    threads:{выставка:[
+      {recording_id:'previous',segment_id:'a',kind:'open_question',quote:'Когда выставка?',start:3},
+      {recording_id:id,segment_id:'b',kind:'decision',quote:'Решили открыть выставку в мае.',start:6},
+    ]},
+  }}))
+  await page.goto(origin+'/app/day?date=2026-03-10&view=digest&period=week')
+  await page.getByRole('button',{name:/выставка 2/}).click()
+  await expect(page.locator('.topic-thread a')).toHaveCount(2)
+  await expect(page.locator('.topic-thread a').first()).toContainText('Вопрос · Когда выставка?')
+  await expect(page.locator('.topic-thread a').last()).toHaveAttribute('href',`/app/conversations/${id}?tab=transcript&t=6`)
+  await page.getByRole('button',{name:'Спросить по теме'}).click()
+  await expect(page.getByLabel('Вопрос по разговорам')).toHaveValue('Что обсуждали по теме «выставка»?')
+  await expect(page.getByLabel('Период поиска')).toHaveValue('2026-03-10:week')
+  expect(calls).not.toContain('/v2/chat')
+  expect(decodeURI(page.url())).not.toContain('выставка')
+})
+
 test('итоги дня отделяют предложения от поручений и запрашивают AI только по кнопке', async ({page,context}) => {
   await fixture(page)
   await context.grantPermissions(['clipboard-write','clipboard-read'])

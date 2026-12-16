@@ -8,6 +8,7 @@ import {TASK_STATUS} from './taskStatus'
 import {DayDigest} from './DayDigest'
 import type {Commitments} from './commitments'
 import {DayPromises} from './DayPromises'
+import {ThemeThreads, type Threads} from './ThemeThreads'
 import './day.css'
 
 export type Point = {
@@ -21,6 +22,8 @@ type Day = {
     highlights?: Point[]
     digest?: Point[]; truncated?: boolean; ai_allowed?: boolean
     themes?: {word:string; count:number}[]
+    threads?: Threads
+    themes_truncated?: boolean
     stats: {audio_seconds: number; tasks_confirmed: number; tasks_suggested: number}
 }
 const localDate = (d: Date) => d.toLocaleDateString('sv-SE')
@@ -29,7 +32,7 @@ const states: Record<string,string> = {
     failed:'Ошибка обработки', upload_failed:'Ошибка загрузки', cancelled:'Остановлено',
 }
 
-export default function DayPage({token}: {token: string}) {
+export default function DayPage({token,onDraft}: {token: string; onDraft:(text:string)=>void}) {
     const today = localDate(new Date())
     const search = new URLSearchParams(location.search)
     const raw = search.get('date') ?? ''
@@ -114,7 +117,12 @@ export default function DayPage({token}: {token: string}) {
                     <span>Принято поручений: {feed.stats.tasks_confirmed}</span>
                     {feed.stats.tasks_suggested > 0 && <span>Предложено: {feed.stats.tasks_suggested}</span>}
                 </div>
-                {!!feed.themes?.length && <p className="muted">Повторяются в разговорах: {feed.themes.map(t => `${t.word} (${t.count})`).join(' · ')}</p>}
+                {!!feed.themes?.length && feed.threads && <ThemeThreads themes={feed.themes}
+                    threads={feed.threads} conversations={feed.conversations} truncated={feed.themes_truncated}
+                    ask={word => {
+                        onDraft(`Что обсуждали по теме «${word}»?`)
+                        navigate(`/app/ask?date=${date}&period=${period}`)
+                    }}/>}
                 {digest ? <DayDigest key={`${date}-${period}`} token={token} date={date} tz={tz} items={feed.digest ?? []}
                     period={period} heading={heading} span={span}
                     conversations={feed.conversations} truncated={feed.truncated} aiAllowed={feed.ai_allowed}/> : <>

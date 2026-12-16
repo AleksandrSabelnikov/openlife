@@ -78,6 +78,8 @@ def test_ask_across_confirmed_conversations(monkeypatch):
                     if i
                     else "Я проверю макет. Выставка секретная"
                 )
+                if i == 2:
+                    text = "Решили открыть выставку в мае." if day else "Когда открытие выставки?"
                 if i == 5:
                     text = f"Я отправлю афишу {day} до среды."
                 session.add(
@@ -118,6 +120,14 @@ def test_ask_across_confirmed_conversations(monkeypatch):
     month = client.get(url + "month", headers=auth).json()
     assert month["stats"]["conversations"] == 2
     assert {"word": "выставку", "count": 2} in month["themes"]
+    points = month["threads"]["выставку"]
+    assert [(p["kind"], p["start"], p["quote"]) for p in points] == [
+        ("open_question", 2, "Когда открытие выставки?"),
+        ("decision", 2, "Решили открыть выставку в мае."),
+    ]
+    assert "секретная" not in str(month["threads"])
+    assert client.get(url + "week", headers=auth).json()["threads"] == {}
+    assert client.get(url + "month", headers=other).json()["threads"] == {}
     assert "секретная" not in str(month["themes"])
     assert client.get(url + "week", headers=auth).json()["stats"]["conversations"] == 1
     assert client.get(url + "month", headers=other).json()["themes"] == []

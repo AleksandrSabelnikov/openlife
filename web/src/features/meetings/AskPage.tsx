@@ -151,7 +151,7 @@ async function overview(token:string, question:string, period:string, signal:Abo
     return {message:summary,links}
 }
 
-export default function AskPage({token}: {token:string}) {
+export default function AskPage({token,draft}: {token:string; draft:string}) {
     const raw = new URLSearchParams(location.search).get('date') ?? ''
     const day = /^\d{4}-\d\d-\d\d$/.test(raw) && new Date(`${raw}T12:00`).toLocaleDateString('sv-SE') === raw ? raw : ''
     const periods:Record<string,string> = {all:'За всё время', '1':'Сегодня', '7':'За 7 дней', '30':'За 30 дней'}
@@ -160,7 +160,7 @@ export default function AskPage({token}: {token:string}) {
     const initial = day && (unit === 'week' || unit === 'month') ? `${day}:${unit}` : day
     if (initial !== day) periods[initial] = `${unit === 'week' ? 'С начала недели' : 'С начала месяца'} по ${periods[day]}`
     const [period, setPeriod] = useState(initial || 'all')
-    const [query, setQuery] = useState('')
+    const [query, setQuery] = useState(draft)
     const [config, setConfig] = useState<ChatConfig>()
     const [model, setModel] = useState('')
     const [open, setOpen] = useState(false)

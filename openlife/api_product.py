@@ -40,6 +40,7 @@ from .models import (
 )
 from .models_v2 import Insight, Speaker
 from .privacy import can_process, lock_user
+from .themes import recurring_themes
 
 router = APIRouter(prefix="/api/v2")
 IMPORTANT_KINDS = ("decision", "agreement", "deadline", "open_question")
@@ -319,7 +320,7 @@ def day(
         "timezone": tz,
         **({"plan": commitments(user, session, until=stop, limit=5)} if plan else {}),
         **(day_digest(session, user, ids) if digest else {}),
-        **({"themes": recurring_themes(session, user, ids)} if digest and period != "day" else {}),
+        **(recurring_themes(session, user, ids) if digest and period != "day" else {}),
         **({"highlights": day_highlights(session, user, ids) if ids else []} if highlights else {}),
         "stats": {
             "conversations": len(records),
@@ -341,56 +342,6 @@ def day(
             for r in records
         ],
     }
-
-
-def recurring_themes(session, user, ids):
-    if len(ids) < 2:
-        return []
-    rows = session.execute(
-        select(TranscriptSegment.recording_id, TranscriptSegment.text)
-        .join(Memory, Memory.segment_id == TranscriptSegment.id)
-        .where(
-            Memory.user_id == user,
-            Memory.evidence == "asr_excerpt",
-            TranscriptSegment.user_id == user,
-            TranscriptSegment.recording_id.in_(ids),
-        )
-        .order_by(TranscriptSegment.recording_id, TranscriptSegment.position)
-        .limit(3000)
-    )
-    mentions = {}
-    for rid, text in rows:
-        if INJECTION.search(text):
-            continue
-        for word in terms(text):
-            if (
-                len(word) >= 5
-                and word.isalpha()
-                and word
-                not in {
-                    "сегодня",
-                    "завтра",
-                    "нужно",
-                    "будет",
-                    "будем",
-                    "решили",
-                    "договорились",
-                    "чтобы",
-                    "потом",
-                    "только",
-                    "можно",
-                    "давайте",
-                    "очень",
-                    "просто",
-                    "потому",
-                }
-            ):
-                mentions.setdefault(word, set()).add(rid)
-    return [
-        {"word": word, "count": len(records)}
-        for word, records in sorted(mentions.items(), key=lambda pair: (-len(pair[1]), pair[0]))[:6]
-        if len(records) > 1
-    ]
 
 
 def day_digest(session, user, ids):

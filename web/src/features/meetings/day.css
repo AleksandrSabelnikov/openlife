@@ -55,3 +55,15 @@
     .day-tools :is(button,input), .day-filters button { padding-inline: .5rem; }
     .day-tools input { width: 8rem; }
 }
+.day-topics { margin:1.5rem 0; overflow-wrap:anywhere; }
+.day-topics h2 { font-size:1.1rem; letter-spacing:-.03em; margin-bottom:.8rem; }
+.topic-options, .topic-head, .topic-head button { display:flex; flex-wrap:wrap; align-items:center; gap:.45rem; }
+.topic-options button { background:var(--fill); padding:.55rem .9rem; font-size:.9rem; max-width:100%; }
+.topic-options button[aria-pressed=true] { background:var(--ink); color:var(--surface); }
+.topic-options span { opacity:.7; margin-left:.25rem; }
+.topic-head { justify-content:space-between; margin:.75rem 0; }
+.topic-head button { font-size:.88rem; padding-inline:0; }
+.day-topics small { display:block; font-size:.83rem; color:var(--muted); }
+.topic-thread a { display:grid; gap:.35rem; padding:.7rem 0 .7rem 1rem; border-left:2px solid var(--line); line-height:1.5; }
+.topic-thread a:hover { border-color:var(--ink); }
+.topic-thread strong { font-weight:550; }

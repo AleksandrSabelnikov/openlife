@@ -99,3 +99,11 @@
 @media (prefers-reduced-motion: reduce) {
     .ask-page :is(.ask-user,.ask-wave.playing,.ask-wave.playing line) { animation: none; }
 }
+.ask-head { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; }
+.ask-head button, .ask-turn .listen { color:var(--muted); font-size:.84rem; }
+.ask-turn .follow-ups { justify-content:flex-start; margin:.6rem 0; }
+.ask-page .ask-tools { flex-wrap:wrap; }
+.ask-tools .dictate { margin-left:auto; flex:none; }
+.ask-tools .dictate + .ask-send { margin-left:0; }
+.ask-tools .voice-note { order:5; width:100%; padding-inline:.45rem; }
+.ask-tools select[aria-label] { max-width:42%; }

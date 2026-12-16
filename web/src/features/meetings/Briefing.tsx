@@ -1,6 +1,7 @@
 import {useEffect, useState} from 'react'
 import {ArrowRight, Clock3} from 'lucide-react'
 import {fmtClock, v2} from '../../api'
+import {details,sourceLink,type Commitments} from './commitments'
 
 type Reminder = {
     id:string; recording_id:string; title:string|null; start:number; description:string
@@ -9,6 +10,8 @@ type Reminder = {
 type Briefing = {
     today:string; tomorrow:string; hour:number; day:string; conversations:number; decisions:number
     reminders:Reminder[]; more:boolean
+    pending?:Commitments['items']
+    weekly?:{end:string;count:number}
 }
 
 export function useBriefing(token:string, version:number) {
@@ -70,6 +73,21 @@ function deadline(item:Reminder, data:Briefing) {
     const label = new Date(`${due}T12:00`).toLocaleDateString('ru-RU',{day:'numeric',month:'short',
         year:due.slice(0,4) === data.today.slice(0,4) ? undefined : 'numeric'})
     return due < data.today ? `Просрочено · ${label}` : `До ${label}`
+}
+
+export function Review({data}:{data:Briefing}) {
+    return <>
+        {!!data.pending?.length && <section className="home-plan">
+            <div className="recent-heading"><h2>Проверить обещания</h2><a href="/app/day">Мой день <ArrowRight size={16}/></a></div>
+            <small>Прошло больше трёх дней с разговора</small>
+            {data.pending.map(item=><a key={item.segment_id} className="connection-source" href={sourceLink(item)}>
+                {item.text}<small className="muted">{details(item)}</small>
+            </a>)}
+        </section>}
+        {!!data.weekly?.count && <a className="home-recap home-plan" href={`/app/day?date=${data.weekly.end}&view=digest&period=week`}>
+            <span>Прошлая неделя · Разговоров: {data.weekly.count}</span><span>Открыть отчёт <ArrowRight size={15}/></span>
+        </a>}
+    </>
 }
 
 export function Reminders({data}:{data:Briefing}) {

@@ -1,7 +1,8 @@
 import { PageSkeleton } from './motion/Skeleton'
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useState } from 'react'
 import { motion } from 'motion/react'
-import { AudioLines } from 'lucide-react'
+import { AudioLines, Moon, Sun } from 'lucide-react'
+import './workspace.css'
 import { request, v2, type NotificationItem, type Profile } from './api'
 import { clearSession, loadSession, saveSession, watchSession } from './session'
 import { match, navigate, usePath } from './router'
@@ -14,6 +15,7 @@ import { Welcome } from './features/entry/Welcome'
 import { toast } from './toast-store'
 const HomePage = lazy(() => import('./features/meetings/HomePage').then(m => ({ default: m.HomePage })))
 const TasksPage = lazy(() => import('./features/meetings/TasksPage'))
+const Connections = lazy(() => import('./features/meetings/Connections'))
 const DayPage = lazy(() => import('./features/meetings/DayPage'))
 const AskPage = lazy(() => import('./features/meetings/AskPage'))
 const ConversationsPage = lazy(() => import('./features/meetings/ArchivePage').then(m => ({ default: m.ConversationsPage })))
@@ -32,6 +34,8 @@ const NAV: Array<{ to: string; label: string; icon: IconName }> = [
   { to: '/app/day', label: 'Мой день', icon: 'calendar' },
   { to: '/app/conversations', label: 'Разговоры', icon: 'chat' },
   { to: '/app/tasks', label: 'Задачи', icon: 'tasks' },
+  { to: '/app/people', label: 'Люди', icon: 'speakers' },
+  { to: '/app/projects', label: 'Проекты', icon: 'archive' },
   { to: '/app/ask', label: 'Спросить OpenLife', icon: 'spark' },
   { to: '/app/favorites', label: 'Избранное', icon: 'bookmark' },
 ]
@@ -43,6 +47,10 @@ export function App() {
   const startUpload = useCallback((files: File[]) => { setPicked(files); navigate('/app/upload') }, [])
   const openRecorded = useCallback((id: string) => navigate(`/app/conversations/${id}`), [])
   const [token, setToken] = useState<string>(() => loadSession()?.token ?? '')
+  useLayoutEffect(() => {
+    if (token) document.documentElement.dataset.workspace = localStorage.getItem('openlife.theme') || 'light'
+    return () => { delete document.documentElement.dataset.workspace }
+  }, [token])
   const [profile, setProfile] = useState<Profile | null>(null)
   const [profileFailed, setProfileFailed] = useState(false)
   const [profileVersion, refreshProfile] = useState(0)
@@ -102,7 +110,7 @@ export function App() {
   // Ctrl+K / Cmd+K opens global search; Esc closes it.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      if ((e.ctrlKey || e.metaKey) && (e.code === 'KeyK' || e.key.toLowerCase() === 'k') && !e.repeat) {
         e.preventDefault()
         if (token) setSearchOpen(v => !v)
       }
@@ -158,7 +166,8 @@ export function App() {
     : cleanPath === '/app/conversations' ? <ConversationsPage token={token} />
     : cleanPath === '/app/tasks' ? <TasksPage token={token} />
     : cleanPath === '/app/day' ? <DayPage key={path} token={token} onDraft={setDraft} />
-    : cleanPath === '/app/ask' ? <AskPage key={token} token={token} draft={draft} />
+    : cleanPath === '/app/people' || cleanPath === '/app/projects' ? <Connections key={token+cleanPath} token={token} kind={cleanPath === '/app/people' ? 'people' : 'projects'}/>
+    : cleanPath === '/app/ask' ? <AskPage key={token+path} token={token} draft={draft} />
     : cleanPath === '/app/favorites' ? <ConversationsPage key="favorites" token={token} favorites />
     : conversationMatch ? (
       <ConversationDetail key={path} token={token} id={conversationMatch.id} />
@@ -291,7 +300,7 @@ function TopBar({ token, path, onSearch, onMenu, navOpen }: {
             <Icon name="upload" size={15} />
             <span className="add-new-label">Прикрепить файл</span>
           </button>}
-          <button className="icon-btn" onClick={onSearch} aria-label="Поиск (Ctrl+K)" title="Поиск (Ctrl+K)">
+          <button className="icon-btn" onClick={onSearch} aria-label="Поиск (Ctrl+K)" title={`Поиск (${shortcut})`}>
             <Icon name="search" size={19} />
           </button>
           <div data-pop style={{ position: 'relative' }}>
@@ -328,6 +337,8 @@ function TopBar({ token, path, onSearch, onMenu, navOpen }: {
 // Left sidebar: brand, search, every section and the account at the bottom.
 // Desktop: collapsible into an icon rail (toggle next to the brand).
 // Mobile: slide-in drawer opened from the top bar.
+const shortcut = /Mac|iPad|iPhone/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'
+
 function Sidebar({ path, profile, collapsed, isDesktop, navOpen, onToggle, onNavigate, onSearch, onLogout }: {
   path: string; profile: Profile | null
   collapsed: boolean; isDesktop: boolean; navOpen: boolean
@@ -382,10 +393,10 @@ function Sidebar({ path, profile, collapsed, isDesktop, navOpen, onToggle, onNav
           </button>
         </div>
       </div>
-      <button className="sidebar-search" onClick={onSearch} aria-label="Поиск (Ctrl+K)" title="Поиск (Ctrl+K)">
+      <button className="sidebar-search" onClick={onSearch} aria-label="Поиск (Ctrl+K)" title={`Поиск (${shortcut})`}>
         <Icon name="search" size={16} />
         <span className="sidebar-search-label">Поиск…</span>
-        <span className="search-kbd">Ctrl K</span>
+        <span className="search-kbd">{shortcut}</span>
       </button>
       <div className="sidebar-label">Разделы</div>
       <nav className="sidebar-nav" aria-label="Разделы">
@@ -424,6 +435,14 @@ function Sidebar({ path, profile, collapsed, isDesktop, navOpen, onToggle, onNav
             <button role="menuitem" className="pop-item" onClick={() => { setMenuOpen(false); navigate('/app/settings'); onNavigate() }}>
               <Icon name="user" size={17} /> Профиль и настройки
             </button>
+            <button role="menuitem" className="pop-item" onClick={() => {
+              const dark = document.documentElement.dataset.workspace !== 'dark'
+              document.documentElement.dataset.workspace = dark ? 'dark' : 'light'
+              localStorage.setItem('openlife.theme', dark ? 'dark' : 'light')
+              setMenuOpen(false)
+            }}>
+              {document.documentElement.dataset.workspace === 'dark' ? <><Sun size={17}/> Светлая тема</> : <><Moon size={17}/> Тёмная тема</>}
+            </button>
             <div className="pop-sep" />
             <button role="menuitem" className="pop-item" onClick={() => { setMenuOpen(false); onLogout() }}>
               <Icon name="close" size={17} /> Выйти
@@ -438,6 +457,8 @@ function Sidebar({ path, profile, collapsed, isDesktop, navOpen, onToggle, onNav
 
 // Section context shown in the compact header (name + date on the left).
 function sectionTitle(path: string): string {
+  if (path === '/app/people') return 'Люди'
+  if (path === '/app/projects') return 'Проекты'
   if (path === '/app') return 'Главная'
   if (path.startsWith('/app/conversations')) return 'Разговоры'
   if (path === '/app/favorites') return 'Избранное'

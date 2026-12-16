@@ -36,6 +36,7 @@ export type AdminUsage = {
   chat_calls: number; llm_tokens: { prompt: number; completion: number }; memories: number
 }
 export type SearchResults = {
+  connections?: {id:string; kind:'people'|'projects'; name:string; organization:string}[]
   conversations?: { id: string; title: string; recorded_at: string; status: string }[]
   transcripts?: { recording_id: string; segment_id: string; start: number; end: number; text: string }[]
   tasks?: { id: string; description: string; status: string }[]

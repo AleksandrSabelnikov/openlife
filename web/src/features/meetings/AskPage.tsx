@@ -2,7 +2,8 @@ import {memo, useEffect, useLayoutEffect, useRef, useState} from 'react'
 import {ArrowUp, AudioLines, Check, ChevronDown, Square} from 'lucide-react'
 import {chatEvents, fmtClock, v2, type Conversation, type Source} from '../../api'
 import {promisesOverview} from './commitments'
-import {ChatHistory} from './ChatHistory'
+import {ChatHistory,type Entry} from './ChatHistory'
+import {Listen,VoiceQuestion} from './VoiceQuestion'
 import './ask.css'
 
 type Claim = {text: string; source: Source; title?: string; recorded_at?: string}
@@ -11,6 +12,14 @@ type Overview = {message:string; links?:{href:string; label:string}[]}
 type Turn = {question:string; period:string; model?:string; result?:Result; overview?:Overview; error?:string}
 type ChatConfig = {allowed:boolean; models:string[]}
 const examples = ['Что я обещал сделать на этой неделе?', 'Что нужно отправить?', 'Какие сроки обсуждали?']
+
+function suggestions(claims:Claim[]){
+    const text=claims.map(c=>c.text).join(' ')
+    return [
+        /отправ|переда|достав|пришл/iu.test(text)?'А куда именно?':'А кто отвечает?',
+        /перенес|решили|договорил/iu.test(text)?'А что изменилось?':'А к какому сроку?',
+    ]
+}
 
 function Wave({playing = false}: {playing?:boolean}) {
     return <svg className={playing ? 'ask-wave playing' : 'ask-wave'} viewBox="0 0 24 24" fill="none"
@@ -160,6 +169,11 @@ export default function AskPage({token,draft}: {token:string; draft:string}) {
     const initial = day && (unit === 'week' || unit === 'month') ? `${day}:${unit}` : day
     if (initial !== day) periods[initial] = `${unit === 'week' ? 'С начала недели' : 'С начала месяца'} по ${periods[day]}`
     const [period, setPeriod] = useState(initial || 'all')
+    const [saved,setSaved]=useState<Entry['context']>()
+    const [connection,setConnection]=useState(new URLSearchParams(location.search).get('connection')||'')
+    const [chatId,setChatId]=useState<string>(()=>crypto.randomUUID())
+    const [dictating,setDictating]=useState(false)
+    if(saved?.since || saved?.until) periods.saved='Период диалога'
     const [query, setQuery] = useState(draft)
     const [config, setConfig] = useState<ChatConfig>()
     const [model, setModel] = useState('')
@@ -199,9 +213,23 @@ export default function AskPage({token,draft}: {token:string; draft:string}) {
         }
     }, [open])
 
+    function resume(history:Entry[]) {
+        const last=history.at(-1)
+        const scope=last?.context
+        setSaved(scope)
+        setConnection(scope?.connection || '')
+        setChatId(last?.thread_id || crypto.randomUUID())
+        setPeriod(scope?.since || scope?.until ? 'saved':'all')
+        setModel('')
+        setQuery('')
+        setTurns(history.map(e=>({question:e.question,period:e.context?.since===scope?.since && e.context?.until===scope?.until
+            ? (scope?.since || scope?.until ? 'Период диалога':periods.all) : 'Другой период',
+            model:e.context?.model || '',result:{kind:e.kind,claims:e.claims,answer:e.context?.answer}})))
+        field.current?.focus()
+    }
     async function ask() {
         const question = query.trim()
-        if (!question || busy) return
+        if (!question || busy || dictating) return
         const c = new AbortController()
         request.current = c
         setBusy(true)
@@ -211,16 +239,25 @@ export default function AskPage({token,draft}: {token:string; draft:string}) {
         field.current?.focus({preventScroll:true})
         const update = (data:Partial<Turn>) => setTurns(prev => [...prev.slice(0,-1), {...turn,...data}])
         try {
-            const local = await overview(token, question, period, c.signal)
+            const local = connection || saved?.recording_id || period==='saved' ? undefined : await overview(token, question, period, c.signal)
             if (local) {
                 update({overview:local})
                 return
             }
             const previous = turns.at(-1)
             const followUp = /^(а |и |тогда |когда именно|кто именно|что ещё|подробнее|уточни)|(?:^|\s)(?:это|этого)(?:$|[\s?,.!])/iu.test(question)
-            const context = followUp && previous?.period === turn.period && previous.model === model && previous.result?.kind === 'grounded'
-                ? turns.slice(-2).filter(t => t.period === turn.period && t.model === model && t.result?.kind === 'grounded').map(t => t.question) : []
-            const bounds = range(period)
+            const context:string[]=[]
+            if(followUp && previous){
+                for(const t of [...turns].reverse()){
+                    if(t.period!==turn.period || t.model!==model || t.result?.kind!=='grounded') break
+                    if(!context.length) context.push(t.question)
+                    else if(!/^(а |и |тогда |подробнее|уточни)/iu.test(t.question)){
+                        context.unshift(t.question)
+                        break
+                    }
+                }
+            }
+            const bounds = period==='saved' ? {since:saved?.since,until:saved?.until} : range(period)
             const relative = question.toLowerCase().match(/(?:^|\s)(позавчера|вчера|сегодня)(?=$|[\s?,.!])/u)
             if (relative) {
                 const d = new Date()
@@ -232,7 +269,8 @@ export default function AskPage({token,draft}: {token:string; draft:string}) {
                 }
                 Object.assign(bounds, requested)
             }
-            const body = {query:question, mode:model ? 'llm' : 'extractive', model:model || undefined, limit:8,
+            const body = {query:question, thread_id:chatId,connection:connection||undefined,recording_id:saved?.recording_id,
+                mode:model ? 'llm' : 'extractive', model:model || undefined, limit:8,
                 ...(context.length ? {previous_questions:context} : {}), ...bounds}
             const claims: Claim[] = []
             let answered = false
@@ -255,23 +293,34 @@ export default function AskPage({token,draft}: {token:string; draft:string}) {
     }
 
     return <section className="ask-page" aria-label="Спросить OpenLife">
-        <ChatHistory token={token} busy={busy} onSelect={text => {setQuery(text); field.current?.focus()}}/>
+        <div className="ask-head">
+            <button disabled={busy||dictating} onClick={()=>resume([])}>Новый чат</button>
+            {(connection || saved?.recording_id) && <small>Выбранные разговоры</small>}
+            <ChatHistory token={token} busy={busy||dictating} onResume={resume} onSelect={text => {setQuery(text); field.current?.focus()}}/>
+        </div>
         <div className="ask-thread" ref={thread} role="log" aria-label="Диалог">
             {!turns.length && <div className="ask-start">
                 <Wave/>
                 <h1>Что хотите вспомнить?</h1>
                 <p>Поиск по репликам, которые вы подтвердили для памяти</p>
-                <div className="ask-examples">{examples.map(text =>
+                <div className="ask-examples">{(connection ? ['О чём договорились?', 'Что перенесли?', 'Какие сроки обсуждали?'] : examples).map(text =>
                     <button key={text} onClick={() => {setQuery(text); field.current?.focus()}}>{text}</button>)}</div>
             </div>}
-            {turns.map((turn,i) => <div key={i} className="ask-turn">
+            {turns.map((turn,i) => <div key={`${chatId}-${i}`} className="ask-turn">
                 <div className="ask-user" title={turn.period}>{turn.question}</div>
                 <Reply turn={turn}/>
+                {!busy && i===turns.length-1 && (turn.overview || turn.result?.kind==='grounded') && <>
+                    <Listen text={turn.overview?.message || turn.result?.answer || turn.result!.claims.map(c=>c.text).join(' ')}/>
+                    {!!turn.result?.claims.length && <div className="ask-examples follow-ups">
+                        {suggestions(turn.result.claims).map(text=><button key={text} disabled={dictating}
+                            onClick={()=>{setQuery(text);field.current?.focus()}}>{text}</button>)}
+                    </div>}
+                </>}
             </div>)}
         </div>
         <form onSubmit={e => { e.preventDefault(); void ask() }}>
             <textarea aria-label="Вопрос по разговорам" placeholder="Спросите OpenLife" ref={field}
-                maxLength={500} rows={1} value={query} readOnly={busy} onChange={e => setQuery(e.target.value)}
+                maxLength={500} rows={1} value={query} readOnly={busy||dictating} onChange={e => setQuery(e.target.value)}
                 onKeyDown={e => {
                     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                         e.preventDefault()
@@ -299,8 +348,11 @@ export default function AskPage({token,draft}: {token:string; draft:string}) {
                             : !config.allowed && <small>Разрешите передачу данных в <a href="/app/settings">настройках</a> → Использование</small>}
                     </div>}
                 </div>
+                <VoiceQuestion token={token} locked={busy} onBusy={setDictating} onText={text=>{
+                    setQuery(old=>`${old} ${text}`.trim().slice(0,500));field.current?.focus()
+                }}/>
                 <button className="ask-send" aria-label={busy ? 'Остановить поиск' : 'Задать вопрос'}
-                    disabled={!busy && !query.trim()} type={busy ? 'button' : 'submit'}
+                    disabled={dictating || (!busy && !query.trim())} type={busy ? 'button' : 'submit'}
                     onClick={() => { if (busy) request.current?.abort() }}>
                     {busy ? <Square size={15}/> : <ArrowUp size={21}/>}
                 </button>

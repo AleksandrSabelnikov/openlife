@@ -220,6 +220,54 @@ def search(body: SearchQuery, user: Owner, session: DB):
     return hybrid(session, user, body.query, since=body.since, until=body.until, limit=body.limit)
 
 
+@router.post("/chat/dictation")
+async def dictate(request: Request, user: Owner, session: DB):
+    """Short, explicitly requested transcription. No recording or transcript is retained."""
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+
+    import httpx
+
+    from . import free
+    from .audio import InvalidAudio, normalize
+    from .remote_asr import TailnetWhisper
+
+    scope = request.headers.get("x-dictation-scope")
+    initial = asr_config(user, session)
+    if not initial["enabled"] or not scope or scope != initial["scope"]:
+        raise HTTPException(403, "asr_consent_required")
+    session.rollback()
+    data = bytearray()
+    async for chunk in request.stream():
+        if len(data) + len(chunk) > 2_000_000:
+            raise HTTPException(413, "dictation_too_large")
+        data.extend(chunk)
+    with TemporaryDirectory() as tmp:
+        src = Path(tmp) / "source"
+        wav = Path(tmp) / "voice.wav"
+        src.write_bytes(data)
+        try:
+            await asyncio.to_thread(normalize, src, wav, 30)
+        except InvalidAudio:
+            raise HTTPException(422, "invalid_audio") from None
+        lock_user(session, user)
+        cfg = asr_config(user, session)
+        if not cfg["enabled"] or scope != cfg["scope"]:
+            raise HTTPException(403, "asr_consent_required")
+
+        def transcribe():
+            with free.ai_request(user):
+                provider = TailnetWhisper(settings().remote_asr_url, read_timeout=30)
+                _, parts = provider.transcribe(wav)
+                return " ".join(p.text.strip() for p in parts).strip()
+
+        try:
+            result = await asyncio.to_thread(transcribe)
+        except (ValueError, RuntimeError, OSError, httpx.HTTPError):
+            raise HTTPException(503, "dictation_failed") from None
+    return {"text": result[:500]}
+
+
 @router.get("/chat/config")
 def chat_config(user: Owner, session: DB):
     cfg = settings()

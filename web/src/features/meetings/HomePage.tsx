@@ -6,7 +6,7 @@ import {navigate} from '../../router'
 import {ArrowRight, AudioLines, Timer} from 'lucide-react'
 import {ConversationList} from './ConversationList'
 import {BriefingSkeleton, StatsSkeleton} from '../../motion/Skeleton'
-import {greeting, Recap, Reminders, useBriefing} from './Briefing'
+import {greeting, Recap, Reminders, Review, useBriefing} from './Briefing'
 import {fmtDurH} from './ConversationCard'
 import './home.css'
 
@@ -176,6 +176,7 @@ export function HomePage({token, onFiles, name}: {
             <PixelWave/>
         </section>
         {brief === undefined ? <BriefingSkeleton/> : !!brief?.reminders.length && <Reminders data={brief}/>}
+        {brief && <Review data={brief}/>}
         <section className="home-recent" aria-labelledby="recent-heading">
             <div className="recent-heading">
                 <h2 id="recent-heading">Недавние разговоры</h2>

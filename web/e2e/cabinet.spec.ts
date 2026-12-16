@@ -106,6 +106,45 @@ test('мой день сохраняет дату, фильтрует поруч
   await expect(page.locator('.transcript-line.current')).toContainText(quote)
 })
 
+test('карточка участника ограничивает поиск, диалог можно продолжить или начать заново',async ({page})=>{
+  await fixture(page)
+  await page.setViewportSize({width:390,height:844})
+  const key='a'.repeat(64)
+  const thread='0e4b7dea-0b53-4a09-8875-c9e7afd3ddf2'
+  const claim={text:quote,source:{recording_id:id,segment_id:'s',start:3,quote}}
+  await page.route('**/api/v2/connections/people*',route=>route.fulfill({json:route.request().url().includes('?key=')?
+    {records:[{id,title:'План команды',date}],tasks:[],points:[{recording_id:id,text:quote,start:3,tags:['decision']}]}
+    :[{id:key,name:'Анна Иванова',count:1,latest:date}]}))
+  await page.route('**/api/v2/chat/history?*',route=>route.fulfill({json:[{
+    id:'entry',created_at:date,question:'Кто отправит план?',thread_id:thread,context:{connection:key},
+    claims:[claim],kind:'grounded',
+  }]}))
+  const bodies:Record<string,unknown>[]=[]
+  await page.route('**/api/v2/chat',route=>{
+    bodies.push(route.request().postDataJSON())
+    return route.fulfill({contentType:'text/event-stream',body:`event: answer\ndata: ${JSON.stringify({kind:'grounded',claims:[claim]})}\n\n`})
+  })
+  await page.goto(origin+'/app/people')
+  await page.getByRole('button',{name:/Анна Иванова/}).click()
+  await expect(page.getByRole('link',{name:/Решили отправить/})).toHaveAttribute('href',`/app/conversations/${id}?tab=transcript&t=3`)
+  await page.getByText('Спросить по этим разговорам').click()
+  const field=page.getByLabel('Вопрос по разговорам')
+  await field.fill('Что решили?')
+  await field.press('Enter')
+  await expect(page.locator('.ask-quote')).toContainText(quote)
+  expect(bodies[0].connection).toBe(key)
+  await page.getByRole('button',{name:'История',exact:true}).click()
+  await page.locator('.ask-history summary').click()
+  await page.getByText('Продолжить диалог').click()
+  await field.fill('А когда?')
+  await field.press('Enter')
+  await expect(page.locator('.ask-quote')).toHaveCount(2)
+  expect(bodies[1]).toMatchObject({connection:key,thread_id:thread,previous_questions:['Кто отправит план?']})
+  await page.getByText('Новый чат').click()
+  await expect(page.locator('.ask-quote')).toHaveCount(0)
+  await expect(page.getByText('Выбранные разговоры')).toHaveCount(0)
+})
+
 test('общая тема связывает цитаты и переносит в чат черновик с периодом', async ({page}) => {
   const calls = await fixture(page)
   await page.setViewportSize({width:320,height:740})

@@ -20,10 +20,11 @@ from sqlalchemy import case, delete, func, literal_column, select, update
 from .api_activity import owned_activity
 from .auth import DB, Owner
 from .config import settings
+from .connections import directory, preparation
 from .extract import PROMISE_VERBS, promise_text
 from .llm import ProviderError, authorization, endpoint
 from .meetings.models import Meeting
-from .memory_v2 import INJECTION, hybrid, terms
+from .memory_v2 import INJECTION, hybrid, search_terms, terms
 from .models import (
     Bookmark,
     ChatTurn,
@@ -203,6 +204,7 @@ def commitments(
             Meeting.version,
             Task.id.label("task_id"),
             Task.description,
+            Task.assignee,
             Task.status,
             Task.deadline,
         )
@@ -231,7 +233,7 @@ def commitments(
     items = []
     for row in session.execute(query.execution_options(yield_per=100)):
         text = promise_text(row.text)
-        if not text or INJECTION.search(row.text):
+        if not text or row.assignee or INJECTION.search(row.text):
             continue
         if len(items) == limit:
             return {"items": items, "truncated": True}
@@ -392,6 +394,31 @@ async def day_focus(
     return {"ids": selected}
 
 
+@router.get("/connections/{kind}")
+def connections(kind: Literal["people", "projects"], user: Owner, session: DB, key: str | None = None):
+    groups = directory(session, user)
+    if key:
+        group = groups.get(key)
+        if not group or group["kind"] != kind:
+            raise HTTPException(404, "not_found")
+        return preparation(session, user, group)
+    return sorted(
+        [
+            dict(
+                id=g["id"],
+                name=g["name"],
+                organization=g["organization"],
+                count=len(g["records"]),
+                latest=max(r["date"] for r in g["records"].values()),
+            )
+            for g in groups.values()
+            if g["kind"] == kind
+        ],
+        key=lambda g: g["latest"],
+        reverse=True,
+    )
+
+
 @router.get("/briefing")
 def briefing(user: Owner, session: DB, tz: str = "UTC"):
     """Local calendar summary and at most three actionable reminders, without a model call."""
@@ -461,7 +488,22 @@ def briefing(user: Owner, session: DB, tz: str = "UTC"):
         .mappings()
         .all()
     )
+    sunday = today - timedelta(days=today.weekday() + 1)
+    week_start, week_stop = period_bounds(sunday, tz, "week")
+    weekly = session.scalar(
+        select(func.count())
+        .select_from(Recording)
+        .where(
+            Recording.user_id == user,
+            Recording.status == "ready",
+            Recording.recorded_at >= week_start,
+            Recording.recorded_at < week_stop,
+        )
+    )
+    pending = commitments(user, session, until=local - timedelta(days=3), limit=3)["items"]
     return {
+        "weekly": {"end": sunday, "count": weekly},
+        "pending": pending,
         "today": today,
         "tomorrow": tomorrow,
         "day": day,
@@ -776,6 +818,7 @@ class GlobalQuery(BaseModel):
     query: str = Field(min_length=1, max_length=500, pattern=r"\S")
     limit: int = Field(8, ge=1, le=25)
     meetings_only: bool = False
+    connections: bool = False
 
 
 @router.post("/search/global")
@@ -784,7 +827,7 @@ def search_global(body: GlobalQuery, user: Owner, session: DB):
     tokens = terms(body.query)
     tsquery = None
     if tokens:
-        tsquery = func.to_tsquery(cfg, " | ".join(tokens))
+        tsquery = func.to_tsquery(cfg, " | ".join(search_terms(tokens)))
     title = conversation_title(user)
     matches = session.execute(
         select(Recording.id, title.label("title"), Recording.recorded_at, Recording.status)
@@ -836,6 +879,13 @@ def search_global(body: GlobalQuery, user: Owner, session: DB):
                 for r in recs
             )
     if body.meetings_only:
+        if body.connections and len(body.query.strip()) >= 2:
+            needle = body.query.strip().casefold()
+            results["connections"] = [
+                {"id": g["id"], "kind": g["kind"], "name": g["name"], "organization": g["organization"]}
+                for g in directory(session, user).values()
+                if needle in (g["name"] + " " + g["organization"]).casefold()
+            ][: body.limit]
         return {k: v for k, v in results.items() if v}
     if tsquery is not None:
         tasks = session.scalars(
@@ -905,6 +955,8 @@ def chat_history(user: Owner, session: DB, limit: int = Query(50, ge=1, le=200))
         {
             "id": row.id,
             "question": row.question,
+            "thread_id": row.thread_id or row.id,
+            "context": row.context,
             "kind": row.kind,
             "mode": row.mode,
             "claims": row.claims,

@@ -16,7 +16,7 @@ from . import free
 from .config import settings
 from .db import engine
 from .llm import ProviderError, Usage, completions
-from .memory_v2 import INJECTION, hybrid, terms
+from .memory_v2 import INJECTION, concepts, hybrid, terms
 from .models import Memory, Recording, TranscriptSegment
 from .models_v2 import ChatConsent
 from .privacy import can_process, lock_user
@@ -42,6 +42,10 @@ class Output(BaseModel):
     answer: str | None = Field(None, max_length=600)
 
 
+class SemanticSource(Source):
+    """A high-confidence neighbour; only the full, unedited citation is admissible."""
+
+
 class Claim(BaseModel):
     text: str
     source: Source
@@ -59,6 +63,8 @@ class Result(BaseModel):
 
 
 class ChatQuery(SearchQuery):
+    connection: str | None = Field(None, pattern="^[a-f0-9]{64}$")
+    thread_id: UUID | None = None
     previous_questions: list[Annotated[str, Field(min_length=1, max_length=500)]] = Field(
         default_factory=list, max_length=2
     )
@@ -97,7 +103,11 @@ def auto_protocol_allowed(session, user):
 
 def relevant(query: str, quote: str) -> bool:
     q, s = set(terms(query)), set(terms(quote))
-    return bool(q & s or {x[:5] for x in q if len(x) >= 5} & {x[:5] for x in s if len(x) >= 5})
+    return bool(
+        q & s
+        or concepts(q) & concepts(s)
+        or {x[:5] for x in q if len(x) >= 5} & {x[:5] for x in s if len(x) >= 5}
+    )
 
 
 def prepare(user: UUID, body: ChatQuery):
@@ -105,10 +115,19 @@ def prepare(user: UUID, body: ChatQuery):
         lock_user(session, user)
         if not allowed(session, user, for_llm=body.mode == "llm"):
             return None
+        scope = None
+        if body.connection:
+            from .connections import directory
+
+            group = directory(session, user).get(body.connection)
+            if not group:
+                return []
+            scope = list(group["records"])
         hits = hybrid(
             session,
             user,
             body.search_text(),
+            scope=scope,
             since=body.since,
             until=body.until,
             limit=24,
@@ -120,7 +139,11 @@ def prepare(user: UUID, body: ChatQuery):
         seen = set()
         for hit in hits:
             source = hit["source"]
-            if not relevant(body.search_text(), source.quote) or INJECTION.search(source.quote):
+            if hit.get("semantic"):
+                source = SemanticSource(**source.model_dump())
+            if INJECTION.search(source.quote) or not (
+                hit.get("semantic") or relevant(body.search_text(), source.quote)
+            ):
                 continue
             (rest if source.recording_id in seen else first).append(source)
             seen.add(source.recording_id)
@@ -140,7 +163,11 @@ def verified_response(raw: str, sources: list[Source], query: str):
         if (
             item.quote in source.quote[:1200]
             and not INJECTION.search(item.quote)
-            and relevant(query, item.quote)
+            and (
+                relevant(query, item.quote)
+                or item.quote == source.quote
+                and isinstance(source, SemanticSource)
+            )
         ):
             claims[(source.segment_id, item.quote)] = Claim(text=item.quote, source=source)
     answer = (parsed.answer or "").strip()
@@ -215,6 +242,13 @@ def save_turn(user: UUID, body: ChatQuery, result: Result):
                 ChatTurn(
                     user_id=user,
                     question=body.query,
+                    thread_id=body.thread_id,
+                    context={
+                        **body.model_dump(
+                            mode="json", include={"since", "until", "model", "recording_id", "connection"}
+                        ),
+                        "answer": result.answer if result.claims else None,
+                    },
                     kind=result.kind,
                     mode=result.mode,
                     claims=[

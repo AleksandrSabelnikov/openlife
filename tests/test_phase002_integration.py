@@ -42,6 +42,7 @@ def test_ask_across_confirmed_conversations(monkeypatch):
     from datetime import UTC, datetime, timedelta
     from uuid import uuid4
 
+    from openlife.meetings.domain import default_workspace
     from openlife.models import Recording, Task, Transcript, TranscriptSegment
 
     client = TestClient(api.app)
@@ -69,6 +70,12 @@ def test_ask_across_confirmed_conversations(monkeypatch):
                 )
             )
             session.flush()
+            meeting = default_workspace(session.get_one(Recording, rid))
+            meeting.info.update(
+                project="Галерея" if not day else "",
+                participants=[{"first": "Анна", "last": "Иванова", "organization": "Музей"}],
+            )
+            session.add(meeting)
             session.add(Transcript(recording_id=rid, user_id=owner, language="ru", provider="fixture"))
             session.flush()
             for i in range(6):
@@ -80,6 +87,10 @@ def test_ask_across_confirmed_conversations(monkeypatch):
                 )
                 if i == 2:
                     text = "Решили открыть выставку в мае." if day else "Когда открытие выставки?"
+                if i == 3 and day:
+                    text = "Проект «Галерея» перенесли на июнь."
+                if i == 3 and not day:
+                    text = "Решили запустить проект «Галерея» в мае."
                 if i == 5:
                     text = f"Я отправлю афишу {day} до среды."
                 session.add(
@@ -108,7 +119,20 @@ def test_ask_across_confirmed_conversations(monkeypatch):
         assert result.status_code == 200, result.text
     monkeypatch.setattr(memory_v2, "reranking_provider", lambda: pytest.fail("unexpected reranking"))
     monkeypatch.setattr(memory_v2, "embedding_provider", lambda: pytest.fail("unexpected embedding"))
-    body = {"query": "Что с выставкой?", "mode": "extractive"}
+    root = "/api/v2/connections/"
+    for kind in ("projects", "people"):
+        cards = client.get(root + kind, headers=auth).json()
+        assert len(cards) == 1 and cards[0]["count"] == 2
+        path = root + kind + "?key=" + cards[0]["id"]
+        assert client.get(path, headers=other).status_code == 404
+        detail = client.get(path, headers=auth).json()
+        assert len(detail["tasks"]) == 1 and "секретная" not in str(detail)
+        change = next(p for p in detail["points"] if "change" in p["tags"])
+        assert "в мае" in change["previous"]["text"]
+        assert {"change", "question", "decision", "promise"} <= {
+            tag for p in detail["points"] for tag in p["tags"]
+        }
+    body = {"query": "Что с выставкой?", "mode": "extractive", "thread_id": str(uuid4())}
     assert client.post("/api/v2/chat", headers=other, json=body).json()["kind"] == "insufficient"
     hits = client.post("/api/v2/chat", headers=auth, json=body).json()["claims"]
     assert {hit["title"] for hit in hits[:2]} == {"Встреча 0", "Встреча 1"}
@@ -146,12 +170,20 @@ def test_ask_across_confirmed_conversations(monkeypatch):
     history = "/api/v2/chat/history"
     assert client.delete(history, headers=other).status_code == 204
     assert len(client.get(history, headers=auth).json()) == 3
+    assert client.get(history, headers=auth).json()[0]["thread_id"] == body["thread_id"]
     assert client.delete(f"/api/v1/recordings/{confirmed[0][0]}", headers=auth).status_code == 204
     assert client.get(history, headers=auth).json() == []
     assert client.post("/api/v2/chat", headers=auth, json=follow).json()["kind"] == "grounded"
     assert client.delete(history, headers=auth).status_code == 204
     assert client.get(history, headers=auth).json() == []
     assert client.get(promises, headers=auth).json()["items"] == items
+    result = client.post(
+        "/api/v2/chat",
+        headers=auth,
+        json={"query": "Плакат", "mode": "extractive", "connection": cards[0]["id"]},
+    ).json()
+    assert "афишу" in result["claims"][0]["text"]
+    assert client.post("/api/v2/chat/dictation", headers=auth, content=b"").status_code == 403
 
 
 def test_voice_consent_is_personal_and_revocable(monkeypatch):
@@ -232,6 +264,14 @@ def test_scoped_mcp_and_derived_lifecycle(monkeypatch, tmp_path):
     assert client.patch(speaker_url, headers=stranger, json={"display_name": "Other"}).status_code == 404
     assert client.patch(speaker_url, headers=owner, json={"display_name": "Participant A"}).status_code == 200
     assert client.get(conv_url, headers=owner).json()["segments"][0]["display_name"] == "Participant A"
+    cards = client.get("/api/v2/connections/people", headers=owner).json()
+    assert [card["name"] for card in cards] == ["Participant A"]
+    search = client.post(
+        "/api/v2/search/global",
+        headers=owner,
+        json={"query": "Participant", "meetings_only": True, "connections": True},
+    )
+    assert search.json()["connections"][0]["id"] == cards[0]["id"]
     observation = next(row for row in conv["observations"] if row["kind"] == "agreement")
     memory = f"/api/v2/memory/{observation['id']}"
     assert client.patch(memory, headers=stranger, json={"version": 1, "value": "revision"}).status_code == 404
@@ -332,6 +372,21 @@ def test_gpu_asr_requires_separate_owner_opt_in(monkeypatch, tmp_path):
     assert client.put(grant_path, headers=owner, json=body).json()["enabled"]
     assert not client.get("/api/v2/asr/config", headers=stranger).json()["enabled"]
     binary = wav(tmp_path / "meeting.wav", 1).read_bytes()
+    from openlife import remote_asr
+
+    with monkeypatch.context() as scoped:
+        scoped.setattr(remote_asr, "TailnetWhisper", lambda url, read_timeout: GPU(url))
+
+        def dictate(headers):
+            return client.post(
+                "/api/v2/chat/dictation",
+                content=binary,
+                headers={**headers, "X-Dictation-Scope": body["scope"]},
+            )
+
+        assert dictate(stranger).status_code == 403
+        assert "public library" in dictate(owner).json()["text"]
+        assert client.get("/api/v2/conversations", headers=owner).json() == []
 
     def transcription(auth):
         recording = UUID(upload(client, auth, binary).json()["id"])

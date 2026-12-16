@@ -2,12 +2,13 @@ import {useEffect, useRef, useState} from 'react'
 import {History, X} from 'lucide-react'
 import {fmtClock, v2, type Source} from '../../api'
 
-type Entry = {
-    id:string; question:string; created_at:string; kind:string
+export type Entry = {
+    id:string; thread_id?:string; question:string; created_at:string; kind:'grounded'|'unavailable'|'insufficient'
+    context?:{model?:string; since?:string; until?:string; connection?:string; recording_id?:string; answer?:string}
     claims:{text:string; source:Source}[]
 }
 
-export function ChatHistory({token, busy, onSelect}: {token:string; busy:boolean; onSelect:(text:string)=>void}) {
+export function ChatHistory({token, busy, onSelect,onResume}: {token:string; busy:boolean; onSelect:(text:string)=>void; onResume:(history:Entry[])=>void}) {
     const dialog = useRef<HTMLDialogElement>(null)
     const request = useRef<AbortController | null>(null)
     const [entries, setEntries] = useState<Entry[]>()
@@ -23,7 +24,7 @@ export function ChatHistory({token, busy, onSelect}: {token:string; busy:boolean
         setError('')
         dialog.current?.showModal()
         try {
-            const data = await v2<Entry[]>(token,'/chat/history?limit=50',{signal:c.signal})
+            const data = await v2<Entry[]>(token,'/chat/history?limit=200',{signal:c.signal})
             if (!c.signal.aborted) setEntries(data)
         } catch {
             if (!c.signal.aborted) setError('Не удалось загрузить историю')
@@ -36,8 +37,15 @@ export function ChatHistory({token, busy, onSelect}: {token:string; busy:boolean
         try {
             await v2(token,'/chat/history',{method:'DELETE'})
             setEntries([])
+            onResume([])
         } catch {setError('Не удалось очистить историю')}
         finally {setRemoving(false)}
+    }
+    const groups=new Map<string,Entry[]>()
+    for (const entry of entries ?? []) {
+        const key=entry.thread_id || entry.id
+        if (!groups.has(key)) groups.set(key,[])
+        groups.get(key)!.unshift(entry)
     }
     return <>
         <button className="ask-history-open" disabled={busy || removing} onClick={show} aria-haspopup="dialog">
@@ -51,14 +59,19 @@ export function ChatHistory({token, busy, onSelect}: {token:string; busy:boolean
             {!entries && !error && <p role="status">Загружаем вопросы…</p>}
             {error && <p role="alert">{error}</p>}
             {entries?.length === 0 && <p>Здесь появятся вопросы по памяти и найденные цитаты</p>}
-            {entries?.map(entry => <details key={entry.id}>
-                <summary>{entry.question}<small>{new Date(entry.created_at).toLocaleString('ru-RU',{dateStyle:'medium',timeStyle:'short'})}</small></summary>
+            {Array.from(groups,([id,group]) => <details key={id}>
+                <summary>{group[0].question}<small>{new Date(group.at(-1)!.created_at).toLocaleString('ru-RU',{dateStyle:'medium',timeStyle:'short'})} · Вопросов: {group.length}</small></summary>
+                <button disabled={removing} onClick={()=>{dialog.current?.close();onResume(group)}}>Продолжить диалог</button>
+                {group.map(entry=><div key={entry.id}>
+                {group.length>1 && <p>{entry.question}</p>}
+                {entry.context?.answer && <p>{entry.context.answer}</p>}
                 {entry.claims.map(({text,source},i) => <a key={i}
                     href={`/app/conversations/${source.recording_id}?tab=transcript&t=${source.start}`}>
                     {fmtClock(source.start)} · {text}
                 </a>)}
                 {!entry.claims.length && <small>{entry.kind === 'insufficient' ? 'Цитат не найдено' : 'Ответ был недоступен'}</small>}
                 <button disabled={removing} onClick={() => {dialog.current?.close(); onSelect(entry.question)}}>Вставить вопрос</button>
+                </div>)}
             </details>)}
             {!!entries?.length && <button disabled={removing} onClick={clear}>Очистить историю</button>}
         </dialog>

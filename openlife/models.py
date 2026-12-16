@@ -291,6 +291,8 @@ class ChatTurn(Base):
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     question: Mapped[str] = mapped_column(Text)
+    thread_id: Mapped[UUID | None] = mapped_column(Uuid)
+    context: Mapped[dict | None] = mapped_column(JSONB)
     kind: Mapped[str] = mapped_column(String(24))
     mode: Mapped[str] = mapped_column(String(16))
     claims: Mapped[list[dict]] = mapped_column(JSONB)

@@ -123,6 +123,10 @@ function Page({path}: {path:string}) {
                 <div className="day-heading"><div className="page-intro sk-intro"><Bar w={74}/><Bar w={205} h={36}/></div><Bar w={214} h={44}/></div>
                 <Rows layout={new URLSearchParams(location.search).get('view') === 'digest' ? 'digest' : 'day'}/>
             </div>
+        case '/app/projects':
+        case '/app/people':
+            return <div className="connections"><Intro compact/><Bar h={44} round={22}/>
+                {[1,2,3].map(i=><div className="connection-row" key={i}><Bar w={40} h={40} round={20}/><Lines widths={['45%','62%']}/></div>)}</div>
         case '/app/tasks':
             return <div className="task-board"><Intro/><div className="board-tools">
                 <Bar w="min(100%, 24rem)" h={44} round={24}/><Bar w="min(100%, 20rem)" h={44}/>

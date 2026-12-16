@@ -69,7 +69,9 @@
 .mini-site .site-company {
     font: 550 .92em/1 'Oswald Variable', 'Arial Narrow', sans-serif;
     letter-spacing: -.045em;
+    transition: color .18s ease;
 }
+.mini-site .site-company:is(:hover, :focus-visible) { color: #fd4b04; }
 .mini-site nav { color: var(--secondary); }
 .site-header nav { display: flex; gap: clamp(16px, 2.4vw, 42px); }
 .mini-site .site-header > a { padding-left: 28px; border-left: 1px solid var(--line); }

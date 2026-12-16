@@ -3,6 +3,7 @@ import {ArrowRight, AudioLines, Check, ChevronDown, ChevronLeft, ChevronRight, M
 import {MeetingExample, moments, useInitialSection} from './ExamplePage'
 import {AudioNotebook} from './AudioNotebook'
 import {ProductTour, QuickStart} from './ProductTour'
+import githubMark from './github.svg'
 import {useSiteMotion} from './useSiteMotion'
 import {destinations, drawSignal, ease} from '../../soundText'
 import './story.css'
@@ -176,9 +177,9 @@ export function PublicSite() {
                 <a href="#notebook">Аудиоблокнот</a>
                 <a href="#tour">Обзор</a>
                 <a href="#install">Установка</a>
-                <a className="mobile-repo" href={repository}>GitHub</a>
+                <a className="mobile-repo" href={repository}><img src={githubMark} width="18" height="18" alt=""/>GitHub</a>
             </nav>
-            <a href={repository}>GitHub</a>
+            <a href={repository}><img src={githubMark} width="18" height="18" alt=""/>GitHub</a>
             <button ref={menu} className="site-menu" aria-label="Меню сайта" aria-expanded={expanded} aria-controls="site-nav"
                 onClick={() => setExpanded(!expanded)}>{expanded ? <X size={20}/> : <Menu size={20}/>}</button>
         </header>

@@ -154,7 +154,7 @@ def test_ask_across_confirmed_conversations(monkeypatch):
                 if i == 3 and not day:
                     text = "Решили запустить проект «Галерея» в мае."
                 if i == 5:
-                    text = f"Я отправлю афишу {day} до среды."
+                    text = f"Я отправлю Анне афишу {day} до среды."
                 session.add(
                     TranscriptSegment(
                         id=sid, user_id=owner, recording_id=rid, position=i, start=i, end=i + 1, text=text
@@ -168,6 +168,7 @@ def test_ask_across_confirmed_conversations(monkeypatch):
                             segment_id=sid,
                             description=text,
                             status="accepted" if day else "done",
+                            deadline=stamp.date(),
                         )
                     )
                 if i:
@@ -225,8 +226,17 @@ def test_ask_across_confirmed_conversations(monkeypatch):
     assert client.get(promises, headers=auth, params={"until": body["until"]}).json()["items"] == []
     items = client.get(promises, headers=auth).json()["items"]
     assert [(item["text"], item["status"], item["start"]) for item in items] == [
-        ("Я отправлю афишу 1 до среды.", "accepted", 5)
+        ("Я отправлю Анне афишу 1 до среды.", "accepted", 5)
     ]
+    assert items[0]["recipient"] == "Анне"
+    from openlife import api_product
+
+    monkeypatch.setattr(api_product, "now", lambda: start + timedelta(days=1, hours=11))
+    assert client.get(promises + "?due=today&tz=UTC", headers=auth).json()["items"] == items
+    assert client.get(promises + "?due=overdue&tz=UTC", headers=auth).json()["items"] == []
+    assert client.get(promises + "?due=overdue&tz=Europe/Moscow", headers=auth).json()["items"] == items
+    assert client.get(promises + "?due=undated", headers=auth).json()["items"] == []
+    assert client.get(promises + "?offset=1", headers=auth).json()["items"] == []
     tomorrow = client.get("/api/v2/day?date=2026-03-03&plan=true", headers=auth).json()
     assert not tomorrow["conversations"] and tomorrow["plan"]["items"] == items
     history = "/api/v2/chat/history"

@@ -4,6 +4,9 @@ import {AudioLines, CalendarDays, ChevronLeft, ChevronRight, ListChecks, UserRou
 import {fmtClock, json, v2} from '../../api'
 import {SectionSkeleton} from '../../motion/components'
 import {TASK_STATUS} from './taskStatus'
+import {navigate} from '../../router'
+import {DayPromises} from './DayPromises'
+import {promiseFilters, promiseParams, type Commitments, type Due} from './commitments'
 import './tasks.css'
 
 type Task = {
@@ -14,6 +17,70 @@ const scopes = {open:'Открытые', overdue:'Просроченные', don
 const size = 20
 
 export default function TasksPage({token}: {token: string}) {
+    const params = new URLSearchParams(location.search)
+    const promises = params.get('view')==='promises'
+    const due = Object.keys(promiseFilters).find(key=>key===params.get('due')) as Due | undefined
+    return <section className="task-board">
+        <div className="page-intro"><span className="kicker">ПОРУЧЕНИЯ</span>
+            <h1>Задачи</h1>
+            <p className="muted">{promises?'Ваши открытые обещания из подтверждённых реплик':'Поручения со всех встреч, начиная с ближайшего срока'}</p>
+        </div>
+        <div className="pill-group board-view" role="group" aria-label="Вид задач">
+            <button aria-pressed={!promises} onClick={()=>navigate('/app/tasks')}>
+                <Selection group="board-view" active={!promises}>Поручения</Selection>
+            </button>
+            <button aria-pressed={promises} onClick={()=>navigate('/app/tasks?view=promises')}>
+                <Selection group="board-view" active={promises}>Обещания</Selection>
+            </button>
+        </div>
+        {promises ? <PromiseBoard token={token} due={due || 'all'}/> : <TaskList token={token}/>}
+    </section>
+}
+
+function PromiseBoard({token,due}:{token:string;due:Due}) {
+    const [page,setPage] = useState(0)
+    const [plan,setPlan] = useState<Commitments>()
+    const [failed,setFailed] = useState(false)
+    const [version,refresh] = useState(0)
+    useEffect(()=>setPage(0),[due])
+    useEffect(()=>{
+        const c = new AbortController()
+        const params = promiseParams(due)
+        params.set('offset',String(page*size))
+        params.set('limit',String(size))
+        setPlan(undefined)
+        setFailed(false)
+        void v2<Commitments>(token,`/memory/commitments?${params}`,{signal:c.signal}).then(data=>{
+            if(c.signal.aborted) return
+            if(!data.items.length && page) setPage(page-1)
+            else setPlan(data)
+        }).catch(()=>{if(!c.signal.aborted)setFailed(true)})
+        return ()=>c.abort()
+    },[token,due,page,version])
+    const retry = ()=>refresh(n=>n+1)
+    return <>
+        <div className="board-tools">
+            <div className="pill-group promise-filters" role="group" aria-label="Срок обещания">
+                {Object.entries(promiseFilters).map(([key,title])=><button key={key} aria-pressed={due===key}
+                    onClick={()=>navigate(`/app/tasks?view=promises&due=${key}`)}>
+                    <Selection group="promise-due" active={due===key}>{title}</Selection>
+                </button>)}
+            </div>
+        </div>
+        {failed ? <p role="alert">Не удалось загрузить обещания <button onClick={retry}>Повторить</button></p>
+            : !plan ? <SectionSkeleton layout="tasks" count={3}/> : !plan.items.length ?
+                <div className="empty"><ListChecks size={32}/><h3>{due==='all'?'Открытых обещаний нет':'Нет обещаний с таким сроком'}</h3>
+                    {due==='all' && <p>Подтвердите свою реплику в расшифровке, чтобы добавить её в память</p>}</div> :
+                <DayPromises board plan={plan} today={new Date().toLocaleDateString('sv-SE')} token={token} refresh={retry}/>}
+        {plan && (page>0 || plan.truncated) && <div className="board-pages">
+            <button disabled={!page} onClick={()=>setPage(page-1)}><ChevronLeft size={16}/>Назад</button>
+            <span>{page+1}</span>
+            <button disabled={!plan.truncated} onClick={()=>setPage(page+1)}>Далее<ChevronRight size={16}/></button>
+        </div>}
+    </>
+}
+
+function TaskList({token}: {token: string}) {
     const [scope, setScope] = useState('open')
     const [query, setQuery] = useState('')
     const [page, setPage] = useState(0)
@@ -57,11 +124,7 @@ export default function TasksPage({token}: {token: string}) {
         }
     }
 
-    return <section className="task-board">
-        <div className="page-intro"><span className="kicker">ПОРУЧЕНИЯ</span>
-            <h1>Задачи</h1>
-            <p className="muted">Поручения со всех встреч, начиная с ближайшего срока</p>
-        </div>
+    return <>
         <div className="board-tools">
             <div className="pill-group" role="group" aria-label="Отбор задач">
                 {Object.entries(scopes).map(([key, title]) => <button key={key} aria-pressed={scope === key}
@@ -107,5 +170,5 @@ export default function TasksPage({token}: {token: string}) {
                     <button disabled={rows.length <= size} onClick={() => setPage(page+1)}>Далее<ChevronRight size={16}/></button>
                 </div>}
             </>}
-    </section>
+    </>
 }

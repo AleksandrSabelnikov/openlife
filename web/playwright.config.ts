@@ -11,6 +11,9 @@ export default defineConfig({
   use: { browserName: 'chromium' },
   ...(preview && {
     testMatch: ['**/cabinet.spec.ts', '**/entry-workspace.spec.ts', '**/meeting-wizard.spec.ts', '**/record.spec.ts'],
-    webServer: {command:`npm exec --offline -- vite preview --host 127.0.0.1 --port ${port} --strictPort`, url, reuseExistingServer:false},
   }),
+  webServer: [
+    ...(preview ? [{command:`npm exec --offline -- vite preview --host 127.0.0.1 --port ${port} --strictPort`, url}] : []),
+    {command:'npm run demo -- --port 4176 --strictPort', url:'http://127.0.0.1:4176'},
+  ],
 })

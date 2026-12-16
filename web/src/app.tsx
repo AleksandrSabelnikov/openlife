@@ -9,7 +9,7 @@ import { Icon, type IconName } from './icons'
 import { SearchModal } from './search'
 import { LegalPage } from './features/entry/LegalPage'
 import { AuthPage } from './features/entry/AuthPage'
-import { Landing, ExamplePage } from './features/entry/Landing'
+import { ExamplePage } from './features/entry/ExamplePage'
 import { Welcome } from './features/entry/Welcome'
 import { toast } from './toast-store'
 const HomePage = lazy(() => import('./features/meetings/HomePage').then(m => ({ default: m.HomePage })))
@@ -141,7 +141,6 @@ export function App() {
   if (cleanPath === '/welcome') return <Welcome done={() => navigate(token ? '/app' : '/', true)} />
   if (cleanPath === '/example') return <ExamplePage signedIn={!!token}/>
   if (!token) {
-    if (cleanPath === '/about') return <Landing />
     if (cleanPath === '/terms') page = <LegalPage kind="terms" />
     else if (cleanPath === '/privacy-policy') page = <LegalPage kind="privacy" />
     else if (cleanPath === '/contact') page = <LegalPage kind="contact" />

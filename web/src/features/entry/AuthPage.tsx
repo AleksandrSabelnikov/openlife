@@ -222,7 +222,7 @@ function AuthForm({access, done}: {
     return (
         <main className="entryScreen">
             <EntryBackdrop/>
-            <a className="entryBrand" href="/about">
+            <a className="entryBrand" href="/">
                 <Mark/> OpenLife
             </a>
             <section className="entryCard">

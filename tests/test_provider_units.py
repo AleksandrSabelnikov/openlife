@@ -1,3 +1,4 @@
+import asyncio
 import socket
 from datetime import UTC, date, datetime
 
@@ -7,7 +8,8 @@ from fastapi import HTTPException
 
 from openlife import webhook
 from openlife.api_product import tz_bounds
-from openlife.llm import ProviderError, endpoint
+from openlife.config import settings
+from openlife.llm import ProviderError, completions, endpoint
 from openlife.memory_v2 import INJECTION
 
 GLOBAL = "93.184.216.34"
@@ -85,6 +87,45 @@ def test_llm_endpoint_https_pins_ip_and_preserves_sni(monkeypatch):
     assert url.host == GLOBAL
     assert headers["Host"] == "gateway.example"
     assert extensions["sni_hostname"] == "gateway.example"
+
+
+def test_groq_endpoint_preserves_prefix_only_for_groq_https(monkeypatch):
+    monkeypatch.setattr(socket, "getaddrinfo", fake_addrinfo(GLOBAL))
+    url, headers, extensions = endpoint("https://api.groq.com/openai/v1/", "chat/completions")
+    assert url.host == GLOBAL and url.path == "/openai/v1/chat/completions"
+    assert headers["Host"] == extensions["sni_hostname"] == "api.groq.com"
+    for base in ("http://api.groq.com/openai/v1", "https://example.com/openai/v1"):
+        with pytest.raises(ProviderError, match="invalid_provider_endpoint"):
+            endpoint(base, "models")
+
+
+def test_groq_usage_reported_once_with_include_usage(monkeypatch):
+    monkeypatch.setattr(socket, "getaddrinfo", fake_addrinfo(GLOBAL))
+    monkeypatch.setattr(settings(), "llm_mode", "external")
+    monkeypatch.setattr(settings(), "llm_url", "https://api.groq.com/openai/v1")
+    monkeypatch.setattr(settings(), "llm_model", "openai/gpt-oss-20b")
+    usage = '{"prompt_tokens":42,"completion_tokens":9,"total_tokens":51}'
+
+    async def send(self, request, **kwargs):
+        return httpx.Response(
+            200,
+            headers={"content-type": "text/event-stream"},
+            stream=httpx.ByteStream(
+                (
+                    'data: {"choices":[{"delta":{"content":"}"}}],"usage":' + usage + "}\n"
+                    'data: {"choices":[],"usage":' + usage + "}\ndata: [DONE]\n"
+                ).encode()
+            ),
+        )
+
+    monkeypatch.setattr(httpx.AsyncClient, "send", send)
+
+    async def collect():
+        return [event async for event in completions("JSON", {})]
+
+    events = asyncio.run(collect())
+    assert [event.kind for event in events] == ["delta", "usage"]
+    assert events[0].text == "}" and events[1].usage.total_tokens == 51
 
 
 def test_tz_bounds():

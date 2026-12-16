@@ -9,7 +9,7 @@ from typing import Literal
 import httpx
 from pydantic import BaseModel, Field, ValidationError
 
-from .config import settings
+from .config import settings, valid_provider_base
 
 
 class ProviderError(Exception):
@@ -28,14 +28,7 @@ def endpoint(base: str, route: str) -> tuple[httpx.URL, dict, dict]:
     """
     try:
         url = httpx.URL(base)
-        if (
-            not url.host
-            or url.userinfo
-            or url.query
-            or url.fragment
-            or url.path.rstrip("/") != "/v1"
-            or url.scheme not in {"http", "https"}
-        ):
+        if not valid_provider_base(url):
             raise ProviderError("invalid_provider_endpoint")
         host = url.host
         port = url.port or 443
@@ -59,7 +52,7 @@ def endpoint(base: str, route: str) -> tuple[httpx.URL, dict, dict]:
         ip = str(sorted(addresses, key=lambda addr: (addr.version, int(addr)))[0])
         authority = f"[{host}]" if ":" in host else host
         return (
-            url.copy_with(host=ip, path=f"/v1/{route}"),
+            url.copy_with(host=ip, path=f"{url.path.rstrip('/')}/{route}"),
             {"Host": authority if port == 443 else f"{authority}:{port}"},
             {"sni_hostname": host},
         )
@@ -165,6 +158,7 @@ async def completions(
         ],
     }
     started = False
+    last_usage = None
     try:
         async with asyncio.timeout(cfg.llm_timeout_seconds):
             for attempt in range(cfg.llm_retries + 1):
@@ -196,6 +190,10 @@ async def completions(
                                     for event in decode_chunk(line):
                                         started = True
                                         if event.usage:
+                                            # Groq can repeat the same totals in the final usage-only chunk.
+                                            if event.usage == last_usage:
+                                                continue
+                                            last_usage = event.usage
                                             if counts is not None:
                                                 counts.update(
                                                     prompt_tokens=initial.get("prompt_tokens", 0)

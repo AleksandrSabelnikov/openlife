@@ -7,6 +7,14 @@ from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+def valid_provider_base(url: httpx.URL) -> bool:
+    if not url.host or url.userinfo or url.query or url.fragment:
+        return False
+    if url.path.rstrip("/") == "/v1":
+        return url.scheme in {"http", "https"}
+    return str(url).rstrip("/") == "https://api.groq.com/openai/v1"
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="OPENLIFE_", env_file=".env", extra="ignore", hide_input_in_errors=True
@@ -114,8 +122,8 @@ class Settings(BaseSettings):
             raise ValueError("external LLM requires OPENLIFE_LLM_URL or OPENLIFE_COMPATIBLE_URL")
         if self.llm_url:
             url = httpx.URL(self.llm_url)
-            if url.scheme not in {"http", "https"} or url.path.rstrip("/") != "/v1":
-                raise ValueError("llm URL requires http(s) and /v1")
+            if not valid_provider_base(url):
+                raise ValueError("llm URL requires http(s) and /v1 or the Groq API base URL")
         if self.reranking_model and not self.compatible_url:
             raise ValueError("reranking requires OPENLIFE_COMPATIBLE_URL")
         if self.rerank_url:

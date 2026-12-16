@@ -159,7 +159,7 @@ export function App() {
     return <>{page}</>
   }
 
-  const wide = cleanPath === '/app' || cleanPath === '/app/day' || cleanPath === '/app/ask' || cleanPath === '/app/settings' || cleanPath === '/app/tasks' || cleanPath === '/app/favorites' || cleanPath.startsWith('/app/conversations') || cleanPath.startsWith('/app/upload')
+  const workspace = cleanPath !== '/app/ask' && (cleanPath.startsWith('/app') || cleanPath === '/admin' || cleanPath === '/')
   const conversationMatch = match('/app/conversations/:id', cleanPath)
   page =
     cleanPath === '/' || cleanPath === '/app' ? <HomePage key={token} name={profile?.name} onFiles={startUpload} token={token} />
@@ -196,8 +196,8 @@ export function App() {
           onLogout={() => void logout()} />
         <div className="app-main" inert={navOpen}>
           <TopBar token={token} path={cleanPath} onSearch={() => setSearchOpen(true)} onMenu={() => setNavOpen(v => !v)} navOpen={navOpen} />
-          <main className={['/app/day','/app/people','/app/projects'].includes(cleanPath) ? 'content content-list' : 'content'}>
-            <div className={wide || cleanPath === '/app/people' || cleanPath === '/app/projects' ? 'wide' : undefined}>
+          <main key={cleanPath} className={workspace ? 'content workspace-content' : 'content'}>
+            <div className={workspace || cleanPath === '/app/ask' ? 'wide' : undefined}>
               <div key={cleanPath} className="route-view"><Suspense fallback={<PageSkeleton path={cleanPath}/>}>{page}</Suspense></div>
             </div>
           </main>

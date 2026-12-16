@@ -1362,13 +1362,38 @@ h1, h2, h3, h4, p {
     max-width: 1160px;
 }
 
-@media (min-width: 901px) {
-    .content.content-list {
-        padding-inline: clamp(24px, 3vw, 48px);
-    }
-    .content.content-list > div {
-        max-width: 1344px;
-    }
+.app-main:has(.workspace-content) .topbar-grid {
+    min-height: 62px;
+}
+
+.content.workspace-content {
+    align-items: flex-start;
+    padding-inline: clamp(16px, 3vw, 48px);
+    padding-top: clamp(3rem, 6vh, 4rem);
+}
+
+.workspace-content > .wide {
+    max-width: 70rem;
+}
+
+.workspace-content .page-intro {
+    position: relative;
+    margin-top: 0;
+    text-align: left;
+}
+
+.workspace-content .page-intro > .kicker {
+    position: absolute;
+    bottom: calc(100% + .5rem);
+    left: 0;
+}
+
+.workspace-content :is(.page-intro, .conv-detail-head) h1 {
+    margin: 0 0 .6rem;
+    font-size: clamp(1.7rem, 3vw, 2.7rem);
+    line-height: 1.06;
+    letter-spacing: -.05em;
+    overflow-wrap: anywhere;
 }
 
 .page-intro {
@@ -1809,14 +1834,6 @@ h1, h2, h3, h4, p {
 }
 
 /* ============ Home and conversation archive ============ */
-.dash-intro {
-    margin-top: clamp(.8rem, 3vh, 2rem);
-}
-
-.dash-intro h1 {
-    font-size: clamp(1.6rem, 3vw, 2.1rem);
-}
-
 .stat-row {
     display: flex;
     flex-wrap: wrap;
@@ -2265,8 +2282,7 @@ h1, h2, h3, h4, p {
 }
 
 /* ============ Upload wizard (meetings intake, merged 09.12.2026) ============ */
-.meeting-wizard { width: min(100%, 34rem); margin-inline: auto; }
-.meeting-wizard .page-intro { text-align: center; }
+.meeting-wizard { width: min(100%, 34rem); }
 @media (prefers-reduced-motion: no-preference) {
     .meeting-wizard .wiz-slide { animation: wiz-slide-in .22s ease-out both; }
     @keyframes wiz-slide-in {
@@ -2274,7 +2290,6 @@ h1, h2, h3, h4, p {
         to { opacity: 1; transform: translateY(0); }
     }
 }
-.meeting-wizard .wiz-steps { justify-content: center; }
 .meeting-wizard .step-number {
     display: inline-grid; place-items: center; width: 1.65rem; height: 1.65rem;
     border: 1px solid var(--border); border-radius: 50%;
@@ -4174,8 +4189,7 @@ h1, h2, h3, h4, p {
 @media (max-width:700px){.speaker-review,.speaker-line{grid-template-columns:minmax(0,1fr)}}
 
 /* Recording room */
-.record-room { max-width: 38rem; margin-inline:auto; }
-.record-room .page-intro { text-align:center; }
+.record-room { max-width: 38rem; }
 .record-room .recorder-card { padding:clamp(1rem,3vw,1.8rem); }
 .record-room .rec-top { padding-bottom:.85rem; border-bottom:1px solid var(--border); }
 .record-room .rec-stage {
@@ -4201,7 +4215,7 @@ h1, h2, h3, h4, p {
 .record-room .rec-wave-lg { height:5rem; }
 .record-room [data-state=idle] .rec-wave-lg { display:none; }
 .record-room .rec-footnote { border-top:1px solid var(--border); padding-top:1rem;text-align:center;font-size:.81rem; }
-.settings-page { max-width:62rem; margin-inline:auto; }
+.settings-page { max-width:62rem; }
 .settings-page .settings-stack { grid-template-columns:clamp(10rem,19vw,14rem) minmax(0,1fr); align-items:start; gap:clamp(1rem,3vw,2rem); }
 .settings-nav { display:grid; gap:.2rem; padding:.4rem; background:var(--fill-hover); border-radius:1rem; position:sticky; top:.5rem; }
 .settings-nav button { width:100%; text-align:start;justify-content:flex-start;min-height:40px;border:0;background:transparent;color:var(--muted);padding:.5rem .85rem;font-size:.88rem; }

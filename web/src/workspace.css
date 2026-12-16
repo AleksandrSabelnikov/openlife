@@ -1,4 +1,6 @@
 .connections { max-width:70rem; overflow-wrap:anywhere; }
+article.connections { position:relative; }
+article.connections > button:first-child { position:absolute; bottom:100%; left:0; padding-inline:0; }
 .connections .connection-source { max-width:52rem; }
 .connections .page-intro p, .connections small { color:var(--muted); }
 .connections small { display:block; font-size:.84rem; margin-top:.3rem; font-weight:400; }

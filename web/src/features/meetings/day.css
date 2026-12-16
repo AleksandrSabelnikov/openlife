@@ -11,7 +11,7 @@
     display: flex; align-items: center; gap: .45rem;
 }
 .day-heading, .day-summary, .day-tools { flex-wrap: wrap; }
-.day-heading { justify-content: space-between; }
+.day-heading { justify-content: space-between; align-items: flex-start; }
 .day-tools { gap: .2rem; }
 .day-tools :is(button,input), .day-filters button { padding: .5rem .7rem; font-size: .85rem; }
 .day-tools button { display: grid; place-items: center; }

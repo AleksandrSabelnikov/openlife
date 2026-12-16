@@ -16,7 +16,7 @@ function Lines({widths}: {widths:string[]}) {
 
 function Intro({compact=false}: {compact?:boolean}) {
     return <div className="page-intro sk-intro">
-        {!compact && <Bar w={92} h={10}/>}
+        {!compact && <span className="kicker"><Bar w={92} h={10}/></span>}
         <Bar w={compact ? 'min(22rem, 75%)' : 'min(16rem, 65%)'} h="clamp(26px,3vw,38px)"/>
         <Bar w="min(27rem, 90%)" h={14}/>
     </div>
@@ -120,7 +120,7 @@ function Page({path}: {path:string}) {
                 <Rows layout="conversations" count={6}/></div>
         case '/app/day':
             return <div className="day-feed">
-                <div className="day-heading"><div className="page-intro sk-intro"><Bar w={74}/><Bar w={205} h={36}/></div><Bar w={214} h={44}/></div>
+                <div className="day-heading"><div className="page-intro sk-intro"><span className="kicker"><Bar w={74}/></span><Bar w={205} h={36}/></div><Bar w={214} h={44}/></div>
                 <Rows layout={new URLSearchParams(location.search).get('view') === 'digest' ? 'digest' : 'day'}/>
             </div>
         case '/app/projects':
@@ -146,7 +146,7 @@ function Page({path}: {path:string}) {
         case '/app/upload':
         case '/app/record':
             return <div className={path === '/app/upload' ? 'meeting-wizard' : 'record-room'}>
-                <div className="sk-center"><Bar w={92}/><Bar w="64%" h={35}/></div>
+                <div className="page-intro sk-intro"><span className="kicker"><Bar w={92}/></span><Bar w="64%" h={35}/></div>
                 <div className="sk-center sk-capture"><Bar w={64} h={64} round={32}/><Bar w="48%" h={18}/><Bar w="67%"/></div>
             </div>
         default:

@@ -23,6 +23,68 @@ pytestmark = [
 ]
 
 
+def test_compare_latest_meetings_with_verified_history():
+    from datetime import UTC, datetime, timedelta
+    from uuid import uuid4
+
+    from openlife.models import Recording, Transcript, TranscriptSegment
+
+    client = TestClient(api.app)
+    auth, _ = account(client)
+    other, _ = account(client)
+    consent(client, auth)
+    consent(client, other)
+    owner = UUID(client.get("/api/v1/settings/profile", headers=auth).json()["id"])
+    quotes = ["Запуск 18 апреля", "Запуск 18 мая", "Запуск 18 мая", "Запуск не 18 мая"]
+    with Session(engine()) as session, session.begin():
+        for day, text in enumerate(quotes):
+            stamp = datetime(2026, 3, 1, tzinfo=UTC) + timedelta(days=day)
+            rid, sid = uuid4(), uuid4()
+            session.add(
+                Recording(
+                    id=rid,
+                    user_id=owner,
+                    request_key=rid.hex,
+                    sha256=rid.hex * 2,
+                    size_bytes=1,
+                    title=f"План {day}",
+                    recorded_at=stamp,
+                    status="ready",
+                )
+            )
+            session.flush()
+            session.add(Transcript(recording_id=rid, user_id=owner, language="ru", provider="fixture"))
+            session.flush()
+            session.add(
+                TranscriptSegment(
+                    id=sid, user_id=owner, recording_id=rid, position=0, start=day, end=day + 1, text=text
+                )
+            )
+            session.flush()
+            session.add(
+                Memory(
+                    user_id=owner, segment_id=sid, observed_at=stamp, summary=text, embedding_model="fixture"
+                )
+            )
+    body = {"query": "Как изменился срок запуска за последние три встречи?", "mode": "extractive"}
+    url = "/api/v2/chat"
+    assert client.post(url, headers=other, json=body).json()["kind"] == "insufficient"
+    reply = client.post(url, headers=auth, json=body).json()
+    assert [c["text"] for c in reply["claims"]] == quotes[1:]
+    assert "противоречие" in reply["answer"]
+    history = client.get(url + "/history", headers=auth).json()[0]["claims"]
+    assert [c["title"] for c in history] == ["План 1", "План 2", "План 3"]
+    assert all(c["recorded_at"] and c["source"]["start"] == i for i, c in enumerate(history, 1))
+    assert client.delete(f"/api/v1/recordings/{rid}", headers=auth).status_code == 204
+    assert not client.get(url + "/history", headers=auth).json()
+    assert "18 апреля → 18 мая → 18 мая" in client.post(url, headers=auth, json=body).json()["answer"]
+    body["since"] = "2026-03-03T00:00:00Z"
+    assert "недостаточно" in client.post(url, headers=auth, json=body).json()["answer"]
+    consent(client, auth, False)
+    assert not client.get(url + "/history", headers=auth).json()
+    assert not client.post(url, headers=auth, json=body).json()["claims"]
+
+
 class Speech:
     name = "controlled-test"
 

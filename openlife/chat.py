@@ -15,8 +15,9 @@ from sqlalchemy.orm import Session
 from . import free
 from .config import model_settings as settings
 from .db import engine
+from .intelligence import NEGATION, opposition_key
 from .llm import ProviderError, Usage, completions
-from .memory_v2 import INJECTION, concepts, hybrid, terms
+from .memory_v2 import INJECTION, concepts, hybrid, period, terms
 from .models import ChatTurn, Memory, Recording, TranscriptSegment
 from .models_v2 import ChatConsent
 from .privacy import can_process, lock_user
@@ -144,6 +145,56 @@ def thread_matches(session, user, body):
     return scores
 
 
+RECENT_MEETINGS = re.compile(
+    r"\bпоследни(?:е|х)\s+([234]|две|два|двух|три|тр[её]х|четыре|четыр[её]х)"
+    r"\s+(?:встреч[аиу]?|встречах|разговора?|разговорах|разговоров)\b",
+    re.I,
+)
+
+
+def meeting_count(question: str) -> int:
+    match = RECENT_MEETINGS.search(question)
+    if not match:
+        return 0
+    number = match[1].lower()
+    if number.isdigit():
+        return int(number)
+    return 2 if number.startswith("дв") else 3 if number.startswith("тр") else 4
+
+
+SPOKEN_DATE = re.compile(
+    r"\b(?:0?[1-9]|[12]\d|3[01])\s+(?:января|февраля|марта|апреля|мая|июня|июля|августа|"
+    r"сентября|октября|ноября|декабря)\b(?:\s+\d{4}\b)?",
+    re.I,
+)
+
+
+def comparison_note(claims: list[Claim], requested: int, question: str) -> str:
+    count = len({c.source.recording_id for c in claims})
+    if count < 2:
+        return "Нашёл подтверждённые реплики только в одной встрече. Для сравнения данных недостаточно"
+    note = f"Нашёл реплики по теме в {count} из {requested} встреч. Сначала более ранние"
+    for i, claim in enumerate(claims):
+        for earlier in claims[:i]:
+            if (
+                claim.source.recording_id != earlier.source.recording_id
+                and opposition_key(claim.text) == opposition_key(earlier.text)
+                and bool(NEGATION.search(claim.text)) != bool(NEGATION.search(earlier.text))
+            ):
+                return note + ". В репликах есть возможное противоречие — сверьте их с записью"
+    if re.search(r"\b(?:срок|дедлайн|дат[ауые]|когда)", question, re.I):
+        dates = [SPOKEN_DATE.findall(c.text) for c in claims]
+        if all(len(row) == 1 for row in dates) and not any(NEGATION.search(c.text) for c in claims):
+            mentioned = [row[0].lower() for row in dates]
+            if len(set(mentioned)) > 1:
+                return (
+                    "В порядке встреч называли даты: "
+                    + " → ".join(mentioned)
+                    + f". Источники: {count} из {requested} встреч"
+                )
+    return note
+
+
 def prepare(user: UUID, body: ChatQuery):
     with Session(engine()) as session:
         lock_user(session, user)
@@ -157,10 +208,35 @@ def prepare(user: UUID, body: ChatQuery):
             if not group:
                 return []
             scope = list(group["records"])
+        count = meeting_count(body.query)
+        query = body.search_text()
+        if count:
+            recent = period(
+                select(Recording.id).where(Recording.user_id == user, Recording.status == "ready"),
+                Recording.recorded_at,
+                body.since,
+                body.until,
+            )
+            if scope is not None:
+                recent = recent.where(Recording.id.in_(scope))
+            if body.recording_id:
+                recent = recent.where(Recording.id == body.recording_id)
+            scope = list(
+                session.scalars(recent.order_by(Recording.recorded_at.desc(), Recording.id).limit(count))
+            )
+            # A mention of a meeting, a change or a deadline alone is not a topic match.
+            topic = [
+                word
+                for word in terms(RECENT_MEETINGS.sub("", body.query))
+                if not word.startswith(
+                    ("измен", "менял", "сравн", "срок", "дедлайн", "какой", "какие", "поменял")
+                )
+            ]
+            query = " ".join(topic) or RECENT_MEETINGS.sub("", query)
         hits = hybrid(
             session,
             user,
-            body.search_text(),
+            query,
             scope=scope,
             since=body.since,
             until=body.until,
@@ -168,6 +244,7 @@ def prepare(user: UUID, body: ChatQuery):
             original_only=True,
             dense=body.mode == "llm",
             recording=body.recording_id,
+            per_recording=bool(count),
         )
         if len(hits) > 1:
             weights = thread_matches(session, user, body)
@@ -178,12 +255,14 @@ def prepare(user: UUID, body: ChatQuery):
             source = hit["source"]
             if hit.get("semantic"):
                 source = SemanticSource(**source.model_dump())
-            if INJECTION.search(source.quote) or not (
-                hit.get("semantic") or relevant(body.search_text(), source.quote)
-            ):
+            if INJECTION.search(source.quote) or not (hit.get("semantic") or relevant(query, source.quote)):
                 continue
             (rest if source.recording_id in seen else first).append(source)
             seen.add(source.recording_id)
+        if count:
+            by_record = {source.recording_id: source for source in first}
+            latest = [by_record[rid] for rid in scope if rid in by_record][: body.limit]
+            return latest[::-1]
         return (first + rest)[: min(body.limit, 8)]
 
 
@@ -328,8 +407,11 @@ async def run_chat(
                         {"id": i, "text": citation.quote[:1200]} for i, citation in enumerate(sources, 1)
                     ],
                 }
+                system = SYSTEM
+                if meeting_count(body.query):
+                    system += "\nИсточники из разных встреч идут от ранней к поздней. Не додумывай пропущенные сроки."
                 async with aclosing(
-                    completions(SYSTEM, payload, model=body.model or settings().llm_model)
+                    completions(system, payload, model=body.model or settings().llm_model)
                 ) as stream:
                     async for event in stream:
                         if event.kind == "usage":
@@ -342,11 +424,19 @@ async def run_chat(
     if milestone:
         milestone("verifying", len(sources))
     current = await asyncio.to_thread(still_current, user, claims, for_llm=body.mode == "llm")
+    if not current or len(current) != len(claims):
+        answer = None
+    if current and (count := meeting_count(body.query)):
+        current.sort(key=lambda c: (c.recorded_at, c.source.start))
+        note = comparison_note(current, count, body.query)
+        if len({c.source.recording_id for c in current}) < 2:
+            answer = None
+        answer = f"{note}\n\n{answer}" if answer else note
     return Result(
         kind="grounded" if current else "insufficient",
         mode=body.mode,
         claims=current,
-        answer=answer if current and len(current) == len(claims) else None,
+        answer=answer,
         usage=usage,
     )
 

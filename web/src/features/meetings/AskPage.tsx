@@ -12,7 +12,7 @@ type Result = {kind:'grounded'|'insufficient'|'unavailable'; claims:Claim[]; rea
 type Overview = {message:string; links?:{href:string; label:string}[]}
 type Turn = {question:string; period:string; model?:string; result?:Result; overview?:Overview; error?:string}
 type ChatConfig = {allowed:boolean; models:string[]}
-const examples = ['Что я обещал сделать на этой неделе?', 'Что нужно отправить?', 'Какие сроки обсуждали?']
+const examples = ['Что я обещал сделать на этой неделе?', 'Что нужно отправить?', 'Как менялся срок запуска за последние три встречи?']
 
 function suggestions(claims:Claim[]){
     const text=claims.map(c=>c.text).join(' ')

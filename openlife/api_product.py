@@ -964,11 +964,13 @@ def chat_history(user: Owner, session: DB, limit: int = Query(50, ge=1, le=200))
         if claim["source"].get("quote")
     }
     current = {
-        str(sid): text
-        for sid, text in session.execute(
-            select(TranscriptSegment.id, TranscriptSegment.text)
+        str(sid): (text, title, recorded_at)
+        for sid, text, title, recorded_at in session.execute(
+            select(TranscriptSegment.id, TranscriptSegment.text, Recording.title, Recording.recorded_at)
+            .join(Recording, Recording.id == TranscriptSegment.recording_id)
             .join(Memory, Memory.segment_id == TranscriptSegment.id)
             .where(
+                Recording.user_id == user,
                 TranscriptSegment.user_id == user,
                 Memory.user_id == user,
                 Memory.evidence == "asr_excerpt",
@@ -984,13 +986,22 @@ def chat_history(user: Owner, session: DB, limit: int = Query(50, ge=1, le=200))
             "context": row.context,
             "kind": row.kind,
             "mode": row.mode,
-            "claims": row.claims,
+            "claims": [
+                {
+                    **claim,
+                    "title": current[claim["source"]["segment_id"]][1],
+                    "recorded_at": current[claim["source"]["segment_id"]][2],
+                }
+                for claim in row.claims
+            ],
             "usage": row.usage,
             "created_at": row.created_at,
         }
         for row in rows
         if all(
-            c["source"].get("quote") and current.get(c["source"]["segment_id"]) == c["source"]["quote"]
+            c["source"].get("quote")
+            and (entry := current.get(c["source"]["segment_id"]))
+            and entry[0] == c["source"]["quote"]
             for c in row.claims
         )
     ]

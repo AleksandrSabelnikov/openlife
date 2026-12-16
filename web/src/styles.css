@@ -821,7 +821,7 @@ h1, h2, h3, h4, p {
 
 @media (max-width: 700px) {
     :root {
-        --mobile-tab-height:clamp(54px,14vw,62px);
+        --mobile-tab-height:clamp(56px,14vw,62px);
         --mobile-bottom:calc(14px + env(safe-area-inset-bottom));
         --mobile-nav-space:calc(var(--mobile-tab-height) + var(--mobile-bottom) + 14px);
     }
@@ -897,9 +897,11 @@ h1, h2, h3, h4, p {
         color:var(--ink);
         border-radius:99px;
     }
-    .mobile-tabs a:not([aria-current]) { color:var(--muted); }
+    .mobile-nav :is(a,button),.app-shell button { touch-action:manipulation; }
+    .mobile-tabs a:not([aria-current]) { color:color-mix(in srgb,var(--ink) 25%,var(--muted)); }
     .mobile-tabs a[aria-current] svg { stroke-width:2.1; }
-    .mobile-nav :is(a,.mobile-more):focus-visible { outline:2px solid var(--ink); outline-offset:-2px; }
+    .mobile-nav :is(a,.mobile-more):focus-visible { outline:2px solid var(--muted); outline-offset:-3px; }
+    .mobile-nav :is(a,.mobile-more):active { background:var(--fill-hover); }
     .mobile-active-pill {
         position: absolute;
         grid-area: 1 / 1 / 2 / 2;
@@ -917,10 +919,13 @@ h1, h2, h3, h4, p {
     .ask-page .ask-options button[aria-pressed=true] {
         color:var(--ink);
         background:var(--fill-hover);
-        outline:1px solid var(--ink);
-        outline-offset:-1px;
     }
-    .pill-group button[aria-pressed],.day-topics .topic-options button { border-radius:99px; }
+    .pill-group button[aria-pressed],.day-topics .topic-options button {
+        min-width:44px;
+        min-height:44px;
+        border-radius:99px;
+    }
+    .topbar-right .icon-btn,.meeting-toolbar button,.day-tools button { min-width:44px; min-height:44px; }
     .pill-group .selection-label { color:var(--ink); mix-blend-mode:normal; }
     .life-controls .pill-group[role=group] { background:var(--surface); outline:1px solid var(--border-subtle); }
     .conversation-ui .tabs,.day-feed .day-switch { border-bottom:none; }
@@ -961,8 +966,8 @@ h1, h2, h3, h4, p {
         .mobile-more svg { transition:rotate .32s cubic-bezier(.2,.8,.25,1); }
         .mobile-sections,.mobile-tabs { transition:opacity .2s .1s, transform .28s .07s; }
         .mobile-nav [inert] { transition:opacity .1s,transform .12s,visibility 0s .1s; }
-        .mobile-nav a { transition:color .22s ease,scale .16s ease; }
-        .mobile-nav a:active { scale:.93; }
+        .mobile-nav :is(a,.mobile-more) { transition:color .22s ease,background-color .14s,scale .16s ease; }
+        .mobile-nav :is(a,.mobile-more):active { scale:.94; transition-duration:.07s; }
         .mobile-active-pill { transition:transform .3s cubic-bezier(.22,.8,.25,1); }
     }
 }

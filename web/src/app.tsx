@@ -154,14 +154,18 @@ export function App() {
   useEffect(() => {
     if (!navOpen) return
     if (!phone) document.querySelector<HTMLButtonElement>('.sidebar-close')?.focus()
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setNavOpen(false) }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      setNavOpen(false)
+      if (phone) document.querySelector<HTMLButtonElement>('.mobile-more')?.focus({preventScroll:true})
+    }
     window.addEventListener('keydown', onKey)
     const prev = document.body.style.overflow
     document.body.style.overflow = 'hidden'
     return () => {
       window.removeEventListener('keydown', onKey)
       document.body.style.overflow = prev
-      document.querySelector<HTMLButtonElement>(phone ? '.mobile-more' : '.topbar-menu')?.focus({preventScroll:true})
+      if (!phone) document.querySelector<HTMLButtonElement>('.topbar-menu')?.focus({preventScroll:true})
     }
   }, [navOpen, phone])
 
@@ -473,7 +477,7 @@ function MobileNav({path,open,setOpen}: {path:string; open:boolean; setOpen:(ope
             style={{transform:`translateX(${index * 100}%)`}}/>}
           {MOBILE_NAV.map(({to,label,icon})=>
             <a key={to} href={to} aria-label={label} title={label} aria-current={active===to?'page':undefined} onClick={go(to)}>
-              <Icon name={icon} size={23}/>
+              <Icon name={icon} size={24}/>
             </a>)}
         </div>
         <div className="mobile-sections" id="mobile-sections" inert={!open}>

@@ -29,14 +29,15 @@ function PixelWave() {
             ctx.clearRect(0,0,width,height)
             ctx.fillStyle = '#101012'
             const shift = t * 9
-            const rows = Math.floor(height * .40 / step)
+            const rows = Math.floor(Math.min(height * .42, width * .23) / step)
+            const cycles = Math.max(14, width / step * .14)
             for (let col = Math.floor(shift); col <= shift + width/step + 1; col++) {
                 const x = (col - shift)*step
                 const u = x / width
-                const phase = u * 9 + t * 1.05
+                const phase = u * cycles + t * 1.05
                 const envelope = .68 + .24*Math.sin(phase*.56 - t*.8) + .08*Math.sin(phase*1.7)
                 const amplitude = rows * envelope * Math.sin(phase)
-                const center = height/2 + height*.025*Math.sin(phase*.75 + t*.4)
+                const center = height * (.46 + .08*Math.sin(u*6 + t*.65))
                 for (let row = -rows; row <= rows; row++) {
                     const seed = noise[(col*137 + row*53) & 4095]
                     const distance = Math.abs(row) - Math.abs(amplitude)
@@ -67,7 +68,7 @@ function PixelWave() {
             const ratio = Math.min(devicePixelRatio, 2)
             width = canvas.width = Math.round(canvas.clientWidth * ratio)
             height = canvas.height = Math.round(canvas.clientHeight * ratio)
-            step = Math.round((canvas.clientWidth < 220 ? 4 : 6) * ratio)
+            step = Math.round((canvas.clientWidth < 520 ? 4 : 6) * ratio)
             size = Math.round(step * .63)
             sync()
         })

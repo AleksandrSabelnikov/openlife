@@ -68,7 +68,7 @@ export function ProcessingPrefs({token, onReady}: { token: string; onReady: (rea
                 </div>
             )}
             {gpu && !gpu.available && (
-                <p role="status">Распознавание пока не настроено — обратитесь к администратору</p>
+                <p role="status">Для распознавания <a href="/app/settings?section=models">подключите ключ Groq</a></p>
             )}
             {err && (
                 <p role="alert" className="error">

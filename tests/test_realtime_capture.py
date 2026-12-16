@@ -16,6 +16,13 @@ def frame(seq, pcm):
     return struct.pack(">I", seq) + pcm
 
 
+def test_preview_tags_are_provisional_and_respect_negation():
+    assert realtime.live_tags("Я отправлю афишу в печать до среды.") == ["commitment", "deadline"]
+    assert realtime.live_tags("Мы договорились открыть выставку.") == ["decision"]
+    assert realtime.live_tags("Мы не договорились открыть выставку.") == []
+    assert realtime.live_tags("Мы решили это?") == ["question"]
+
+
 def test_window_clock_never_discards_quiet_audio_or_moves_with_packet_boundaries():
     voice = b"\xff\x07" * 16000
     quiet = b"\x03\x00" * 16000

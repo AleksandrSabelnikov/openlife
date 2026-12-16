@@ -20,12 +20,13 @@ from sqlalchemy import case, delete, func, literal_column, select, update
 from .agenda import upcoming
 from .api_activity import owned_activity
 from .auth import DB, Owner
-from .config import settings
+from .config import model_settings as settings
 from .connections import directory, preparation
 from .extract import PROMISE_VERBS, promise_text
 from .llm import ProviderError, authorization, endpoint
 from .meetings.models import Meeting
 from .memory_v2 import INJECTION, hybrid, search_terms, terms
+from .model_keys import ModelOwner
 from .models import (
     Bookmark,
     ChatTurn,
@@ -257,7 +258,7 @@ def commitments(
 
 @router.get("/day")
 def day(
-    user: Owner,
+    user: ModelOwner,
     session: DB,
     date_value: Annotated[date, Query(alias="date")],
     tz: str = "UTC",
@@ -367,7 +368,10 @@ def day_digest(session, user, ids):
 
 @router.post("/day/focus")
 async def day_focus(
-    user: Owner, date_value: Annotated[date, Query(alias="date")], tz: str = "UTC", period: Period = "day"
+    user: ModelOwner,
+    date_value: Annotated[date, Query(alias="date")],
+    tz: str = "UTC",
+    period: Period = "day",
 ):
     from sqlalchemy.orm import Session
 
@@ -1280,7 +1284,7 @@ class AgentRun(BaseModel):
 
 
 @router.post("/agents/run")
-async def agent_run(body: AgentRun, user: Owner, request: Request):
+async def agent_run(body: AgentRun, user: ModelOwner, request: Request):
     if settings().deployment_mode == "cloud":
         raise HTTPException(403, "agent_not_enabled")
     from .agent import run_agent

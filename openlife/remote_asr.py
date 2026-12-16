@@ -7,6 +7,7 @@ import wave
 from array import array
 from collections import Counter
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from contextvars import copy_context
 from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
@@ -54,7 +55,7 @@ def consent_scope(value: str) -> str:
 
 
 def groq_request(route):
-    from .config import settings
+    from .config import model_settings as settings
     from .llm import endpoint
 
     cfg = settings()
@@ -166,7 +167,7 @@ class TailnetWhisper:
                             break
                         if self.checkpoint:
                             self.checkpoint()
-                        pending[pool.submit(part, *bounds)] = bounds[0] / rate
+                        pending[pool.submit(copy_context().run, part, *bounds)] = bounds[0] / rate
                     if not pending:
                         break
                     done, _ = wait(pending, return_when=FIRST_COMPLETED)

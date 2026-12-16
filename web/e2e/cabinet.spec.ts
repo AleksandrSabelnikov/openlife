@@ -79,6 +79,36 @@ async function fixture(page: Page) {
   return calls
 }
 
+test('личный ключ проверяется, очищается после ошибки и не включает разрешения', async ({page}) => {
+  const calls = await fixture(page)
+  await page.setViewportSize({width:320,height:680})
+  let connected=false
+  await page.route('**/api/v2/model-key', route=>{
+    const req=route.request()
+    if(req.method()==='PUT'){
+      if(req.postDataJSON().key!=='sample')return route.fulfill({status:422,json:{detail:'invalid_model_key'}})
+      connected=true
+    }
+    if(req.method()==='DELETE')connected=false
+    return route.fulfill({json:{enabled:true,connected,models:connected?['test-model']:[],speech:'whisper'}})
+  })
+  await page.goto(`${origin}/app/settings?section=models`)
+  const input=page.getByLabel('API-ключ')
+  const save=page.getByRole('button',{name:'Проверить и подключить'})
+  await input.fill('bad')
+  await save.click()
+  await expect(page.getByText(/Groq не принял ключ/)).toBeVisible()
+  await expect(input).toHaveValue('')
+  await input.fill('sample')
+  await save.click()
+  await expect(page.getByText(/Чат · test-model/)).toBeVisible()
+  await expect(input).toHaveCount(0)
+  expect(calls.filter(path=>path.endsWith('/consent'))).toEqual([])
+  page.once('dialog',d=>d.accept())
+  await page.getByRole('button',{name:'Удалить ключ'}).click()
+  await expect(input).toHaveValue('')
+})
+
 test('мой день сохраняет дату, фильтрует поручения и открывает исходную реплику', async ({page}) => {
   await fixture(page)
   await page.setViewportSize({width:320,height:680})

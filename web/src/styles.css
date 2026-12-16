@@ -4224,6 +4224,11 @@ h1, h2, h3, h4, p {
 .live-line time, .live-line button { font-variant-numeric:tabular-nums; line-height:1.5rem; }
 .live-transcript button { padding:.25rem .4rem; min-height:2rem; font-size:.8rem; background:var(--fill); }
 .live-line small { display:block; font-weight:550; margin-bottom:.2rem; }
+.live-filter, .live-signals { display:flex; gap:.4rem; flex-wrap:wrap; margin-top:.7rem; }
+.live-filter button { padding-inline:.8rem; }
+.live-filter [aria-pressed=true] { color:var(--surface); background:var(--ink); }
+.live-signals { margin-top:.4rem; }
+.live-signals span { font-size:.75rem; background:var(--fill); border-radius:.45rem; padding:.22rem .5rem; }
 @media (prefers-reduced-motion:no-preference) {
     .live-line:last-child { animation:section-in .24s ease-out; }
 }

@@ -1,7 +1,11 @@
 import {v2} from './api'
 
-export type Caption = {start:number; text:string; speaker?:number}
-type Response = {text:string; segments?:{start:number;text:string;speaker?:string}[]}
+export const signalNames = {
+    decision:'Решение',commitment:'Обещание',task:'Задача',deadline:'Срок',question:'Вопрос',
+}
+type Signal = keyof typeof signalNames
+export type Caption = {start:number; text:string; speaker?:number; tags?:Signal[]}
+type Response = {text:string; segments?:{start:number;text:string;speaker?:string;tags?:Signal[]}[]}
 
 // The recorder owns the original audio. Caption windows are transient and
 // best effort: a slow ASR must never block capture or grow an unbounded queue.
@@ -79,7 +83,7 @@ export class LiveCaptions {
                 if (this.controller.signal.aborted) break
                 const rows=segments?.map(row=>{
                     if(row.speaker && !this.speakers.has(row.speaker)) this.speakers.set(row.speaker,this.speakers.size+1)
-                    return {start:start+row.start,text:row.text,speaker:row.speaker?this.speakers.get(row.speaker):undefined}
+                    return {start:start+row.start,text:row.text,tags:row.tags,speaker:row.speaker?this.speakers.get(row.speaker):undefined}
                 }) ?? (text?[{text,start}]:[])
                 this.update(rows, '')
             } catch {

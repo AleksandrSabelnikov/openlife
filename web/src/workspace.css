@@ -1,4 +1,11 @@
 .connections { max-width:70rem; overflow-wrap:anywhere; }
+.model-key, .model-key form, .model-key label { display:grid; gap:.9rem; min-width:0; overflow-wrap:anywhere; }
+.model-key :is(h3,strong,form > div) { display:flex; flex-wrap:wrap; align-items:center; gap:.6rem; }
+.model-key :is(a,button) { justify-self:start; }
+.model-key a,.ask-options > a { text-decoration:underline; text-underline-offset:.2rem; font-size:.88rem; }
+.ask-options > a { display:block; padding:.75rem; }
+.model-key input { width:100%; min-width:0; }
+.model-key small { color:var(--muted); line-height:1.55; }
 .agenda { margin:1rem 0 1.5rem; font-size:.9rem; overflow-wrap:anywhere; }
 .agenda summary,.agenda form,.agenda-row { display:flex; align-items:center; gap:.7rem; }
 .agenda summary { cursor:pointer; min-height:44px; font-weight:550; }

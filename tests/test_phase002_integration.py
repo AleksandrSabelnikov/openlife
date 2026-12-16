@@ -376,6 +376,54 @@ def test_scoped_mcp_and_derived_lifecycle(monkeypatch, tmp_path):
         )
 
 
+def test_personal_model_key_isolation_and_grants(monkeypatch):
+    from uuid import uuid4
+
+    from pydantic import SecretStr
+
+    from openlife import model_keys
+    from openlife.config import model_settings
+    from openlife.models import ModelKey
+
+    cfg = settings().model_copy(update={"model_vault_key": SecretStr(os.urandom(32).hex())})
+    monkeypatch.setattr(model_keys, "settings", lambda: cfg)
+    monkeypatch.setattr(model_keys, "verify", lambda _: ["openai/gpt-oss-20b"])
+    client = TestClient(api.app)
+    owner, _ = account(client)
+    other, _ = account(client)
+    consent(client, owner)
+    secret = "gsk_" + uuid4().hex
+    path = "/api/v2/model-key"
+    original = client.get("/api/v2/chat/config", headers=other).json()
+    result = client.put(path, headers=owner, json={"key": secret})
+    assert result.status_code == 200 and result.json()["connected"] and secret not in result.text
+    assert secret not in client.get(path, headers=owner).text
+    assert not client.get(path, headers=other).json()["connected"]
+    assert client.get("/api/v2/chat/config", headers=other).json() == original
+    assert model_settings() is settings()
+    with Session(engine()) as db:
+        row = db.scalar(select(ModelKey))
+        assert secret.encode() not in row.encrypted
+        assert model_keys.personal_settings(db, row.user_id).llm_key.get_secret_value() == secret
+    chat = client.get("/api/v2/chat/config", headers=owner).json()
+    assert chat["models"] == ["openai/gpt-oss-20b"] and not chat["allowed"]
+    audio = client.get("/api/v2/asr/config", headers=owner).json()
+    assert audio["host"] == "api.groq.com" and not audio["enabled"]
+    for kind, scope in [("chat", chat["external_consent_scope"]), ("asr", audio["scope"])]:
+        assert client.put(
+            f"/api/v2/{kind}/consent", headers=owner, json={"accepted": True, "scope": scope}
+        ).is_success
+    assert client.get("/api/v2/chat/config", headers=owner).json()["allowed"]
+    assert client.put(path, headers=owner, json={"key": "bad"}).status_code == 422
+    assert client.get(path, headers=owner).json()["connected"]
+    assert client.delete(path, headers=other).is_success
+    assert client.get(path, headers=owner).json()["connected"]
+    assert client.delete(path, headers=owner).is_success
+    assert not client.get(path, headers=owner).json()["connected"]
+    assert client.get("/api/v2/chat/config", headers=owner).json() == original
+    assert not client.get("/api/v2/asr/config", headers=owner).json()["enabled"]
+
+
 def test_gpu_asr_requires_separate_owner_opt_in(monkeypatch, tmp_path):
     # Fictitious Tailnet-CIDR address; never a real infrastructure host.
     cfg = settings().model_copy(update={"remote_asr_url": "http://100.64.0.10:8091/v1/transcriptions"})

@@ -1,3 +1,4 @@
+from contextvars import ContextVar
 from functools import lru_cache
 from ipaddress import IPv4Address, ip_network
 from typing import Literal
@@ -46,6 +47,7 @@ class Settings(BaseSettings):
     test_auth: bool = False  # Disposable test stacks only; never enable on a public server.
     remote_asr_url: str | None = None
     groq_asr_key: SecretStr | None = None
+    model_vault_key: SecretStr | None = None
     remote_asr_chunk_seconds: int = Field(90, ge=0, le=600)
     remote_asr_parallel_chunks: int = Field(2, ge=1, le=2)
     remote_asr_beam_size: int = Field(1, ge=1, le=5)
@@ -148,3 +150,11 @@ class Settings(BaseSettings):
 @lru_cache
 def settings() -> Settings:
     return Settings()
+
+
+# Never put an account credential in the process-wide settings cache.
+model_context: ContextVar[Settings | None] = ContextVar("model_context", default=None)
+
+
+def model_settings() -> Settings:
+    return model_context.get() or settings()

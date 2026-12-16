@@ -9,7 +9,8 @@ from typing import Literal
 import httpx
 from pydantic import BaseModel, Field, ValidationError
 
-from .config import settings, valid_provider_base
+from .config import model_settings as settings
+from .config import valid_provider_base
 
 
 class ProviderError(Exception):

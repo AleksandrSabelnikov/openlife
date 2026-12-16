@@ -300,6 +300,13 @@ class ChatTurn(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
+class ModelKey(Base):
+    __tablename__ = "model_keys"
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    encrypted: Mapped[bytes]
+    models: Mapped[list[str]] = mapped_column(JSONB)
+
+
 class CalendarEvent(Base):
     __tablename__ = "calendar_events"
     __table_args__ = (Index("ix_calendar_owner_start", "user_id", "starts"),)

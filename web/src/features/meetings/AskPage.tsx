@@ -354,7 +354,8 @@ export default function AskPage({token,draft}: {token:string; draft:string}) {
                             </button>)}
                         {!config ? <small>Не удалось загрузить список моделей</small>
                             : !config.models?.length ? <small>AI-модели не подключены</small>
-                            : !config.allowed && <small>Разрешите передачу данных в <a href="/app/settings">настройках</a> → Использование</small>}
+                            : !config.allowed && <small>Разрешите передачу данных в настройках моделей</small>}
+                        <a href="/app/settings?section=models">Настроить модели и ключ</a>
                     </div>}
                 </div>
                 <VoiceQuestion token={token} locked={busy||handsFree} onBusy={setDictating} onText={text=>{

@@ -21,12 +21,16 @@ from starlette.concurrency import run_in_threadpool
 from . import live_speakers
 from .auth import DB, Owner, digest
 from .chat import allowed
-from .config import settings
+from .config import model_context
+from .config import model_settings as settings
 from .db import engine
+from .extract import promise_text
 from .ingestion import ingest
+from .intelligence import analyze
 from .live_priority import PriorityWindow, prioritize
 from .live_review import LiveReview
 from .llm import ProviderError
+from .model_keys import ModelOwner, personal_settings
 from .models import Login, now
 from .models_v2 import RemoteASRConsent
 from .pcm_windows import WindowClock
@@ -134,7 +138,9 @@ async def clear_preview(user: Owner, x_caption_session: UUID = Header()):
 
 
 @router.post("/realtime/preview")
-async def preview(request: Request, user: Owner, session: DB, x_caption_session: UUID | None = Header(None)):
+async def preview(
+    request: Request, user: ModelOwner, session: DB, x_caption_session: UUID | None = Header(None)
+):
     """Transcribe a short PCM16 mono window without creating a recording or a job."""
     url = settings().remote_asr_url
     grant = session.get(RemoteASRConsent, user)
@@ -175,11 +181,28 @@ async def preview(request: Request, user: Owner, session: DB, x_caption_session:
         if not can_process(session, user) or not grant or grant.scope != consent_scope(url):
             live_speakers.forget(key)
             raise HTTPException(403, "preview_unavailable")
+        for segment in segments:
+            segment["tags"] = live_tags(segment["text"])
         return {"text": " ".join(s["text"].strip() for s in segments).strip(), "segments": segments}
 
 
+def live_tags(text):
+    tags = set()
+    for item in analyze(text):
+        if item.kind == "open_question":
+            tags.add("question")
+        elif item.polarity == "stated" and "?" not in item.value:
+            if item.kind in ("agreement", "decision"):
+                tags.add("decision")
+            elif item.kind in ("task", "deadline", "commitment"):
+                tags.add(item.kind)
+    if promise_text(text):
+        tags.add("commitment")
+    return sorted(tags)
+
+
 @router.get("/realtime/active")
-def active_capture(user: Owner, session: DB):
+def active_capture(user: ModelOwner, session: DB):
     if not can_process(session, user):
         raise HTTPException(403, "processing_consent_required")
     current = _active.get(user)
@@ -213,6 +236,7 @@ async def realtime(ws: WebSocket):
     async with _slots:
         await ws.accept()
         claimed = None
+        context_token = None
         try:
             first = await asyncio.wait_for(ws.receive(), 5)
             if first["type"] == "websocket.disconnect":
@@ -224,6 +248,13 @@ async def realtime(ws: WebSocket):
             hashed = digest(hello.token.get_secret_value())
             ident, stamp = hello.session_id, hello.recorded_at
             del hello, start, first
+            owner, url = await run_in_threadpool(authorize, hashed)
+
+            def load_config():
+                with Session(engine()) as db:
+                    return personal_settings(db, owner)
+
+            context_token = model_context.set(await run_in_threadpool(load_config))
             owner, url = await run_in_threadpool(authorize, hashed)
             session_asr = url
             if owner in _active:
@@ -321,5 +352,7 @@ async def realtime(ws: WebSocket):
         except (ValueError, ValidationError, PermissionError, TimeoutError, HTTPException):
             await ws.close(code=1008)
         finally:
+            if context_token is not None:
+                model_context.reset(context_token)
             if claimed is not None:
                 _active.pop(claimed, None)

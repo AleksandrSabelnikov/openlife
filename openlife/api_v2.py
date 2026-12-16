@@ -12,13 +12,15 @@ from .agenda import router as agenda_router
 from .auth import DB, Owner
 from .avatar import TRANSITIONS, AvatarEvent, State, transition
 from .chat import ChatQuery, Result, allowed, auto_protocol_allowed, external_scope, run_chat, save_turn, sse
-from .config import settings
+from .config import model_settings as settings
 from .devices import router as devices_router
 from .intelligence import fingerprint
 from .life_timeline import router as timeline_router
 from .meetings.api import router as meetings_router
 from .memory_v2 import conversation, hybrid, insights
 from .minutes import router as minutes_router
+from .model_keys import ModelOwner
+from .model_keys import router as keys_router
 from .models import Bookmark, Recording, TranscriptSegment, now
 from .models_v2 import ChatConsent, Insight, InsightRevision, RemoteASRConsent, Speaker
 from .privacy import can_process, lock_user
@@ -28,6 +30,7 @@ from .schemas import SearchQuery
 from .voice import router as voice_router
 
 router = APIRouter(prefix="/api/v2")
+router.include_router(keys_router)
 router.include_router(agenda_router)
 router.include_router(voice_router)
 router.include_router(meetings_router)
@@ -53,7 +56,7 @@ class ConsentUpdate(BaseModel):
 
 
 @router.get("/asr/config")
-def asr_config(user: Owner, session: DB):
+def asr_config(user: ModelOwner, session: DB):
     url = settings().remote_asr_url
     if not url:
         return {"available": False, "enabled": False, "scope": None, "host": None, "model": None}
@@ -69,7 +72,7 @@ def asr_config(user: Owner, session: DB):
 
 
 @router.put("/asr/consent")
-def remote_asr_consent(body: ConsentUpdate, user: Owner, session: DB):
+def remote_asr_consent(body: ConsentUpdate, user: ModelOwner, session: DB):
     url = settings().remote_asr_url
     if not url or body.scope != consent_scope(url):
         raise HTTPException(409, "consent_version_mismatch")
@@ -223,7 +226,7 @@ def search(body: SearchQuery, user: Owner, session: DB):
 
 
 @router.post("/chat/dictation")
-async def dictate(request: Request, user: Owner, session: DB):
+async def dictate(request: Request, user: ModelOwner, session: DB):
     """Short, explicitly requested transcription. No recording or transcript is retained."""
     from pathlib import Path
     from tempfile import TemporaryDirectory
@@ -271,7 +274,7 @@ async def dictate(request: Request, user: Owner, session: DB):
 
 
 @router.get("/chat/config")
-def chat_config(user: Owner, session: DB):
+def chat_config(user: ModelOwner, session: DB):
     cfg = settings()
     scope = external_scope() if cfg.llm_mode == "external" else None
     return {
@@ -284,7 +287,7 @@ def chat_config(user: Owner, session: DB):
 
 
 @router.put("/chat/consent")
-def consent(body: ConsentUpdate, user: Owner, session: DB):
+def consent(body: ConsentUpdate, user: ModelOwner, session: DB):
     if settings().llm_mode != "external" or body.scope != external_scope():
         raise HTTPException(409, "consent_version_mismatch")
     lock_user(session, user)
@@ -307,7 +310,7 @@ def consent(body: ConsentUpdate, user: Owner, session: DB):
 
 
 @router.post("/chat", response_model=Result)
-async def chat(body: ChatQuery, user: Owner, request: Request):
+async def chat(body: ChatQuery, user: ModelOwner, request: Request):
     if body.since and body.until and body.since >= body.until:
         raise HTTPException(422, "invalid_time_range")
 

@@ -1,5 +1,6 @@
 import {DevicesPage} from './Devices'
 import {FreeUsage} from './Usage'
+import {ModelKey} from './ModelKey'
 import {VoiceProfile} from './VoiceProfile'
 import {useEffect, useState, type FormEvent} from 'react'
 import {
@@ -18,14 +19,15 @@ import {SectionSkeleton, ErrorState} from '../../motion/components'
 
 type Gpu = { available: boolean; enabled: boolean; scope: string | null; host: string | null; model: string | null }
 
-const categories = ['Аккаунт', 'Безопасность', 'Записи и память', 'Использование', 'Дополнительно'] as const
+const categories = ['Аккаунт', 'Безопасность', 'Модели AI', 'Записи и память', 'Использование', 'Дополнительно'] as const
 
 export function SettingsPage({token, onLogout, profile, onProfile, profileFailed, retryProfile}: {
     token: string; onLogout: () => void; profile: Profile | null; onProfile: (p: Profile) => void
     profileFailed: boolean; retryProfile: () => void
 }) {
+    const section = new URLSearchParams(location.search).get('section')
     const [category, choose] = useState<typeof categories[number]>(
-        new URLSearchParams(location.search).get('section') === 'voice' ? 'Записи и память' : 'Аккаунт')
+        section === 'models' ? 'Модели AI' : section === 'voice' ? 'Записи и память' : 'Аккаунт')
     const [privacy, setPrivacy] = useState<Privacy>()
     const [limits, setLimits] = useState<RecordingLimits>()
     const [gpu, setGpu] = useState<Gpu>()
@@ -214,6 +216,7 @@ export function SettingsPage({token, onLogout, profile, onProfile, profileFailed
                         <section className="setting"><h3>Персональная память</h3><a href="/app/settings/memory">Посмотреть
                             источники и удалить воспоминания</a></section>
                     </div>)}
+                    {category === 'Модели AI' && <ModelKey token={token}/>}
                     {category === 'Использование' && <FreeUsage token={token}/>}
                     {category === 'Дополнительно' && <Webhooks token={token}/>}
                 </div>

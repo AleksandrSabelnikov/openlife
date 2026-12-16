@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from . import free
-from .config import settings
+from .config import model_settings as settings
 from .db import engine
 from .llm import ProviderError, Usage, completions
 from .memory_v2 import INJECTION, concepts, hybrid, terms

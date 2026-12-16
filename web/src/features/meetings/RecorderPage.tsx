@@ -3,6 +3,7 @@ import {memo, useEffect, useLayoutEffect, useRef, useState, type RefObject} from
 import {AnimatePresence, motion} from 'motion/react'
 import {fmtClock, fmtBytes} from '../../api'
 import {recorder, type RecSnapshot} from '../../recorder'
+import {signalNames} from '../../live-captions'
 import {navigate} from '../../router'
 import {Icon} from '../../icons'
 import {createVoiceWave, type VoiceWave} from '../../motion/voice-wave'
@@ -20,11 +21,13 @@ const LiveTranscript = memo(function LiveTranscript({rows, status, review, state
 }) {
     const list=useRef<HTMLDivElement>(null)
     const [follow,setFollow]=useState(true)
+    const [important,setImportant]=useState(false)
+    const highlights=rows.filter(row=>row.tags?.length)
     const replay=state==='review'
     useLayoutEffect(()=>{
         const el=list.current
         if(el && follow) el.scrollTop=el.scrollHeight
-    },[rows,follow])
+    },[rows,follow,important])
     function play(at:number) {
         const audio=review.current
         if(!audio)return
@@ -35,14 +38,22 @@ const LiveTranscript = memo(function LiveTranscript({rows, status, review, state
         <header><h3>Предварительная расшифровка</h3>
             {!follow && !replay && <button onClick={()=>setFollow(true)}>К последней реплике</button>}
         </header>
+        {!!highlights.length && <div className="live-filter" role="group" aria-label="Отбор реплик">
+            <button aria-pressed={!important} onClick={()=>setImportant(false)}>Все реплики</button>
+            <button aria-pressed={important} onClick={()=>setImportant(true)}>Главное · {highlights.length}</button>
+        </div>}
         <div ref={list} role="log" aria-label="Реплики" onScroll={e=>{
             const el=e.currentTarget
             setFollow(el.scrollHeight-el.scrollTop-el.clientHeight<24)
         }}>
-            {rows.map((row,i)=><div className="live-line" key={i}>
+            {(important?highlights:rows).map((row,i)=><div className="live-line" key={`${row.start}-${i}`}>
                 {replay ? <button aria-label={`Слушать с ${fmtClock(row.start)}`} onClick={()=>play(row.start)}>
                     {fmtClock(row.start)}</button> : <time>{fmtClock(row.start)}</time>}
-                <div>{row.speaker && <small>Спикер {row.speaker}</small>}<p>{row.text}</p></div>
+                <div>{row.speaker && <small>Спикер {row.speaker}</small>}<p>{row.text}</p>
+                    {!!row.tags?.length && <div className="live-signals">
+                        {row.tags.map(tag=><span key={tag}>{signalNames[tag]}</span>)}
+                    </div>}
+                </div>
             </div>)}
         </div>
         <small role="status">{state==='paused'?'Пауза':status || (!rows.length?'Слушаем…':

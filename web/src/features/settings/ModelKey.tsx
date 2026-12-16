@@ -103,7 +103,7 @@ export function ModelKey({token}:{token:string}){
     }
     return <div className="settings-group">
         <section className="setting model-key">
-            <h3><KeyRound size={18}/> Центр моделей</h3>
+            <h3><KeyRound size={18}/> Подключение</h3>
             {!status && !error && <SectionSkeleton layout="summary" count={1}/>}
             {status && <>
                 <label>Провайдер<select value={provider} disabled={busy} onChange={e=>select(e.target.value as Provider)}>
@@ -115,7 +115,7 @@ export function ModelKey({token}:{token:string}){
                     {!connection && <p className="muted">Чат · {status.models.join(', ')}<br/>Расшифровка · {status.speech}</p>}
                 </div>}
                 {connection && !editing && <>
-                    <label>Чат · Первая модель в списке<select disabled={busy} value={chat||connection.models[0]} onChange={e=>setChat(e.target.value)}>
+                    <label>Чат<select disabled={busy} value={chat||connection.models[0]} onChange={e=>setChat(e.target.value)}>
                         {connection.models.map(m=><option key={m}>{m}</option>)}</select></label>
                     <label>Анализ и протоколы<select disabled={busy} value={analysis||connection.analysis} onChange={e=>setAnalysis(e.target.value)}>
                         {connection.models.map(m=><option key={m}>{m}</option>)}</select></label>
@@ -125,7 +125,11 @@ export function ModelKey({token}:{token:string}){
                     <button className="solid" disabled={busy || (status.provider===provider && !chat && !analysis && !speech)}
                         onClick={()=>void change(false,true)}>{status.provider===provider?'Сохранить выбор':`Использовать ${name}`}</button>
                 </>}
-                {connected && !editing && <button disabled={busy} onClick={()=>void change(false,false,true)}>Обновить список моделей</button>}
+                {connected && !editing && <div className="model-actions">
+                    <button disabled={busy} onClick={()=>void change(false,false,true)}>Обновить список моделей</button>
+                    {!local && <button disabled={busy} onClick={()=>{edit(true);setNotice('')}}>Заменить ключ</button>}
+                    <button disabled={busy} onClick={()=>void change(true)}>{local?'Отключить Ollama':'Удалить ключ'}</button>
+                </div>}
                 {local ? status.ollama ? !connected && <button disabled={busy} onClick={()=>void change()}>Подключить Ollama</button>
                     : <p>Укажите OPENLIFE_OLLAMA_URL на сервере OpenLife, чтобы подключить локальные модели</p>
                     : !status.enabled ? <p>Хранилище ключей недоступно · Обратитесь к администратору OpenLife</p> :
@@ -144,8 +148,7 @@ export function ModelKey({token}:{token:string}){
                                 {editing && <button type="button" disabled={busy} onClick={()=>{edit(false);setError('')}}>Отмена</button>}
                             </div>
                         </form>
-                    </>:<button disabled={busy} onClick={()=>{edit(true);setNotice('')}}>Заменить ключ</button>}
-                {connected && !editing && <button disabled={busy} onClick={()=>void change(true)}>{local?'Отключить Ollama':'Удалить ключ'}</button>}
+                    </>:null}
             </>}
             {notice && <p role="status">{notice}</p>}
             {error && <p role="alert">{error}</p>}

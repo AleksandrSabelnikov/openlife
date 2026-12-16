@@ -173,9 +173,9 @@ function Page({path}: {path:string}) {
                 <Bar w="min(100%, 24rem)" h={44} round={24}/><Bar w="min(100%, 20rem)" h={44}/>
             </div><Rows layout="tasks" count={4}/></div>
         case '/app/settings':
-            return <div className="settings-page"><Intro/><div className="settings-stack">
-                <div className="settings-nav">{Array.from({length:5},(_,i) => <Bar key={i} h={40}/>)}</div>
-                <div className="settings-category-picker"><Bar h={44}/></div><Rows layout="profile" count={1}/>
+            return <div className="settings-page"><Intro/><div className="settings-stack" data-detail={new URLSearchParams(location.search).has('section')}>
+                <div className="settings-nav">{Array.from({length:6},(_,i) => <Bar key={i} h={44}/>)}</div>
+                <div className="settings-body"><Rows layout="profile" count={1}/></div>
             </div></div>
         case '/app/settings/memory':
             return <><Intro/><Rows layout="memory"/></>

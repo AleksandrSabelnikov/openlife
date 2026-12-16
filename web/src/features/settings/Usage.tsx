@@ -126,7 +126,7 @@ export function FreeUsage({token,modelsOnly=false}: { token: string; modelsOnly?
     }
 
     if(modelsOnly && consent && !consent.external_consent_scope && !speech?.available)return null
-    return <section className="setting"><h3>{modelsOnly?'Разрешения':'Использование'}</h3>
+    return <section className="setting"><h3>{modelsOnly?'Разрешения':'Тариф и данные'}</h3>
         {(!modelsOnly?!u && !err:!consent && !consentError) && <SectionSkeleton layout="summary" count={1}/>}
         {u &&
         <p>{u.mode === 'community' ? 'Community · самостоятельная установка' : 'Cloud Free · бесплатный план'}</p>}

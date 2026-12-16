@@ -146,9 +146,9 @@ export function App() {
 
   useEffect(() => {
     if (token && cleanPath === '/app/live') navigate('/app/record', true)
-    else if (token && cleanPath === '/app/devices') navigate('/app/settings', true)
+    else if (token && cleanPath === '/app/devices') navigate(phone ? '/app/settings?section=account' : '/app/settings', true)
     else if (token && ['/', '/onboarding', '/login', '/register', '/forgot-password'].includes(cleanPath)) navigate('/app', true)
-  }, [token, cleanPath])
+  }, [token, cleanPath, phone])
 
   useEffect(() => { setNavOpen(false) }, [cleanPath])
   useEffect(() => {
@@ -196,7 +196,7 @@ export function App() {
     : cleanPath === '/app/upload' ? <UploadPage initialFiles={picked} token={token} />
     : cleanPath === '/app/record' ? <RecorderPage token={token} onOpenRecorded={openRecorded} />
     : cleanPath === '/app/timeline' ? <LifeTimeline token={token}/>
-    : cleanPath === '/app/settings' ? <SettingsPage token={token} onLogout={logout} profile={profile} onProfile={setProfile}
+    : cleanPath === '/app/settings' ? <SettingsPage phone={phone} token={token} onLogout={logout} profile={profile} onProfile={setProfile}
         profileFailed={profileFailed} retryProfile={() => refreshProfile(v => v + 1)} />
     : cleanPath === '/app/settings/memory' ? <MemoryPage token={token}/>
     : cleanPath === '/admin' ? <AdminPage token={token} />
@@ -217,6 +217,7 @@ export function App() {
           onLogout={() => void logout()} />}
         <div className="app-main" inert={navOpen}>
           <TopBar key={token} token={token} path={cleanPath} onSearch={() => setSearchOpen(true)} onMenu={() => setNavOpen(v => !v)} navOpen={navOpen}
+            settingsBack={phone && cleanPath==='/app/settings' && !!new URLSearchParams(location.search).get('section')}
             account={phone ? <PhoneAccount profile={profile} path={cleanPath} onLogout={logout}/> : null}/>
           <main key={cleanPath} className={workspace ? 'content workspace-content' : 'content'}>
             <div className={workspace || cleanPath === '/app/ask' ? 'wide' : undefined}>
@@ -244,8 +245,9 @@ function NotFound() {
   )
 }
 
-function TopBar({ token, path, onSearch, onMenu, navOpen, account }: {
+function TopBar({ token, path, onSearch, onMenu, navOpen, account, settingsBack }: {
   account: React.ReactNode
+  settingsBack: boolean
   token: string
   path: string
   onSearch: () => void; onMenu: () => void
@@ -306,13 +308,18 @@ function TopBar({ token, path, onSearch, onMenu, navOpen, account }: {
           {!account && <button className="icon-btn topbar-menu" onClick={onMenu} aria-label="Меню разделов" aria-expanded={navOpen} aria-controls="app-sidebar">
             <Icon name="menu" size={20} />
           </button>}
-          <div className="topbar-title">
+          {settingsBack ? <button className="settings-back" onClick={()=>{
+            if (history.state?.fromSettings) history.back()
+            else navigate('/app/settings',true)
+          }}>
+            <Icon name="left" size={19}/> Настройки
+          </button> : <div className="topbar-title">
             <span className="topbar-h1">{sectionTitle(path)}</span>
             <span className="topbar-date">{new Date().toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', weekday: 'long' })}</span>
-          </div>
+          </div>}
         </div>
         <div className="topbar-right">
-          {path !== '/app' && path !== '/app/ask' && path !== '/app/favorites' && path !== '/app/upload' && path !== '/app/record' && !path.startsWith('/app/conversations') && <button className="solid add-new" aria-label="Прикрепить файл" onClick={() => navigate('/app/upload')}>
+          {path !== '/app' && path !== '/app/ask' && path !== '/app/favorites' && path !== '/app/upload' && path !== '/app/record' && !path.startsWith('/app/conversations') && !path.startsWith('/app/settings') && <button className="solid add-new" aria-label="Прикрепить файл" onClick={() => navigate('/app/upload')}>
             <Icon name="upload" size={15} />
             <span className="add-new-label">Прикрепить файл</span>
           </button>}

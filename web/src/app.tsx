@@ -125,6 +125,8 @@ export function App() {
   }, [token])
 
   const cleanPath = path.split('?')[0]
+  const mobileIndex = MOBILE_NAV.findIndex(({to}) => cleanPath === to ||
+    (to === '/app/conversations' && cleanPath.startsWith(to + '/')))
 
   useEffect(() => { if (cleanPath !== '/app/upload') setPicked([]) }, [cleanPath])
   useEffect(() => { if (cleanPath !== '/app/ask') setDraft('') }, [cleanPath])
@@ -209,14 +211,17 @@ export function App() {
         </div>
       </div>
       <nav className="mobile-nav" aria-label="Быстрая навигация" inert={navOpen}>
-        {MOBILE_NAV.map(({to, label, icon}) => {
-          const active = cleanPath === to || (to === '/app/conversations' && cleanPath.startsWith(to + '/'))
-          return <a key={to} href={to} aria-current={active ? 'page' : undefined}
+        {mobileIndex >= 0 && <span className="mobile-active-pill" aria-hidden="true"
+          style={{transform:`translateX(calc(${mobileIndex} * (100% + var(--nav-gap))))`}}/>}
+        {MOBILE_NAV.map(({to, label, icon}, index) => {
+          return <a key={to} href={to} aria-current={index === mobileIndex ? 'page' : undefined}
             onClick={e => {
               if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
               e.preventDefault()
               navigate(to)
-            }}><Icon name={icon} size={19}/><span>{label}</span></a>
+            }}>
+            <Icon name={icon} size={19}/><span>{label}</span>
+          </a>
         })}
       </nav>
       <SearchModal token={token} open={searchOpen} onClose={() => setSearchOpen(false)} />
@@ -315,26 +320,28 @@ function TopBar({ token, path, onSearch, onMenu, navOpen }: {
             <button className="icon-btn" aria-expanded={bellOpen} aria-label={`Уведомления${unread ? `, непрочитанных: ${unread}` : ''}${reminders.rows.length ? `, напоминаний: ${reminders.rows.length}` : ''}`}
               onClick={() => setBellOpen(v => !v)}>
               <Icon name="bell" size={19} />
-              {badge > 0 && <span className="dot-badge">{badge > 9 ? '9+' : badge}</span>}
+              {badge > 0 && <span key={Math.min(badge,10)} className="dot-badge">{badge > 9 ? '9+' : badge}</span>}
             </button>
             {bellOpen && (
-              <div className="popover right bell-panel" role="menu" aria-label="Уведомления">
+              <motion.div layoutScroll className="popover right bell-panel" role="menu" aria-label="Уведомления">
                 <ReminderList state={reminders} close={()=>setBellOpen(false)}/>
-                {!!notifs.length && <header>УВЕДОМЛЕНИЯ</header>}
-                {!notifs.length && !reminders.rows.length && <p className="muted" style={{ padding: '.6rem .7rem', fontSize: '.88rem' }}>Пока пусто</p>}
-                {notifs.map(n => (
-                  <button key={n.id} role="menuitem" className={'pop-item notif-item' + (n.read ? ' read' : '')} onClick={() => { markAllRead(); setBellOpen(false); if(n.kind==='calendar.upcoming') navigate('/app/day?calendar=1') }}>
-                    <span className="notif-dot" />
-                    <span style={{ minWidth: 0 }}>
-                      <span style={{ display: 'block' }}>{notifText(n)}</span>
-                      <span className="pop-meta">{new Date(n.created_at).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span>
-                    </span>
-                  </button>
-                ))}
-                {!notifs.every(n => n.read) && (
-                  <><div className="pop-sep" /><button role="menuitem" className="pop-item" onClick={() => void markAllRead()}>Прочитать все</button></>
-                )}
-              </div>
+                <motion.div layout="position" layoutDependency={reminders.rows.length} transition={{duration:.2, ease:'easeOut'}}>
+                  {!!notifs.length && <header>УВЕДОМЛЕНИЯ</header>}
+                  {!notifs.length && !reminders.rows.length && <p className="muted" style={{ padding: '.6rem .7rem', fontSize: '.88rem' }}>Пока пусто</p>}
+                  {notifs.map(n => (
+                    <button key={n.id} role="menuitem" className={'pop-item notif-item' + (n.read ? ' read' : '')} onClick={() => { markAllRead(); setBellOpen(false); if(n.kind==='calendar.upcoming') navigate('/app/day?calendar=1') }}>
+                      <span className="notif-dot" />
+                      <span style={{ minWidth: 0 }}>
+                        <span style={{ display: 'block' }}>{notifText(n)}</span>
+                        <span className="pop-meta">{new Date(n.created_at).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span>
+                      </span>
+                    </button>
+                  ))}
+                  {!notifs.every(n => n.read) && (
+                    <><div className="pop-sep" /><button role="menuitem" className="pop-item" onClick={() => void markAllRead()}>Прочитать все</button></>
+                  )}
+                </motion.div>
+              </motion.div>
             )}
           </div>
         </div>

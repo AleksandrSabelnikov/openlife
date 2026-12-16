@@ -823,32 +823,46 @@ h1, h2, h3, h4, p {
 @media (max-width: 700px) {
     .app-main .content { padding-bottom: calc(5.5rem + env(safe-area-inset-bottom)); }
     .mobile-nav {
+        --nav-gap: .25rem;
+        --nav-radius: .7rem;
         font-family: 'Geist Variable', Inter, sans-serif;
         position: fixed;
         z-index: var(--z-topbar);
         inset: auto 0 0;
         display: grid;
         grid-template-columns: repeat(5, minmax(0, 1fr));
-        gap: .25rem;
+        gap: var(--nav-gap);
         padding: .35rem max(.5rem, env(safe-area-inset-right)) calc(.35rem + env(safe-area-inset-bottom)) max(.5rem, env(safe-area-inset-left));
         background: var(--surface);
         border-top: 1px solid var(--border);
     }
     .mobile-nav a {
+        position: relative;
         display: flex;
         flex-direction: column;
         align-items: center;
         justify-content: center;
         min-height: 48px;
         gap: .2rem;
-        border-radius: .7rem;
+        border-radius: var(--nav-radius);
         font-size: clamp(.58rem, 2.8vw, .72rem);
         color: var(--muted);
     }
     .mobile-nav [aria-current=page] {
-        background: var(--fill);
         color: var(--ink);
         font-weight: 610;
+    }
+    .mobile-active-pill {
+        position: absolute;
+        grid-area: 1 / 1 / 2 / 2;
+        inset: 0;
+        pointer-events: none;
+        border-radius: var(--nav-radius);
+        background: var(--fill);
+    }
+    @media (prefers-reduced-motion:no-preference) {
+        .mobile-nav a { transition:color .16s ease; }
+        .mobile-active-pill { transition:transform .32s cubic-bezier(.22,.85,.25,1); }
     }
 }
 @media (max-width: 900px) {

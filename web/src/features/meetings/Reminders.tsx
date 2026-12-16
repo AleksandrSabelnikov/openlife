@@ -1,4 +1,5 @@
 import {useEffect, useRef, useState} from 'react'
+import {motion} from 'motion/react'
 import {fmtClock, json, v2} from '../../api'
 import {navigate} from '../../router'
 import {toast} from '../../toast-store'
@@ -76,7 +77,8 @@ export function ReminderList({state,close}:{state:ReturnType<typeof useReminders
     if(!state.rows.length)return null
     return <>
         <header>НАПОМИНАНИЯ</header>
-        {state.rows.map(row=><div key={`${row.kind}:${row.id}`} className="bell-reminder">
+        {state.rows.map(row=><motion.div key={`${row.kind}:${row.id}`} className="bell-reminder"
+            layout="position" layoutDependency={state.rows.length} transition={{duration:.2,ease:'easeOut'}}>
             <button role="menuitem" className="pop-item" onClick={()=>{
                 close()
                 navigate(row.kind==='goal'?`/app/settings/memory?goal=${row.id}`:
@@ -89,6 +91,6 @@ export function ReminderList({state,close}:{state:ReturnType<typeof useReminders
                 <button role="menuitem" disabled={state.busy} onClick={()=>void state.snooze(row,1)}>До завтра</button>
                 <button role="menuitem" disabled={state.busy} onClick={()=>void state.snooze(row,7)}>На неделю</button>
             </div>
-        </div>)}
+        </motion.div>)}
     </>
 }

@@ -81,7 +81,7 @@ export function PersonalNotes({token}:{token:string}) {
             </div>
         </form>}
         {error && <p role="alert">{error} {!data && <button onClick={()=>{setError('');retry(n=>n+1)}}>Повторить</button>}</p>}
-        {data?.enabled && !draft && <>
+        {data?.enabled && !draft && <div className="personal-list" key={archive?'archive':'active'}>
             <p className="muted">{archive?'Эти заметки не участвуют в подготовке к встречам':
                 'Добавьте цели, привычки и предпочтения · Три последние активные цели видны на главной'}</p>
             {rows.map(n=><article key={n.id} id={n.kind==='goal'?`goal-${n.id}`:undefined}
@@ -95,6 +95,6 @@ export function PersonalNotes({token}:{token:string}) {
                 </div>
             </article>)}
             {!rows.length && archive && <p>Архив пуст</p>}
-        </>}
+        </div>}
     </section>
 }

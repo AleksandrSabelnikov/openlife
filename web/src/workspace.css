@@ -21,12 +21,14 @@
 }
 @media (prefers-reduced-motion:no-preference) {
     .life-results,.day-summary,.day-digest,.topic-thread,.settings-body > .settings-group,
+    .personal-notes > form,.personal-list,.mem-row form,
     #meeting-options:not([hidden]),.agenda[open] > form,.ask-history[open],#search-options > [role=group] {
         animation:section-in .22s ease-out;
     }
     .home-file-overlay,.ask-history[open]::backdrop,.command-search[open]::backdrop { animation:fade-in .16s ease-out; }
     .search-enter { transition:opacity .12s,translate .16s ease-out; }
-    .player-play svg { animation:control-in .16s ease-out; }
+    .player-play svg,.icon-btn .dot-badge { animation:control-in .16s ease-out; }
+    .notif-dot { transition:background-color .2s ease-out; }
     .player-row button:active .lucide-rotate-ccw { rotate:-32deg; }
     .player-row button:active .lucide-rotate-cw { rotate:32deg; }
     .player-row button:not(.player-play) svg { transition:rotate .16s ease-out; }
@@ -44,8 +46,8 @@
         }
     }
     .ask-options { animation:picker-in .16s ease-out; }
-    .connection-row > svg:last-child { transition:translate .18s ease-out; }
-    .connection-row:is(:hover,:focus-visible) > svg:last-child { translate:3px 0; }
+    :is(.connection-row,.recent-heading a,.home-recap,.home-first a) .lucide-arrow-right { transition:translate .18s ease-out; }
+    :is(.connection-row,.recent-heading a,.home-recap,.home-first a):is(:hover,:focus-visible) .lucide-arrow-right { translate:3px 0; }
     :is(.meeting-bookmark,.conv-bookmark) svg { transition:scale .26s cubic-bezier(.2,1.9,.45,1); }
     :is(.meeting-bookmark,.conv-bookmark)[aria-pressed=true] svg { scale:1.12; }
 }

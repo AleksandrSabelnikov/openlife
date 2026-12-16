@@ -1,12 +1,14 @@
 import {useRef, useState} from 'react'
-import {ArrowUpRight, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Maximize2, X} from 'lucide-react'
+import {Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Maximize2, X} from 'lucide-react'
 import './tour.css'
 
 const screens = [
     {key:'home', label:'Кабинет', text:'Запишите разговор с микрофона или перетащите файл — последние встречи и избранное всегда под рукой'},
-    {key:'transcript', label:'Текст и звук', text:'Найдите фразу в расшифровке и перейдите к ней в записи — ссылку на эту секунду можно сохранить для себя'},
+    {key:'transcript', label:'Текст и звук', text:'Найдите фразу в расшифровке и перейдите к ней в записи'},
     {key:'protocol', label:'Итоги встречи', text:'Сверьте решения с репликами, отредактируйте формулировки и скачайте протокол в Word'},
     {key:'tasks', label:'Поручения', text:'Проверьте сроки и ответственных по всем встречам — обновите статус задачи или вернитесь к обсуждению'},
+    {key:'people', label:'Люди и проекты', text:'Подготовьтесь к встрече: откройте историю договорённостей с участником, сверьте изменения и назначьте следующий разговор'},
+    {key:'ask', label:'Спросить OpenLife', text:'Задайте вопрос голосом или текстом — OpenLife найдёт подтверждённые реплики и покажет, где именно об этом говорили'},
 ]
 const images = import.meta.glob<string>('./tour/*.webp', {eager:true, import:'default'})
 
@@ -84,7 +86,7 @@ export function QuickStart({repository}: {repository:string}) {
             <div className="site-index">04 / Установка</div>
             <h2>Запустите <em>у себя</em></h2>
             <p>Попробуйте демо в браузере или установите OpenLife на свой сервер</p>
-            <a className="install-docs" href={`${repository}#readme`}>Руководство на GitHub <ArrowUpRight size={16}/></a>
+            <a className="install-docs" href={`${repository}#readme`}>Руководство на GitHub</a>
         </div>
         <div className="install-guide">
             <div className="tour-options" role="group" aria-label="Способ установки">

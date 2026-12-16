@@ -5,7 +5,7 @@
 //   - data acquisition: ONE shared AudioContext + AnalyserNode per stream
 //     (the recorder owns the MediaStream; no extra microphone capture);
 //   - visual parameter computation: RMS → adaptive normalization →
-//     attack/release envelope → pulse onsets;
+//     attack/release envelope;
 //   - rendering: canvas renderers PULL state from their own rAF loops via
 //     sample() — zero React state updates per frame, zero duplicate
 //     analyser reads (8ms sample guard).
@@ -19,14 +19,11 @@ export type SignalMode =
   | 'idle' | 'requesting' | 'recording' | 'paused' | 'stopping'
   | 'uploading' | 'processing' | 'completed' | 'error' | 'disconnected'
 
-export type Pulse = { t0: number; strength: number }
-
 export type SignalState = {
   mode: SignalMode
   level: number       // smoothed envelope, 0..1
   raw: number         // current normalized RMS, 0..1
   silenceFor: number  // seconds below the speech threshold
-  pulses: readonly Pulse[]
 }
 
 // Tuning constants:
@@ -34,14 +31,11 @@ const FFT_SIZE = 2048
 const ATTACK_MS = 45          // 30–80ms band: rise fast enough to feel live
 const RELEASE_MS = 260        // 180–350ms band: decay soft, no flicker
 const SILENCE_THRESHOLD = 0.05
-const ONSET_THRESHOLD = 0.16
-const ONSET_COOLDOWN = 0.22   // seconds between pulses
-const PULSE_LIFE = 1.6        // seconds
 const FLOOR_WINDOW = 120      // ~2s of frames for the noise floor
 const GAIN_MIN = 0.6
 const GAIN_MAX = 14
 
-class AudioSignalController {
+export class AudioSignalController {
   private ctx: AudioContext | null = null
   private analyser: AnalyserNode | null = null
   private source: MediaStreamAudioSourceNode | null = null
@@ -54,8 +48,6 @@ class AudioSignalController {
   private env = 0
   private silenceFor = 0
   private raw = 0
-  private pulses: Pulse[] = []
-  private lastPulseAt = -10
   private lastSampleAt = 0
   private mode: SignalMode = 'idle'
   private stream: MediaStream | null = null
@@ -66,7 +58,6 @@ class AudioSignalController {
       level: this.env,
       raw: this.raw,
       silenceFor: this.silenceFor,
-      pulses: this.pulses,
     }
   }
 
@@ -90,9 +81,7 @@ class AudioSignalController {
       if (this.ctx.state === 'suspended') void this.ctx.resume()
     } catch {
       // No WebAudio: the recorder still works, the wave falls back to idle.
-      this.ctx = null
-      this.analyser = null
-      this.stream = null
+      this.teardown()
       return
     }
     this.resetMetrics()
@@ -127,29 +116,28 @@ class AudioSignalController {
     this.ring.fill(0); this.ringPos = 0
     this.floor = 0; this.peak = 0; this.gain = 1
     this.env = 0; this.raw = 0; this.silenceFor = 0
-    this.pulses = []; this.lastPulseAt = -10; this.lastSampleAt = 0
+    this.lastSampleAt = 0
   }
 
   // ---- pull interface (called from renderer rAF loops) ----
 
   sample(now: number): SignalState {
     const dtMs = now - this.lastSampleAt
-    const t = now / 1000
 
     if (this.analyser && this.mode === 'recording' && dtMs >= 8) {
       this.lastSampleAt = now
-      this.updateFromSignal(t, dtMs / 1000)
+      this.updateFromSignal(dtMs / 1000)
     } else {
       // Not live (paused / detached / sub-frame): relax toward a still line.
       if (dtMs >= 8) {
         this.lastSampleAt = now
-        this.relax(t, dtMs / 1000)
+        this.relax(dtMs / 1000)
       }
     }
     return this.state
   }
 
-  private updateFromSignal(t: number, dt: number) {
+  private updateFromSignal(dt: number) {
     this.analyser!.getFloatTimeDomainData(this.timeData)
     // RMS over the time domain — the real intensity of the incoming audio.
     let sum = 0
@@ -173,32 +161,22 @@ class AudioSignalController {
     const norm = Math.max(0, (rms - this.floor) * this.gain)
     this.raw = Math.min(1, norm * 1.6) // headroom clamp: no harsh jumps
 
-    // Speech onsets spawn soft pulses that propagate along the wave.
-    if (this.raw > ONSET_THRESHOLD && this.raw > this.env * 1.25 && t - this.lastPulseAt > ONSET_COOLDOWN) {
-      this.lastPulseAt = t
-      this.pulses.push({ t0: t, strength: Math.min(1, 0.35 + this.raw) })
-      if (this.pulses.length > 8) this.pulses.shift()
-    }
-
-    this.follow(t, this.raw, dt)
+    this.follow(this.raw, dt)
     this.silenceFor = this.raw < SILENCE_THRESHOLD ? this.silenceFor + dt : 0
   }
 
-  private relax(t: number, dt: number) {
+  private relax(dt: number) {
     this.raw = 0
-    this.follow(t, 0, dt)
+    this.follow(0, dt)
     this.silenceFor = 0
   }
 
-  private follow(t: number, target: number, dt: number) {
+  private follow(target: number, dt: number) {
     // Attack/release envelope follower (time-constant based, frame-rate
     // independent): fast on the way up, slow and soft on the way down.
     const tau = target > this.env ? ATTACK_MS : RELEASE_MS
     this.env += (target - this.env) * (1 - Math.exp((-dt * 1000) / tau))
     if (this.env < 0.001 && target === 0) this.env = 0
-    for (let i = this.pulses.length - 1; i >= 0; i--) {
-      if (t - this.pulses[i].t0 > PULSE_LIFE) this.pulses.splice(i, 1)
-    }
   }
 }
 

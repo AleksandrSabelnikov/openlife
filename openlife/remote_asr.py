@@ -14,10 +14,15 @@ from pathlib import Path
 import httpx
 
 MODEL = "large-v3-turbo"
+GROQ_BASE = "https://api.groq.com/openai/v1"
+GROQ_URL = GROQ_BASE + "/audio/transcriptions"
+GROQ_MODEL = "whisper-large-v3-turbo"
 TAILNET = ipaddress.ip_network("100.64.0.0/10")
 
 
 def asr_url(value: str, private_ips=None) -> httpx.URL:
+    if value == GROQ_URL:
+        return httpx.URL(value)
     try:
         url = httpx.URL(value)
     except httpx.InvalidURL:
@@ -40,8 +45,25 @@ def asr_url(value: str, private_ips=None) -> httpx.URL:
     return url
 
 
+def asr_model(value: str) -> str:
+    return GROQ_MODEL if value == GROQ_URL else MODEL
+
+
 def consent_scope(value: str) -> str:
-    return sha256(f"remote-asr-1|{asr_url(value)}|{MODEL}".encode()).hexdigest()
+    return sha256(f"remote-asr-1|{asr_url(value)}|{asr_model(value)}".encode()).hexdigest()
+
+
+def groq_request(route):
+    from .config import settings
+    from .llm import endpoint
+
+    cfg = settings()
+    key = cfg.groq_asr_key or (cfg.llm_key if (cfg.llm_url or "").rstrip("/") == GROQ_BASE else None)
+    if not key:
+        raise ValueError("Groq ASR key unavailable")
+    url, headers, extensions = endpoint(GROQ_BASE, route)
+    headers["Authorization"] = f"Bearer {key.get_secret_value()}"
+    return {"url": url, "headers": headers, "extensions": extensions}
 
 
 def json_response(response):
@@ -93,6 +115,9 @@ class TailnetWhisper:
 
     def __init__(self, url: str, *, read_timeout: float = 600):
         self.url = asr_url(url)
+        self.groq = url == GROQ_URL
+        if self.groq:
+            self.name = f"groq:{GROQ_MODEL}"
         self.read_timeout = read_timeout
 
     def transcribe(self, path: Path):
@@ -103,16 +128,20 @@ class TailnetWhisper:
             wave.open(str(path)) as wav,
             httpx.Client(
                 timeout=httpx.Timeout(self.read_timeout, connect=5, pool=5),
+                **({"transport": httpx.HTTPTransport(retries=2, trust_env=False)} if self.groq else {}),
                 trust_env=False,
                 follow_redirects=False,
             ) as client,
         ):
             rate, total = wav.getframerate(), wav.getnframes()
-            with client.stream("GET", self.url.copy_with(path="/v1/models")) as response:
-                ids = {row["id"] for row in json_response(response)["data"]}
-            if ids != {MODEL}:
-                raise ValueError("unexpected remote ASR model")
+            if not self.groq:
+                with client.stream("GET", self.url.copy_with(path="/v1/models")) as response:
+                    ids = {row["id"] for row in json_response(response)["data"]}
+                if ids != {MODEL}:
+                    raise ValueError("unexpected remote ASR model")
             seconds = max(10, cfg.remote_asr_chunk_seconds) if cfg.remote_asr_chunk_seconds else 0
+            if self.groq:
+                seconds = seconds or 600
             if (
                 not seconds
                 or total <= (seconds + 5) * rate
@@ -156,13 +185,19 @@ class TailnetWhisper:
         from .models_gateway import Segment
 
         fields = {"vad_filter": "true", "beam_size": str(beam_size)}
+        target = {"url": self.url}
+        if self.groq:
+            target = groq_request("audio/transcriptions")
+            fields = {"model": GROQ_MODEL, "response_format": "verbose_json", "temperature": "0"}
         if self.language_hint:
             fields["language"] = self.language_hint
         with client.stream(
-            "POST", self.url, files={"file": ("audio.wav", audio, "audio/wav")}, data=fields
+            "POST", **target, files={"file": ("audio.wav", audio, "audio/wav")}, data=fields
         ) as response:
             data = json_response(response)
         language = data["language"]
+        if self.groq and isinstance(language, str):
+            language = {"russian": "ru", "english": "en"}.get(language.lower(), language)
         if (
             not isinstance(language, str)
             or not language.isascii()

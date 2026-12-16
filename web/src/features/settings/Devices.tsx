@@ -69,7 +69,7 @@ export function DevicesPage({token, onLogout}: { token: string; onLogout: () => 
                     {error} Повторить
                 </button>
             )}
-            {!rows && !error ? <SectionSkeleton count={1}/> : rows?.length === 0 ?
+            {!rows && !error ? <SectionSkeleton layout="device" count={1}/> : rows?.length === 0 ?
                 <p>Именованных сеансов пока нет</p> : null}
             {rows?.map((d) => (
                 <div className="card" key={d.id}>

@@ -4,6 +4,7 @@ import type {CSSProperties} from 'react'
 import {Mark, fmtClock, fmtStamp, json, request, v2} from '../../api'
 import {describe, useActivity} from '../../activity'
 import {SectionSkeleton, ErrorState, StreamingIndicator} from '../../motion/components'
+import {PageSkeleton} from '../../motion/Skeleton'
 import {navigate} from '../../router'
 import {Icon, type IconName} from '../../icons'
 import {ProcessingTimeline} from '../../motion/processing'
@@ -11,7 +12,7 @@ import {initialMeetingTab, MeetingTabs} from './MeetingTabs'
 import {usePlaybackSource} from './usePlaybackSource'
 import {TASK_STATUS} from './taskStatus'
 import {AudioTimeline} from '../../AudioTimeline'
-import {Link2, RotateCcw, RotateCw} from 'lucide-react'
+import {RotateCcw, RotateCw} from 'lucide-react'
 
 // ============ Meetings workspace (GET /api/v2/meetings/{id}) ============
 // The conversation page and the old Meetings client share one backend object:
@@ -361,7 +362,7 @@ export function ConversationDetail({token, id}: { token: string; id: string }) {
     const displayTitle = savedTitle || a?.record.title || ws?.title ||
         (a || info ? `Разговор от ${fmtStamp(a?.record.recorded_at ?? info!.recorded_at)}` : 'Разговор')
 
-    if (!a && !info && !err) return <SectionSkeleton/>
+    if (!a && !info && !err) return <PageSkeleton path={`/app/conversations/${id}`}/>
     return (
         <div className="conversation-ui">
             <audio ref={audioRef} src={playback.url || undefined} preload={showPlayer || initialTime.current > 0 ? 'metadata' : 'none'}
@@ -536,7 +537,7 @@ export function ConversationDetail({token, id}: { token: string; id: string }) {
                     {tab === 'minutes' && (
                         ws
                             ? <Builder ws={ws} busy={busy} save={save} seek={seek}/>
-                            : wsErr ? <p>{wsErr}</p> : <SectionSkeleton/>
+                            : wsErr ? <p>{wsErr}</p> : <SectionSkeleton layout="minutes"/>
                     )}
 
                     {tab === 'transcript' && (
@@ -555,23 +556,20 @@ export function ConversationDetail({token, id}: { token: string; id: string }) {
                         ws
                             ?
                             <TasksTab ws={ws} token={token} id={id} busy={busy} save={save} seek={seek} marks={marks}/>
-                            : <p className="muted" style={{padding: '1rem 0'}}>Данные загрузятся вместе с рабочей
-                                записью {wsErr || 'Обновите страницу'}</p>
+                            : wsErr ? <p>{wsErr}</p> : <SectionSkeleton layout="tasks"/>
                     )}
 
                     {(tab === 'speakers' || speakerReviewOpened) && <div hidden={tab !== 'speakers'}>{
                         ws
                             ? <SpeakersTab key={ws.version} playable={duration > 0} ws={ws} who={who} busy={busy}
                                            save={save} seek={seek}/>
-                            : <p className="muted" style={{padding: '1rem 0'}}>Данные загрузятся вместе с рабочей
-                                записью {wsErr || 'Обновите страницу'}</p>
+                            : wsErr ? <p>{wsErr}</p> : <SectionSkeleton layout="speakers"/>
                     }</div>}
 
                     {tab === 'history' && (
                         ws
                             ? <HistoryTab ws={ws} token={token} id={id} who={who} busy={busy} save={save}/>
-                            : <p className="muted" style={{padding: '1rem 0'}}>Данные загрузятся вместе с рабочей
-                                записью {wsErr || 'Обновите страницу'}</p>
+                            : wsErr ? <p>{wsErr}</p> : <SectionSkeleton layout="history"/>
                     )}
                     </div>
                 </>
@@ -587,19 +585,6 @@ function Player({audioRef, playing, current, duration, speed, peaks, marks, onSe
     playing: boolean; current: number; duration: number; speed: number
     peaks: number[] | null; marks: Mark[]; onSeek: (t: number) => void; onSpeed: (v: number) => void
 }) {
-    const [manualLink, setManualLink] = useState('')
-    async function copyMoment() {
-        const link = new URL(location.pathname, location.origin)
-        link.searchParams.set('tab', 'transcript')
-        link.searchParams.set('t', String(Math.floor(current * 100) / 100))
-        try {
-            await navigator.clipboard.writeText(link.href)
-            setManualLink('')
-            toast(`Ссылка на ${fmtClock(current)} скопирована без изменения доступа к встрече`)
-        } catch {
-            setManualLink(link.href)
-        }
-    }
     return (
         <div className="player">
             <AudioTimeline peaks={peaks} duration={duration} current={current} markers={marks.map(m => m.start)} seek={onSeek}/>
@@ -620,9 +605,7 @@ function Player({audioRef, playing, current, duration, speed, peaks, marks, onSe
             <div className="player-controls">
                 {[.75, 1, 1.25, 1.5, 2].map(rate => <button key={rate} aria-pressed={speed === rate}
                     className={'speed-btn' + (speed === rate ? ' on' : '')} onClick={() => onSpeed(rate)}>{rate}×</button>)}
-                <button className="moment-link" onClick={() => void copyMoment()}><Link2 size={16}/>Ссылка на момент</button>
             </div>
-            {manualLink && <input readOnly value={manualLink} aria-label="Ссылка на момент" onFocus={e => e.target.select()}/>}
             {marks.length > 0 && <div className="player-marks" role="group" aria-label="Моменты встречи">
                 {marks.map(m => <button key={m.id} onClick={() => onSeek(m.start)}>
                     <Icon name="flag" size={13}/><time>{fmtClock(m.start)}</time>{m.label}
@@ -1050,7 +1033,7 @@ function LegacyTranscript({id, token, who, current, playing, audioRef, peaks, du
                     peaks={peaks} marks={marks} onSeek={seek} onSpeed={onSpeed}/>
             <div className="transcript-sync" ref={listRef} style={{marginTop: '1rem'}}>
                 {failed && <p role="alert" className="error" style={{padding: '1rem'}}>Не удалось получить текст</p>}
-                {!segments && !failed && <SectionSkeleton/>}
+                {!segments && !failed && <SectionSkeleton layout="transcript" count={5}/>}
                 {segments?.length === 0 && <p className="muted" style={{padding: '1rem'}}>Речь не обнаружена</p>}
                 {segments?.map((s, i) => (
                     <div key={s.id} className={'transcript-line' + (i === synced && playing ? ' current' : '')}
@@ -1725,7 +1708,7 @@ function HistoryTab({ws, token, id, who, busy, save}: {
             )}
 
             <h3 style={{fontSize: '1.05rem', margin: '1.4rem 0 .4rem'}}>История изменений · {hist?.length ?? 0}</h3>
-            {!hist && <p className="muted">Загружаем историю…</p>}
+            {!hist && <SectionSkeleton layout="history"/>}
             {hist?.length === 0 && <p className="muted">Правок пока не было</p>}
             {hist?.map(h => (
                 <p key={h.version}

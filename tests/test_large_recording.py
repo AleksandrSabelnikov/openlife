@@ -94,6 +94,49 @@ def test_gpu_request_uses_verified_model_and_anonymous_audio(monkeypatch, tmp_pa
     assert routes == ["/v1/models", "/v1/transcriptions"]
 
 
+def test_whisper_continuation_keeps_timing_and_speaker_boundaries():
+    from openlife.models_gateway import Segment
+    from openlife.pipeline import join_continuations
+
+    start = Segment(5, 6.5, "Встреча команды состоится", "a")
+    end = Segment(6.5, 8, "в пятницу в 10 утра.", "a")
+    assert join_continuations([start, end]) == [
+        Segment(5, 8, "Встреча команды состоится в пятницу в 10 утра.", "a")
+    ]
+    for other in [Segment(6.5, 8, "в пятницу", "b"), Segment(9, 10, "в пятницу", "a")]:
+        assert join_continuations([start, other]) == [start, other]
+
+
+def test_groq_whisper_uses_only_official_endpoint(tmp_path, cfg, monkeypatch):
+    from pydantic import SecretStr
+
+    from openlife import config, llm
+
+    with pytest.raises(ValueError):
+        remote_asr.asr_url(remote_asr.GROQ_URL + "?redirect=yes")
+    assert remote_asr.consent_scope(remote_asr.GROQ_URL) != remote_asr.consent_scope(
+        "http://100.64.0.1:8091/v1/transcriptions"
+    )
+    path = tmp_path / "private.wav"
+    with wave.open(str(path), "wb") as wav:
+        wav.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+        wav.writeframes(bytes(32000))
+    monkeypatch.setattr(config, "settings", lambda: cfg)
+    monkeypatch.setattr(cfg, "groq_asr_key", SecretStr("fixture"))
+    monkeypatch.setattr(llm, "endpoint", lambda base, route: (base + "/" + route, {}, {}))
+
+    def handle(request):
+        assert str(request.url) == remote_asr.GROQ_URL
+        assert request.headers["authorization"] == "Bearer fixture"
+        body = request.read()
+        assert b"private.wav" not in body and b"whisper-large-v3-turbo" in body
+        assert b"verbose_json" in body and b"beam_size" not in body
+        return httpx.Response(200, json={"language": "Russian", "segments": []})
+
+    monkeypatch.setattr(httpx, "HTTPTransport", lambda **kw: httpx.MockTransport(handle))
+    assert remote_asr.TailnetWhisper(remote_asr.GROQ_URL).transcribe(path) == ("ru", [])
+
+
 def test_chunked_asr_keeps_every_frame_and_absolute_times(tmp_path, cfg, monkeypatch):
     from io import BytesIO
     from threading import Barrier, Lock

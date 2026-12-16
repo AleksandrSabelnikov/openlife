@@ -1,5 +1,6 @@
 import {useState, useEffect} from 'react'
 import {json, request, v2, type Privacy} from '../../api'
+import {SectionSkeleton} from '../../motion/Skeleton'
 
 type Gpu = {
     available: boolean
@@ -58,10 +59,11 @@ export function ProcessingPrefs({token, onReady}: { token: string; onReady: (rea
 
     return (
         <div className="processing-prefs">
+            {!err && (!gpu || (!privacy && gpu.available)) && <SectionSkeleton layout="summary" count={1}/>}
             {privacy && gpu?.available && (!privacy.accepted || !gpu.enabled) && (
                 <div>
-                    <p className="muted">OpenLife отправит аудио на сервер для расшифровки — срок хранения
-                        записи: {privacy.retention_days} дн</p>
+                    <p className="muted">OpenLife отправит аудио на {gpu.host || 'сервер распознавания'} для расшифровки
+                        <br/>Срок хранения записи в OpenLife: {privacy.retention_days} дн</p>
                     <button type="button" disabled={busy} onClick={() => void consent()}>Разрешить обработку</button>
                 </div>
             )}

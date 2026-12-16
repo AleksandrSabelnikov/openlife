@@ -1,4 +1,4 @@
-.task-board { max-width: 62rem; margin-inline: auto; }
+.task-board { max-width: 62rem; }
 .board-tools, .board-item, .board-meta, .board-tools > div, .board-pages {
     display: flex;
     flex-wrap: wrap;

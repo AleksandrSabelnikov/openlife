@@ -12,13 +12,14 @@ test('session survives a page refresh', async ({ page }) => {
   await expect(page.getByRole('navigation')).toBeVisible()
 })
 
-test('logout returns to the public site and clears the session', async ({ page }) => {
+test('logout returns to login and clears the session', async ({ page }) => {
   await register(page)
   await page.getByRole('button', { name: 'Меню аккаунта' }).click()
   await page.getByRole('menuitem', { name: 'Выйти' }).click()
-  await expect(page).toHaveURL(/\/$/)
+  await expect(page).toHaveURL(/\/login$/)
+  expect(await page.evaluate(() => localStorage.getItem('openlife.session'))).toBeNull()
   await page.reload()
-  // The public site keeps its legal footer nav; the app navigation must be gone.
+  await expect(page).toHaveURL(/\/login$/)
   await expect(page.getByRole('navigation', { name: 'Разделы' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Войти' })).toBeVisible()
 })

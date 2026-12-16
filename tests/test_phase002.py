@@ -58,6 +58,7 @@ def test_retries_stream_usage_without_following_redirects(monkeypatch):
 
     def respond(request):
         called.append(request.url)
+        assert request.headers["Authorization"] == "Bearer fixture-llm"
         if len(called) == 1:
             return httpx.Response(503)
         raw = (
@@ -84,6 +85,7 @@ def test_retries_stream_usage_without_following_redirects(monkeypatch):
             llm_mode="external",
             llm_url="http://100.64.1.1:8000/v1",
             llm_model="test",
+            llm_key=SimpleNamespace(get_secret_value=lambda: "fixture-llm"),
             llm_timeout_seconds=2,
             llm_max_output_tokens=512,
             llm_retries=1,
@@ -95,6 +97,7 @@ def test_retries_stream_usage_without_following_redirects(monkeypatch):
     async def collect():
         return [event async for event in llm.completions("Test", {"sources": []})]
 
+    assert llm.authorization() == {}
     events = asyncio.run(collect())
     assert len(called) == 2 and events[0].text == "ok" and events[1].usage.total_tokens == 5
 
@@ -114,6 +117,34 @@ def test_remote_whisper_accepts_only_pinned_tailnet_transcription_routes():
     ):
         with pytest.raises(ValueError):
             asr_url(unsafe)
+
+
+def test_voice_enrollment_requires_one_speaker_and_five_seconds_of_speech():
+    from fastapi import HTTPException
+
+    from openlife.voice import enrollment_intervals
+
+    with pytest.raises(HTTPException) as short:
+        enrollment_intervals([(0, 2, "a"), (10, 12, "a")])
+    assert short.value.detail == "insufficient_speech"
+    with pytest.raises(HTTPException) as mixed:
+        enrollment_intervals([(0, 6, "a"), (6, 9, "b")])
+    assert mixed.value.detail == "multiple_voices"
+    assert enrollment_intervals([(0, 3, "a"), (4, 7, "a")]) == [(0, 3), (4, 7)]
+
+
+def test_chat_suppresses_summary_when_evidence_is_incomplete():
+    from openlife.chat import verified_response
+
+    source = Source(recording_id=uuid4(), segment_id=uuid4(), start=1, end=2, quote="Встреча в 10 утра.")
+    item = {"id": 1, "quote": source.quote}
+    for answer, items in [
+        ("Встреча в 11 утра", [item]),
+        ("Встреча в 10 утра", [item, {"id": 2, "quote": source.quote}]),
+    ]:
+        raw = json.dumps({"answer": answer, "items": items})
+        claims, summary = verified_response(raw, [source], "Когда встреча?")
+        assert len(claims) == 1 and summary is None
 
 
 def test_verified_chat_rejects_fabrications_instructions_and_unknown_ids():
@@ -152,6 +183,7 @@ def test_cancellation_closes_provider_stream(monkeypatch):
             llm_mode="external",
             llm_url="http://100.64.1.1:8000/v1",
             llm_model="test",
+            llm_key=None,
             llm_timeout_seconds=30,
             llm_max_output_tokens=512,
             llm_retries=1,

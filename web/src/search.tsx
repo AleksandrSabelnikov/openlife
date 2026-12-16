@@ -38,7 +38,7 @@ export function SearchModal({token, open, onClose}: { token: string; open: boole
             void v2<SearchResults>(token, '/search/global', {
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({query: query.trim(), limit: 8, meetings_only: true}),
+                body: JSON.stringify({query: query.trim(), limit: 8, meetings_only: true,connections:true}),
                 signal: c.signal,
             })
                 .then(r => {
@@ -78,6 +78,13 @@ export function SearchModal({token, open, onClose}: { token: string; open: boole
                 key: `c-${c.id}`, main: c.title, icon:FolderOpen,
                 sub: `${fmtStamp(c.recorded_at)} · ${c.status === 'ready' ? 'готов' : c.status}`,
                 go: () => navigate(`/app/conversations/${c.id}`),
+            })),
+        },
+        {
+            label:'ЛЮДИ И ПРОЕКТЫ',
+            items:(results?.connections ?? []).map(c=>({
+                key:c.id,main:c.name,icon:FolderOpen,sub:c.kind==='people'?c.organization||'Участник':'Проект',
+                go:()=>navigate(`/app/${c.kind}?key=${c.id}`),
             })),
         },
         {

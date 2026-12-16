@@ -2,12 +2,12 @@ import logging
 import time
 from datetime import timedelta
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from . import free, storage
 from .db import engine
-from .models import ObjectDeletion, Recording, now
+from .models import CalendarEvent, Notification, ObjectDeletion, Recording, now
 from .privacy import enforce_retention
 from .technical import log
 from .worker import health_probe, process_audio
@@ -69,6 +69,15 @@ def main():
                 settings().redis_url.get_secret_value(), socket_timeout=2, socket_connect_timeout=2
             ) as redis:
                 redis.set("openlife:health:scheduler", "1", ex=30)
+                if redis.set("openlife:calendar:cleanup", "1", ex=3600, nx=True):
+                    with Session(engine()) as db, db.begin():
+                        cutoff = now() - timedelta(days=1)
+                        db.execute(delete(CalendarEvent).where(CalendarEvent.starts < cutoff))
+                        db.execute(
+                            delete(Notification).where(
+                                Notification.kind == "calendar.upcoming", Notification.created_at < cutoff
+                            )
+                        )
                 if redis.set("openlife:health:probe-sent", "1", ex=45, nx=True):
                     health_probe.send()
         except Exception:  # noqa: BLE001 - optional health reporting must not stop scheduled work

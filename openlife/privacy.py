@@ -5,12 +5,13 @@ from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.orm import Session
 
 from .config import settings
-from .models import Consent, Login, ObjectDeletion, Recording, RetentionPolicy, User, now
+from .models import ChatTurn, Consent, Login, ObjectDeletion, Recording, RetentionPolicy, User, now
 
 
 def policy_version():
     cfg = settings()
-    scope = hashlib.sha256(f"{cfg.compatible_url}|{cfg.embedding_model}".encode()).hexdigest()[:16]
+    model = "" if cfg.embedding_provider == "local" else cfg.embedding_model
+    scope = hashlib.sha256(f"{cfg.compatible_url}|{model}".encode()).hexdigest()[:16]
     return f"001-external-{scope}"
 
 
@@ -36,6 +37,12 @@ def purge(session: Session, *conditions, limit: int = 100, skip_locked: bool = F
         .with_for_update(skip_locked=skip_locked)
     ).all()
     for record in recordings:
+        session.execute(
+            delete(ChatTurn).where(
+                ChatTurn.user_id == record.user_id,
+                ChatTurn.claims.contains([{"source": {"recording_id": str(record.id)}}]),
+            )
+        )
         free.settle(session, record.user_id, record.id, False)
         session.add(
             ObjectDeletion(

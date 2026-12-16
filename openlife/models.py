@@ -291,11 +291,23 @@ class ChatTurn(Base):
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     question: Mapped[str] = mapped_column(Text)
+    thread_id: Mapped[UUID | None] = mapped_column(Uuid)
+    context: Mapped[dict | None] = mapped_column(JSONB)
     kind: Mapped[str] = mapped_column(String(24))
     mode: Mapped[str] = mapped_column(String(16))
     claims: Mapped[list[dict]] = mapped_column(JSONB)
     usage: Mapped[dict | None] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class CalendarEvent(Base):
+    __tablename__ = "calendar_events"
+    __table_args__ = (Index("ix_calendar_owner_start", "user_id", "starts"),)
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    title: Mapped[str] = mapped_column(String(200))
+    starts: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    connection: Mapped[str | None] = mapped_column(String(64))
 
 
 class Notification(Base):

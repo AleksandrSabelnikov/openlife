@@ -16,6 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from . import free, mail, otp, storage
+from .agenda import clear_calendar
 from .api_account import router as account_router
 from .api_activity import IdempotencyKey
 from .api_activity import router as activity_router
@@ -43,7 +44,7 @@ from .models import (
     now,
 )
 from .models_gateway import embedding_provider, vectors
-from .models_v2 import AccessGrant, ChatConsent, Insight, RemoteASRConsent
+from .models_v2 import AccessGrant, ChatConsent, Insight, RemoteASRConsent, VoiceProfile
 from .privacy import can_process, lock_user, policy_version, purge
 from .schemas import (
     Answer,
@@ -67,7 +68,7 @@ from .schemas import (
 )
 from .technical import log
 
-app = FastAPI(title="OpenLife", version="0.1.0", docs_url=None, redoc_url=None)
+app = FastAPI(title="OpenLife", version="0.2.0", docs_url=None, redoc_url=None)
 app.add_middleware(free.OperationContext)
 api = APIRouter(prefix="/api/v1")
 PageSize = Annotated[int, Query(ge=1, le=100)]
@@ -236,6 +237,9 @@ def set_consent(body: ConsentUpdate, user: Owner, session: DB) -> Preferences:
     consent = session.get(Consent, user)
     consent.accepted, consent.version, consent.updated_at = body.accepted, policy_version(), now()
     if not body.accepted:
+        clear_calendar(session, user)
+        session.execute(delete(ChatTurn).where(ChatTurn.user_id == user))
+        session.execute(delete(VoiceProfile).where(VoiceProfile.user_id == user))
         session.execute(delete(ChatConsent).where(ChatConsent.user_id == user))
         session.execute(delete(AccessGrant).where(AccessGrant.user_id == user))
         while purge(session, Recording.user_id == user):

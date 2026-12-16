@@ -1,4 +1,5 @@
 import {Icon} from '../../icons'
+import {Selection} from '../../motion/Selection'
 
 const tabs = [
     ['minutes', 'memory', 'Протокол', 'Протокол'],
@@ -31,6 +32,7 @@ export function MeetingTabs({tab, select, taskCount}: {
                 select(value)
                 document.getElementById(`tab-${value}`)?.focus()
             }}>
+            <Selection group="meeting-tab" active={tab === key} line/>
             <Icon name={icon} size={16}/>
             <span className="tab-full">{label}{key === 'tasks' && taskCount > 0 ? ` · ${taskCount}` : ''}</span>
             <span className="tab-compact">{compact}</span>

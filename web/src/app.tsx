@@ -170,7 +170,7 @@ export function App() {
     cleanPath === '/' || cleanPath === '/app' ? <HomePage key={token} name={profile?.name} onFiles={startUpload} token={token} />
     : cleanPath === '/app/conversations' ? <ConversationsPage token={token} />
     : cleanPath === '/app/tasks' ? <TasksPage token={token} />
-    : cleanPath === '/app/day' ? <DayPage key={path} token={token} onDraft={setDraft} />
+    : cleanPath === '/app/day' ? <DayPage token={token} onDraft={setDraft} />
     : cleanPath === '/app/people' || cleanPath === '/app/projects' ? <Connections key={token+cleanPath} token={token} kind={cleanPath === '/app/people' ? 'people' : 'projects'}/>
     : cleanPath === '/app/ask' ? <AskPage key={token+path} token={token} draft={draft} />
     : cleanPath === '/app/favorites' ? <ConversationsPage key="favorites" token={token} favorites />

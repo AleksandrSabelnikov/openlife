@@ -8,7 +8,6 @@
 .board-tools { margin: 1.5rem 0; justify-content: space-between; }
 .board-tools > div { gap: .2rem; }
 .board-tools button { font-size: .86rem; padding: .5rem .75rem; }
-.board-tools button[aria-pressed=true] { color: white; background: var(--brand); }
 .board-tools input { flex: 1 1 19rem; min-width: 0; max-width: 24rem; border: 1px solid var(--line); }
 .board-item {
     padding: 1.25rem;

@@ -19,7 +19,7 @@ export function ThemeThreads({themes,threads,conversations,truncated,ask}: {
                 onClick={() => select(selected === word ? '' : word)}>{word} <span>{count}</span></button>)}
         </div>
         {truncated && <small>Учтены 3 000 реплик из последних разговоров</small>}
-        {active && <div className="topic-thread">
+        {active && <div key={selected} className="topic-thread">
             <div className="topic-head">
                 <small>Разговоров: {active.count} · По одной реплике из каждого{active.count > threads[selected].length && ` из последних ${threads[selected].length}`}</small>
                 <button onClick={() => ask(selected)}>Спросить по теме <ArrowRight size={15}/></button>

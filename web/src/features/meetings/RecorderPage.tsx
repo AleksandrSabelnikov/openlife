@@ -1,4 +1,5 @@
 import {ProcessingPrefs} from './ProcessingPrefs'
+import {Selection} from '../../motion/Selection'
 import {memo, useEffect, useLayoutEffect, useRef, useState, type RefObject} from 'react'
 import {AnimatePresence, motion} from 'motion/react'
 import {fmtClock, fmtBytes} from '../../api'
@@ -38,9 +39,13 @@ const LiveTranscript = memo(function LiveTranscript({rows, status, review, state
         <header><h3>Предварительная расшифровка</h3>
             {!follow && !replay && <button onClick={()=>setFollow(true)}>К последней реплике</button>}
         </header>
-        {!!highlights.length && <div className="live-filter" role="group" aria-label="Отбор реплик">
-            <button aria-pressed={!important} onClick={()=>setImportant(false)}>Все реплики</button>
-            <button aria-pressed={important} onClick={()=>setImportant(true)}>Главное · {highlights.length}</button>
+        {!!highlights.length && <div className="live-filter pill-group" role="group" aria-label="Отбор реплик">
+            <button aria-pressed={!important} onClick={()=>setImportant(false)}>
+                <Selection group="live-filter" active={!important}>Все реплики</Selection>
+            </button>
+            <button aria-pressed={important} onClick={()=>setImportant(true)}>
+                <Selection group="live-filter" active={important}>Главное · {highlights.length}</Selection>
+            </button>
         </div>}
         <div ref={list} role="log" aria-label="Реплики" onScroll={e=>{
             const el=e.currentTarget

@@ -1,4 +1,5 @@
 import {DevicesPage} from './Devices'
+import {Selection} from '../../motion/Selection'
 import {FreeUsage} from './Usage'
 import {ModelKey} from './ModelKey'
 import {VoiceProfile} from './VoiceProfile'
@@ -126,10 +127,11 @@ export function SettingsPage({token, onLogout, profile, onProfile, profileFailed
             {err && <ErrorState title={err} onRetry={() => refresh(n => n + 1)}/>}
 
             <div className="settings-stack">
-                <nav className="settings-nav" aria-label="Категории настроек">{categories.map(c => <button type="button"
-                                                                                                           key={c}
-                                                                                                           aria-pressed={category === c}
-                                                                                                           onClick={() => choose(c)}>{c}</button>)}</nav>
+                <nav className="settings-nav pill-group" aria-label="Категории настроек">
+                    {categories.map(c => <button type="button" key={c} aria-pressed={category === c} onClick={() => choose(c)}>
+                        <Selection group="settings-category" active={category === c}>{c}</Selection>
+                    </button>)}
+                </nav>
                 <label className="settings-category-picker">Раздел настроек
                     <select value={category}
                             onChange={e => choose(categories.find(c => c === e.target.value)!)}>{categories.map(c =>

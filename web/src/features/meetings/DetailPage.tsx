@@ -422,7 +422,7 @@ export function ConversationDetail({token, id}: { token: string; id: string }) {
                         title={`Скачать ${exportKind === 'protocol' ? 'протокол' : 'расшифровку'} (${fmt})`}>
                         <Icon name="download" size={16}/> {exporting ? 'Готовим…' : 'Скачать'} <small aria-hidden="true">{fmt.toUpperCase()}</small>
                     </button>}
-                    <button onClick={() => void toggleBookmark()} aria-pressed={bookmarked}
+                    <button className="meeting-bookmark" onClick={() => void toggleBookmark()} aria-pressed={bookmarked}
                         aria-label={bookmarked ? 'Убрать из избранного' : 'В избранное'}>
                         <Icon name={bookmarked ? 'bookmark-filled' : 'bookmark'}
                               size={16}/> <span>{bookmarked ? 'Убрать из избранного' : 'В избранное'}</span>

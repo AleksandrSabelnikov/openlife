@@ -4235,7 +4235,6 @@ h1, h2, h3, h4, p {
 .live-line small { display:block; font-weight:550; margin-bottom:.2rem; }
 .live-filter, .live-signals { display:flex; gap:.4rem; flex-wrap:wrap; margin-top:.7rem; }
 .live-filter button { padding-inline:.8rem; }
-.live-filter [aria-pressed=true] { color:var(--surface); background:var(--ink); }
 .live-signals { margin-top:.4rem; }
 .live-signals span { font-size:.75rem; background:var(--fill); border-radius:.45rem; padding:.22rem .5rem; }
 @media (prefers-reduced-motion:no-preference) {
@@ -4306,7 +4305,6 @@ h1, h2, h3, h4, p {
     .settings-page .settings-nav {display:none;}
     .settings-category-picker {display:grid;gap:.35rem;font-size:.83rem;color:var(--muted);}
 }
-.settings-nav button[aria-pressed=true] { background:var(--ink);color:var(--surface); }
 .settings-group { display:grid;gap:.9rem; }
 .voice-profile { min-width:0; scroll-margin-block:5rem 1rem; }
 .voice-profile blockquote { margin:1rem 0; padding-left:1rem; border-left:2px solid var(--line); line-height:1.55; }
@@ -4408,7 +4406,6 @@ h1, h2, h3, h4, p {
 .conversation-ui .tabs button[aria-selected=true] {
     color: var(--ink);
     background: transparent;
-    box-shadow: inset 0 -2px var(--ink);
 }
 .conversation-guide { color: var(--muted); font-size: .88rem; margin-bottom: 1rem; }
 .conversation-ui .speaker-review { grid-template-columns: minmax(0,1fr); gap:1rem; }

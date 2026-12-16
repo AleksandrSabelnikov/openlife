@@ -3,19 +3,35 @@
 .life-feed h2 { font-size:1.04rem; margin:1.75rem 0 .65rem; }
 .life-feed h2::first-letter,.life-range label::first-letter { text-transform:uppercase; }
 .life-controls,.life-range,.life-controls [role=group] { display:flex; align-items:center; gap:.45rem; flex-wrap:wrap; }
-.life-controls [role=group] { isolation:isolate; gap:.15rem; padding:.25rem; background:var(--fill); border-radius:1.5rem; }
+.life-controls [role=group] { gap:.15rem; padding:.25rem; background:var(--fill); border-radius:1.5rem; }
 .life-controls button,.life-range button { background:transparent; min-height:2.2rem; padding:.35rem .8rem; font-size:.86rem; }
-.life-controls button[aria-pressed] { position:relative; border-radius:999px; }
-.life-controls button[aria-pressed]:is(:hover,:active):not(:disabled) { background:transparent; transform:none; }
-.life-pill { position:absolute; inset:0; pointer-events:none; background:var(--ink); border-radius:inherit; }
+.life-controls button[aria-pressed] { border-radius:999px; }
+.pill-group { isolation:isolate; }
+.board-tools .pill-group,.day-filters.pill-group,.live-filter.pill-group { background:var(--surface); }
+.pill-group button, .day-switch button, .tabs button { position:relative; }
+.pill-group button[aria-pressed]:is(:hover,:active):not(:disabled) { background:transparent; transform:none; }
+.selection-pill,.selection-line { position:absolute; inset:0; pointer-events:none; background:var(--ink); border-radius:inherit; }
+.selection-line { top:auto; height:2px; }
 /* Keep each part of the text legible as the pill passes underneath it. */
-.life-period-label { position:relative; z-index:1; color:white; mix-blend-mode:difference; }
+.selection-label { position:relative; z-index:1; color:white; mix-blend-mode:difference; }
 @media (forced-colors:active) {
-    .life-period-label { color:ButtonText; mix-blend-mode:normal; }
-    .life-controls button[aria-pressed=true] { outline:2px solid Highlight; }
+    .selection-label { color:ButtonText; mix-blend-mode:normal; }
+    .pill-group button[aria-pressed=true] { outline:2px solid Highlight; }
+    .selection-line { background:Highlight; forced-color-adjust:none; }
 }
 @media (prefers-reduced-motion:no-preference) {
-    .life-results { animation:section-in .22s ease-out; }
+    .life-results,.day-summary,.day-digest,.topic-thread,.settings-body > .settings-group,
+    #meeting-options:not([hidden]),.meeting-brief[open] > :not(summary),.agenda[open] > form {
+        animation:section-in .22s ease-out;
+    }
+    .ask-options { animation:picker-in .16s ease-out; }
+    .connection-row > svg:last-child { transition:translate .18s ease-out; }
+    .connection-row:is(:hover,:focus-visible) > svg:last-child { translate:3px 0; }
+    :is(.meeting-bookmark,.conv-bookmark) svg { transition:scale .26s cubic-bezier(.2,1.9,.45,1); }
+    :is(.meeting-bookmark,.conv-bookmark)[aria-pressed=true] svg { scale:1.12; }
+}
+@keyframes picker-in {
+    from { opacity:0; translate:0 5px; }
 }
 .life-controls select { margin-left:auto; width:auto; min-width:0; }
 .life-range { margin:1rem 0; gap:0; }
@@ -98,7 +114,7 @@ html[data-workspace=dark], html[data-workspace=dark] .app-shell {
 }
 html[data-workspace=dark] :is(.sidebar,.home-capture,.command-search footer,.conv-card:hover,.conv-card:focus-within) { background:#1b1b1e; }
 html[data-workspace=dark] :is(.command-search,.home-actions button:not(.solid)) { background:var(--surface); color:var(--ink); }
-html[data-workspace=dark] :is(.home-actions .solid,.board-tools button[aria-pressed=true],.player .player-play,.rec-btn.primary) { color:var(--inverted-ink); }
+html[data-workspace=dark] :is(.home-actions .solid,.player .player-play,.rec-btn.primary) { color:var(--inverted-ink); }
 html[data-workspace=dark] .home-wave { filter:invert(1); }
 html[data-workspace=dark] .command-search { --brand:var(--ink); }
 html[data-workspace=dark] .side-active-pill { background:var(--fill-hover); }

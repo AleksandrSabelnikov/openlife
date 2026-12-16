@@ -1,4 +1,5 @@
 import {useEffect, useState} from 'react'
+import {Selection} from '../../motion/Selection'
 import {AudioLines, CalendarDays, ChevronLeft, ChevronRight, ListChecks, UserRound} from 'lucide-react'
 import {fmtClock, json, v2} from '../../api'
 import {SectionSkeleton} from '../../motion/components'
@@ -62,9 +63,11 @@ export default function TasksPage({token}: {token: string}) {
             <p className="muted">Поручения со всех встреч, начиная с ближайшего срока</p>
         </div>
         <div className="board-tools">
-            <div role="group" aria-label="Отбор задач">
+            <div className="pill-group" role="group" aria-label="Отбор задач">
                 {Object.entries(scopes).map(([key, title]) => <button key={key} aria-pressed={scope === key}
-                    onClick={() => {setScope(key); setPage(0); setNotice('')}}>{title}</button>)}
+                    onClick={() => {setScope(key); setPage(0); setNotice('')}}>
+                    <Selection group="task-scope" active={scope === key}>{title}</Selection>
+                </button>)}
             </div>
             <input type="search" aria-label="Поиск задач" placeholder="Задача, встреча или ответственный" maxLength={120}
                    value={query} onChange={e => {setQuery(e.target.value); setPage(0); setNotice('')}}/>

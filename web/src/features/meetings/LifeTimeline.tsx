@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react'
-import {motion,useReducedMotion} from 'motion/react'
+import {Selection} from '../../motion/Selection'
 import {AudioLines,Bookmark,CalendarDays,CheckCheck,ChevronLeft,ChevronRight,Clock,Flag,ListChecks,Target} from 'lucide-react'
 import {fmtClock,v2} from '../../api'
 import {navigate} from '../../router'
@@ -25,7 +25,6 @@ function source(item:Item){
 }
 
 export default function LifeTimeline({token}:{token:string}){
-    const reduced=useReducedMotion()
     const params=new URLSearchParams(location.search)
     const requested=params.get('period')
     const period=requested==='day'||requested==='month'?requested:'week'
@@ -55,11 +54,9 @@ export default function LifeTimeline({token}:{token:string}){
         <div className="page-intro"><span className="kicker">СОБЫТИЯ</span><h1>Хронология</h1>
             <p className="muted">От разговоров и решений до встреч и личных целей</p></div>
         <div className="life-controls">
-            <div role="group" aria-label="Период">{Object.entries(periods).map(([id,title])=>
+            <div className="pill-group" role="group" aria-label="Период">{Object.entries(periods).map(([id,title])=>
                 <button key={id} aria-pressed={id===period} onClick={()=>go({period:id})}>
-                    {id===period && <motion.span className="life-pill" aria-hidden="true" layoutId="life-period" initial={false}
-                        transition={reduced?{duration:0}:{type:'spring',stiffness:480,damping:39}}/>}
-                    <span className="life-period-label">{title}</span>
+                    <Selection group="life-period" active={id===period}>{title}</Selection>
                 </button>)}</div>
             <select aria-label="Тип события" value={filter} onChange={e=>go({track:e.target.value})}>
                 <option value="">Все события</option>

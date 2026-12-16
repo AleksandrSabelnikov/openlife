@@ -1362,6 +1362,15 @@ h1, h2, h3, h4, p {
     max-width: 1160px;
 }
 
+@media (min-width: 901px) {
+    .content.content-list {
+        padding-inline: clamp(24px, 3vw, 48px);
+    }
+    .content.content-list > div {
+        max-width: 1344px;
+    }
+}
+
 .page-intro {
     margin-top: clamp(1rem, 4vh, 3rem);
 }

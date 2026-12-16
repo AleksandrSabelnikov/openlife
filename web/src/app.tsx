@@ -196,8 +196,8 @@ export function App() {
           onLogout={() => void logout()} />
         <div className="app-main" inert={navOpen}>
           <TopBar token={token} path={cleanPath} onSearch={() => setSearchOpen(true)} onMenu={() => setNavOpen(v => !v)} navOpen={navOpen} />
-          <main className="content">
-            <div className={wide ? 'wide' : undefined}>
+          <main className={['/app/day','/app/people','/app/projects'].includes(cleanPath) ? 'content content-list' : 'content'}>
+            <div className={wide || cleanPath === '/app/people' || cleanPath === '/app/projects' ? 'wide' : undefined}>
               <div key={cleanPath} className="route-view"><Suspense fallback={<PageSkeleton path={cleanPath}/>}>{page}</Suspense></div>
             </div>
           </main>

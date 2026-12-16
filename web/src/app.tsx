@@ -14,6 +14,7 @@ import { AuthPage } from './features/entry/AuthPage'
 import { ExamplePage } from './features/entry/ExamplePage'
 import { Welcome } from './features/entry/Welcome'
 import { toast } from './toast-store'
+import {ReminderList, useReminders} from './features/meetings/Reminders'
 const HomePage = lazy(() => import('./features/meetings/HomePage').then(m => ({ default: m.HomePage })))
 const TasksPage = lazy(() => import('./features/meetings/TasksPage'))
 const Connections = lazy(() => import('./features/meetings/Connections'))
@@ -197,7 +198,7 @@ export function App() {
           onSearch={() => {setNavOpen(false); setSearchOpen(true)}}
           onLogout={() => void logout()} />
         <div className="app-main" inert={navOpen}>
-          <TopBar token={token} path={cleanPath} onSearch={() => setSearchOpen(true)} onMenu={() => setNavOpen(v => !v)} navOpen={navOpen} />
+          <TopBar key={token} token={token} path={cleanPath} onSearch={() => setSearchOpen(true)} onMenu={() => setNavOpen(v => !v)} navOpen={navOpen} />
           <main key={cleanPath} className={workspace ? 'content workspace-content' : 'content'}>
             <div className={workspace || cleanPath === '/app/ask' ? 'wide' : undefined}>
               <div key={cleanPath} className="route-view"><Suspense fallback={<PageSkeleton path={cleanPath}/>}>{page}</Suspense></div>
@@ -243,6 +244,8 @@ function TopBar({ token, path, onSearch, onMenu, navOpen }: {
   const [notifs, setNotifs] = useState<NotificationItem[]>([])
   const [unread, setUnread] = useState(0)
   const [bellOpen, setBellOpen] = useState(false)
+  const reminders = useReminders(token,bellOpen)
+  const badge = unread + reminders.rows.length
   useEffect(() => {
     if (!bellOpen) return
     const close = (e: PointerEvent) => {
@@ -307,15 +310,16 @@ function TopBar({ token, path, onSearch, onMenu, navOpen }: {
             <Icon name="search" size={19} />
           </button>
           <div data-pop style={{ position: 'relative' }}>
-            <button className="icon-btn" aria-label={`Уведомления${unread ? `, непрочитанных: ${unread}` : ''}`}
+            <button className="icon-btn" aria-expanded={bellOpen} aria-label={`Уведомления${unread ? `, непрочитанных: ${unread}` : ''}${reminders.rows.length ? `, напоминаний: ${reminders.rows.length}` : ''}`}
               onClick={() => setBellOpen(v => !v)}>
               <Icon name="bell" size={19} />
-              {unread > 0 && <span className="dot-badge">{unread > 9 ? '9+' : unread}</span>}
+              {badge > 0 && <span className="dot-badge">{badge > 9 ? '9+' : badge}</span>}
             </button>
             {bellOpen && (
-              <div className="popover right" role="menu" aria-label="Уведомления">
-                <header>УВЕДОМЛЕНИЯ</header>
-                {notifs.length === 0 && <p className="muted" style={{ padding: '.6rem .7rem', fontSize: '.88rem' }}>Пока пусто</p>}
+              <div className="popover right bell-panel" role="menu" aria-label="Уведомления">
+                <ReminderList state={reminders} close={()=>setBellOpen(false)}/>
+                {!!notifs.length && <header>УВЕДОМЛЕНИЯ</header>}
+                {!notifs.length && !reminders.rows.length && <p className="muted" style={{ padding: '.6rem .7rem', fontSize: '.88rem' }}>Пока пусто</p>}
                 {notifs.map(n => (
                   <button key={n.id} role="menuitem" className={'pop-item notif-item' + (n.read ? ' read' : '')} onClick={() => { markAllRead(); setBellOpen(false); if(n.kind==='calendar.upcoming') navigate('/app/day?calendar=1') }}>
                     <span className="notif-dot" />

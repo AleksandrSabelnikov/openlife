@@ -23,6 +23,7 @@
 .personal-notes h2 { margin:0 auto 0 0; }
 .personal-notes article { justify-content:space-between; padding-top:.85rem; margin-top:.85rem; border-top:1px solid var(--border); }
 .personal-notes article p { margin:.25rem 0; white-space:pre-wrap; }
+.personal-notes article.personal-focus { padding:.85rem; background:var(--surface); border-radius:var(--radius-sm); border-color:transparent; }
 .personal-notes article button { padding:.55rem; min-height:2.2rem; }
 .personal-notes :is(form,label) { display:grid; gap:.6rem; min-width:0; }
 .personal-notes form { margin-top:1rem; gap:1rem; }

@@ -79,6 +79,28 @@ async function fixture(page: Page) {
   return calls
 }
 
+test('напоминания откладываются отдельно от уведомлений и ведут к цели', async ({page})=>{
+  await fixture(page)
+  await page.setViewportSize({width:320,height:680})
+  const task={id:'task1',kind:'task',days:0,text:'Проверить бюджет',recording_id:id,start:42}
+  const goal={id:'goal1',kind:'goal',text:'Открыть выставку'}
+  let items=[task,goal]
+  await page.route('**/api/v2/reminders?*',route=>route.fulfill({json:items}))
+  await page.route('**/api/v2/reminders/snooze?*',route=>{
+    expect(route.request().postDataJSON()).toEqual({id:'task1',kind:'task',days:1})
+    items=[goal]
+    return route.fulfill({json:items})
+  })
+  await page.route('**/api/v2/personal',route=>route.fulfill({json:{enabled:true,items:[{...goal,archived:false,topic:''}]}}))
+  await page.goto(`${origin}/app`)
+  await page.getByRole('button',{name:/Уведомления, напоминаний: 2/}).click()
+  await expect(page.getByText('Срок сегодня · 0:42')).toBeVisible()
+  await page.locator('.bell-reminder').first().getByText('До завтра').click()
+  await expect(page.locator('.bell-reminder')).toHaveCount(1)
+  await page.getByRole('menuitem',{name:/Пересмотреть цель/i}).click()
+  await expect(page.locator('.personal-focus')).toContainText(goal.text)
+})
+
 test('личный ключ проверяется, очищается после ошибки и не включает разрешения', async ({page}) => {
   const calls = await fixture(page)
   await page.setViewportSize({width:320,height:680})

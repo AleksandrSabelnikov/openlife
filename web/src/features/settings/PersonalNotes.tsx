@@ -2,6 +2,7 @@ import {useEffect, useState} from 'react'
 import {Archive, ArchiveRestore, Pencil, Plus, Trash2} from 'lucide-react'
 import {json, v2} from '../../api'
 import {SectionSkeleton} from '../../motion/components'
+import {usePath} from '../../router'
 
 const kinds = {goal:'Цель', habit:'Привычка', preference:'Предпочтение'}
 const examples = {
@@ -21,6 +22,14 @@ export function PersonalNotes({token}:{token:string}) {
     const [busy,setBusy] = useState(false)
     const [error,setError] = useState('')
     const [revision,retry] = useState(0)
+    const goal = new URLSearchParams(usePath().split('?')[1]).get('goal')
+    useEffect(()=>{
+        if(goal && data?.items?.some(n=>n.id===goal && n.kind==='goal' && !n.archived)){
+            setArchive(false)
+            const frame=requestAnimationFrame(()=>document.getElementById(`goal-${goal}`)?.scrollIntoView({block:'center'}))
+            return ()=>cancelAnimationFrame(frame)
+        }
+    },[goal,data])
     useEffect(()=>{
         const c = new AbortController()
         void v2<Profile>(token,'/personal',{signal:c.signal}).then(value=>{
@@ -75,7 +84,8 @@ export function PersonalNotes({token}:{token:string}) {
         {data?.enabled && !draft && <>
             <p className="muted">{archive?'Эти заметки не участвуют в подготовке к встречам':
                 'Добавьте цели, привычки и предпочтения · Три последние активные цели видны на главной'}</p>
-            {rows.map(n=><article key={n.id}>
+            {rows.map(n=><article key={n.id} id={n.kind==='goal'?`goal-${n.id}`:undefined}
+                className={n.id===goal && n.kind==='goal'?'personal-focus':undefined}>
                 <div><small>{kinds[n.kind]}{n.topic && ` · ${n.topic}`}</small><p>{n.text}</p></div>
                 <div>
                     <button disabled={busy} aria-label={`Изменить: ${n.text}`} onClick={()=>setDraft(n)}><Pencil size={15}/></button>

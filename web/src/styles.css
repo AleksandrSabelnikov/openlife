@@ -1189,6 +1189,15 @@ h1, h2, h3, h4, p {
     right: 0;
 }
 
+.popover.bell-panel { background:var(--surface); width:min(23rem,calc(100vw - 2.5rem)); max-height:min(72dvh,38rem); overflow-y:auto; overscroll-behavior:contain; }
+.bell-reminder { padding-bottom:.65rem; border-bottom:1px solid var(--border); }
+.bell-reminder + .bell-reminder { padding-top:.35rem; }
+.bell-reminder small { display:block; font-size:.78rem; color:var(--muted); margin-bottom:.2rem; }
+.bell-reminder .pop-item > span { min-width:0; overflow-wrap:anywhere; line-height:1.45; }
+.bell-reminder .pop-item span span { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
+.bell-reminder [role=group] { display:flex; flex-wrap:wrap; gap:.4rem; padding-inline:.7rem; }
+.bell-reminder [role=group] button { padding:.35rem .7rem; min-height:2rem; font-size:.78rem; background:var(--fill); }
+
 .popover.left {
     left: 0;
 }

@@ -307,6 +307,14 @@ class ModelKey(Base):
     models: Mapped[list[str]] = mapped_column(JSONB)
 
 
+class ReminderPause(Base):
+    __tablename__ = "reminder_pauses"
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(12), primary_key=True)
+    source_id: Mapped[UUID] = mapped_column(primary_key=True)
+    until: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
 class PersonalNote(Base):
     __tablename__ = "personal_notes"
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)

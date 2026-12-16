@@ -42,6 +42,7 @@ from .models import (
     now,
 )
 from .models_v2 import Insight, Speaker
+from .personal import notes
 from .privacy import can_process, lock_user
 from .themes import recurring_themes
 
@@ -506,8 +507,10 @@ def briefing(user: Owner, session: DB, tz: str = "UTC"):
         )
     )
     pending = commitments(user, session, until=local - timedelta(days=3), limit=3)["items"]
+    personal = notes(session, user, active=True) if can_process(session, user) else []
     return {
-        "appointments": upcoming(session, user, 3),
+        "appointments": upcoming(session, user, 3, personal),
+        "goals": [item["text"] for item in personal if item["kind"] == "goal"][:3],
         "weekly": {"end": sunday, "count": weekly},
         "pending": pending,
         "today": today,

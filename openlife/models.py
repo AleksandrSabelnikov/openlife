@@ -307,6 +307,17 @@ class ModelKey(Base):
     models: Mapped[list[str]] = mapped_column(JSONB)
 
 
+class PersonalNote(Base):
+    __tablename__ = "personal_notes"
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(16))
+    text: Mapped[str] = mapped_column(String(500))
+    topic: Mapped[str] = mapped_column(String(100))
+    archived: Mapped[bool] = mapped_column(default=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+
 class CalendarEvent(Base):
     __tablename__ = "calendar_events"
     __table_args__ = (Index("ix_calendar_owner_start", "user_id", "starts"),)

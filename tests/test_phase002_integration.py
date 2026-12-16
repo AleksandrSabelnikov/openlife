@@ -278,6 +278,18 @@ def test_scoped_mcp_and_derived_lifecycle(monkeypatch, tmp_path):
     assert client.post(calendar, headers=stranger, json={"events": [event]}).status_code == 404
     entries = client.post(calendar, headers=owner, json={"events": [event, event]}).json()
     assert len(entries) == 1 and entries[0]["link"]["name"] == "Participant A"
+    personal = "/api/v2/personal"
+    draft = {"kind": "preference", "text": "Сначала обсудить бюджет", "topic": "participant a"}
+    item = client.post(personal, headers=owner, json=draft).json()["items"][0]
+    target = personal + "/" + item["id"]
+    assert client.delete(target, headers=stranger).status_code == 404
+    assert client.put(target, headers=stranger, json=draft).status_code == 404
+    assert client.get(personal, headers=stranger).json()["items"] == []
+    summary = client.get("/api/v2/briefing", headers=owner).json()
+    assert summary["appointments"][0]["brief"][-1] == {"kind": "preference", "text": draft["text"]}
+    assert client.put(target, headers=owner, json={**draft, "archived": True}).is_success
+    assert draft["text"] not in str(client.get(calendar, headers=owner).json())
+    assert client.delete(target, headers=owner).json()["items"] == []
     assert client.get(calendar, headers=stranger).json() == []
     url = calendar + "/" + entries[0]["id"]
     assert client.delete(url, headers=stranger).status_code == 404
@@ -374,6 +386,22 @@ def test_scoped_mcp_and_derived_lifecycle(monkeypatch, tmp_path):
             session.scalar(select(func.count()).select_from(AccessGrant).where(AccessGrant.user_id == uid))
             == 0
         )
+
+
+def test_personal_goals_are_explicit_and_erased_on_revocation():
+    client = TestClient(api.app)
+    auth, _ = account(client)
+    path = "/api/v2/personal"
+    goal = {"kind": "goal", "text": "Выучить испанский"}
+    assert client.post(path, headers=auth, json=goal).status_code == 403
+    consent(client, auth)
+    assert client.post(path, headers=auth, json={**goal, "text": "  "}).status_code == 422
+    assert client.post(path, headers=auth, json=goal).is_success
+    assert client.get("/api/v2/briefing", headers=auth).json()["goals"] == [goal["text"]]
+    assert client.get("/api/v1/memories", headers=auth).json() == []
+    consent(client, auth, False)
+    consent(client, auth)
+    assert client.get(path, headers=auth).json()["items"] == []
 
 
 def test_personal_model_key_isolation_and_grants(monkeypatch):

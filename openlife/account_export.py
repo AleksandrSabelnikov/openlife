@@ -46,7 +46,7 @@ def archive(owner):
                 "recordings transcripts transcript_segments speakers speaker_turns meeting_workspaces "
                 "meeting_changes meeting_templates insights insight_revisions tasks entities events memories "
                 "memory_sources chat_turns notifications bookmarks conversation_marks capture_devices consents "
-                "chat_consents remote_asr_consents retention_policies webhooks calendar_events"
+                "chat_consents remote_asr_consents retention_policies webhooks calendar_events personal_notes"
             ).split()
             for name in names:
                 table = Base.metadata.tables[name]

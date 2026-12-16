@@ -1,5 +1,6 @@
 """Timed calendar events: no credentials, attendee addresses or remote calendar URLs."""
 
+import re
 from datetime import timedelta
 from uuid import UUID, uuid4
 
@@ -8,8 +9,9 @@ from pydantic import AwareDatetime, BaseModel, Field
 from sqlalchemy import delete, select
 
 from .auth import DB, Owner
-from .connections import directory
+from .connections import directory, preparation
 from .models import CalendarEvent, Notification, now
+from .personal import notes
 from .privacy import can_process, lock_user
 
 router = APIRouter(prefix="/calendar")
@@ -32,7 +34,12 @@ def clear_calendar(db, user):
     )
 
 
-def upcoming(db, user, limit=500):
+def matches(topic, title):
+    topic, title = topic.casefold(), title.casefold()
+    return bool(topic and topic in title and re.search(r"(?<!\w)" + re.escape(topic) + r"(?!\w)", title))
+
+
+def upcoming(db, user, limit=500, personal=None):
     if not can_process(db, user):
         return []
     events = db.scalars(
@@ -44,22 +51,45 @@ def upcoming(db, user, limit=500):
     if not events:
         return []
     groups = directory(db, user)
+    personal = notes(db, user, active=True) if personal is None else personal
+    prepared = {}
     result = []
     for event in events:
         group = groups.get(event.connection)
         if not event.connection:
-            matches = [
-                g
-                for g in groups.values()
-                if len(g["name"]) >= 4 and g["name"].casefold() in event.title.casefold()
+            candidates = [
+                g for g in groups.values() if len(g["name"]) >= 4 and matches(g["name"], event.title)
             ]
-            if len(matches) == 1:
-                group = matches[0]
+            if len(candidates) == 1:
+                group = candidates[0]
+        brief = []
+        if len(result) < 3:
+            if group:
+                if group["id"] not in prepared:
+                    prepared[group["id"]] = preparation(db, user, group)
+                history = prepared[group["id"]]
+                for point in history["points"][:2]:
+                    brief.append(
+                        dict(
+                            kind=point["tags"][0],
+                            text=point["text"],
+                            recording_id=point["recording_id"],
+                            start=point["start"],
+                        )
+                    )
+                for task in history["tasks"][:1]:
+                    brief.append(dict(kind="task", **task))
+            for item in personal:
+                if matches(item["topic"], event.title) or (group and matches(item["topic"], group["name"])):
+                    brief.append(dict(kind=item["kind"], text=item["text"]))
+                    if sum("recording_id" not in p for p in brief) == 3:
+                        break
         result.append(
             dict(
                 id=event.id,
                 title=event.title,
                 starts=event.starts,
+                brief=brief,
                 link={k: group[k] for k in ("kind", "name", "id")} if group else None,
             )
         )

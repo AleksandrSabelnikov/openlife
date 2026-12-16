@@ -435,6 +435,9 @@ function Sidebar({ path, profile, collapsed, isDesktop, navOpen, onToggle, onNav
             {profile?.is_admin && <button role="menuitem" className="pop-item" onClick={() => { setMenuOpen(false); navigate('/admin'); onNavigate() }}>
               <Icon name="panel" size={17} /> Администрирование
             </button>}
+            <button role="menuitem" className="pop-item" onClick={() => { setMenuOpen(false); navigate('/app/settings/memory'); onNavigate() }}>
+              <Icon name="memory" size={17} /> Персональная память
+            </button>
             <button role="menuitem" className="pop-item" onClick={() => { setMenuOpen(false); navigate('/app/settings'); onNavigate() }}>
               <Icon name="user" size={17} /> Профиль и настройки
             </button>

@@ -35,6 +35,7 @@ from .models import (
     Entity,
     Event,
     Memory,
+    PersonalNote,
     Recording,
     RetentionPolicy,
     Task,
@@ -238,6 +239,7 @@ def set_consent(body: ConsentUpdate, user: Owner, session: DB) -> Preferences:
     consent.accepted, consent.version, consent.updated_at = body.accepted, policy_version(), now()
     if not body.accepted:
         clear_calendar(session, user)
+        session.execute(delete(PersonalNote).where(PersonalNote.user_id == user))
         session.execute(delete(ChatTurn).where(ChatTurn.user_id == user))
         session.execute(delete(VoiceProfile).where(VoiceProfile.user_id == user))
         session.execute(delete(ChatConsent).where(ChatConsent.user_id == user))

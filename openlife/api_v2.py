@@ -23,6 +23,7 @@ from .model_keys import ModelOwner
 from .model_keys import router as keys_router
 from .models import Bookmark, Recording, TranscriptSegment, now
 from .models_v2 import ChatConsent, Insight, InsightRevision, RemoteASRConsent, Speaker
+from .personal import router as personal_router
 from .privacy import can_process, lock_user
 from .realtime import router as realtime_router
 from .remote_asr import asr_model, asr_url, consent_scope
@@ -32,6 +33,7 @@ from .voice import router as voice_router
 router = APIRouter(prefix="/api/v2")
 router.include_router(keys_router)
 router.include_router(agenda_router)
+router.include_router(personal_router)
 router.include_router(voice_router)
 router.include_router(meetings_router)
 router.include_router(devices_router)

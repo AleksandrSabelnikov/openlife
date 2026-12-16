@@ -213,8 +213,7 @@ export function SettingsPage({token, onLogout, profile, onProfile, profileFailed
                                 запись: {fmtBytes(limits.max_upload_bytes)} и {Math.floor(limits.max_audio_seconds / 60)} мин</p>
                         </div>}
 
-                        <section className="setting"><h3>Персональная память</h3><a href="/app/settings/memory">Посмотреть
-                            источники и удалить воспоминания</a></section>
+                        <section className="setting"><h3>Персональная память</h3><a href="/app/settings/memory">Цели, привычки, предпочтения и источники воспоминаний</a></section>
                     </div>)}
                     {category === 'Модели AI' && <ModelKey token={token}/>}
                     {category === 'Использование' && <FreeUsage token={token}/>}

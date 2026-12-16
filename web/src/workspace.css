@@ -18,6 +18,20 @@
 .agenda-row time { color:var(--muted); font-size:.85rem; flex:0 0 7rem; }
 .agenda-row a { display:block; font-size:.85rem; text-decoration:underline; margin-top:.3rem; }
 .agenda-row button { margin-left:auto; }
+.personal-notes,.meeting-brief { background:var(--fill); padding:clamp(1rem,3vw,1.5rem); border-radius:var(--radius); margin:1rem 0 2rem; overflow-wrap:anywhere; }
+.personal-notes :is(header,article),.personal-notes article > div:last-child { display:flex; align-items:center; gap:.4rem; flex-wrap:wrap; }
+.personal-notes h2 { margin:0 auto 0 0; }
+.personal-notes article { justify-content:space-between; padding-top:.85rem; margin-top:.85rem; border-top:1px solid var(--border); }
+.personal-notes article p { margin:.25rem 0; white-space:pre-wrap; }
+.personal-notes article button { padding:.55rem; min-height:2.2rem; }
+.personal-notes :is(form,label) { display:grid; gap:.6rem; min-width:0; }
+.personal-notes form { margin-top:1rem; gap:1rem; }
+.personal-notes :is(input,textarea,select) { width:100%; min-width:0; background:var(--surface); }
+.personal-notes small,.meeting-brief small { display:block; font-size:.8rem; color:var(--muted); line-height:1.55; }
+.meeting-brief summary { cursor:pointer; font-weight:550; }
+.meeting-brief a,.personal-goal { display:block; padding:.75rem 0; overflow-wrap:anywhere; line-height:1.5; }
+.meeting-brief a:hover { text-decoration:underline; text-underline-offset:.2rem; }
+.personal-goal + .personal-goal { border-top:1px solid var(--border); }
 article.connections { position:relative; }
 article.connections > button:first-child { position:absolute; bottom:100%; left:0; padding-inline:0; }
 .connections .connection-source { max-width:52rem; }

@@ -128,6 +128,24 @@ test('итоги дня отделяют предложения от поруч�
   expect(requests).toBe(1)
 })
 
+test('приветствие, обзор пятницы и новые записи не требуют совпадений в репликах', async ({page}) => {
+  const calls = await fixture(page)
+  await page.clock.setFixedTime(new Date(2026, 2, 15, 12))
+  await page.route('**/api/v2/day?*', route => {
+    expect(new URL(route.request().url()).searchParams.get('date')).toBe('2026-03-13')
+    return route.fulfill({json:{conversations:[{...record, recorded_at:'2026-03-13T10:00:00Z'}],stats:{tasks_confirmed:2}}})
+  })
+  await page.goto(origin+'/app/ask')
+  const field = page.getByLabel('Вопрос по разговорам')
+  for (const [question, answer] of [['привет','Привет!'], ['что было в пятницу','13 марта'], ['так друже что нового','Открытие выставки']]) {
+    await field.fill(question)
+    await field.press('Enter')
+    await expect(page.locator('.ask-turn').last().locator('.ask-reply')).toContainText(answer)
+  }
+  await expect(page.getByRole('link',{name:'Открыть итоги дня'})).toHaveAttribute('href','/app/day?date=2026-03-13&view=digest')
+  expect(calls).not.toContain('/v2/chat')
+})
+
 test('поиск по памяти учитывает локальный день и открывает нужную запись', async ({page}) => {
   await fixture(page)
   await page.setViewportSize({width:320,height:680})

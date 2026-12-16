@@ -1,11 +1,12 @@
 import {memo, useEffect, useLayoutEffect, useRef, useState} from 'react'
 import {ArrowUp, AudioLines, Check, ChevronDown, Square} from 'lucide-react'
-import {chatEvents, fmtClock, v2, type Source} from '../../api'
+import {chatEvents, fmtClock, v2, type Conversation, type Source} from '../../api'
 import './ask.css'
 
 type Claim = {text: string; source: Source; title?: string; recorded_at?: string}
 type Result = {kind:'grounded'|'insufficient'|'unavailable'; claims:Claim[]; reason?:string}
-type Turn = {question:string; period:string; result?:Result; error?:string}
+type Overview = {message:string; links?:{href:string; label:string}[]}
+type Turn = {question:string; period:string; result?:Result; overview?:Overview; error?:string}
 type ChatConfig = {allowed:boolean; models:string[]}
 const examples = ['О чём договорились?', 'Что нужно отправить?', 'Какие сроки обсуждали?']
 
@@ -27,7 +28,7 @@ function Words({text}: {text:string}) {
     return <>{pieces}</>
 }
 
-function StreamedReply({claims = [], message}: {claims?:Claim[]; message?:string}) {
+function StreamedReply({claims = [], message, links}: {claims?:Claim[]; message?:string; links?:Overview['links']}) {
     const root = useRef<HTMLDivElement>(null)
     const timeline = useRef({count:0, next:0})
     useLayoutEffect(() => {
@@ -55,6 +56,7 @@ function StreamedReply({claims = [], message}: {claims?:Claim[]; message?:string
     }, [claims.length, message])
     return <div ref={root} className="ask-reply">
         {message && <p><Words text={message}/></p>}
+        {links?.map(({href,label}) => <a className="ask-link" key={href} href={href}><Words text={label}/></a>)}
         {claims.map(({text,source,title,recorded_at},i) =>
         <a className="ask-quote" key={`${source.segment_id}-${i}`}
             href={`/app/conversations/${source.recording_id}?tab=transcript&t=${source.start}`}>
@@ -67,11 +69,12 @@ function StreamedReply({claims = [], message}: {claims?:Claim[]; message?:string
 
 const Reply = memo(function Reply({turn}: {turn:Turn}) {
     const {result,error} = turn
+    if (turn.overview) return <StreamedReply {...turn.overview}/>
     if (error) return <StreamedReply key="error" message={error}/>
     if (!result) return <div role="status" aria-label="Подбираем ответ"><Wave playing/></div>
     if (result.kind === 'unavailable') return <StreamedReply message={result.reason === 'processing_consent_required'
         ? 'Проверьте разрешения на обработку в настройках' : 'Модель недоступна — попробуйте поиск без AI'}/>
-    if (result.kind === 'insufficient') return <StreamedReply message="В подтверждённых репликах нет совпадений — попробуйте другие слова или расширьте период"/>
+    if (result.kind === 'insufficient') return <StreamedReply message="Не нашёл ответа в вашей памяти. Попробуйте назвать тему или подтвердите свои реплики в расшифровке" links={[{href:'/app/conversations', label:'Открыть разговоры'}]}/>
     return <StreamedReply claims={result.claims}/>
 })
 
@@ -83,6 +86,62 @@ function range(period:string) {
     end.setDate(end.getDate()+1)
     if (!period.includes('-')) start.setDate(start.getDate()-Number(period)+1)
     return {since:start.toISOString(), until:end.toISOString()}
+}
+
+const weekdays = ['воскресенье', 'понедельник', 'вторник', 'среду', 'четверг', 'пятницу', 'субботу']
+
+// Only route whole overview requests here. Topic questions still require verified quotes.
+async function overview(token:string, question:string, period:string, signal:AbortSignal): Promise<Overview | undefined> {
+    const text = question.toLowerCase().replace(/ё/g,'е').replace(/[?!.,…]+/g,' ').trim().replace(/\s+/g,' ')
+    if (/^(?:привет|приветствую|здравствуй(?:те)?|доброе утро|добрый (?:день|вечер))(?: openlife)?$/.test(text)) {
+        return {message:'Привет! Я помогу вспомнить, о чём вы договорились. Спросите, например: «Что было в пятницу?»'}
+    }
+    const recent = /^(?:(?:так|привет) )?(?:(?:друже|друг|openlife) )?что (?:у нас |у меня )?нового$/.test(text)
+    const match = /^(?:что было|что обсуждали|что мы обсуждали|какие были встречи|что нового) (?:в |во )?(?:прошлую |прошлый |прошлое )?([а-я]+)$/.exec(text)
+    const when = match?.[1] ?? ''
+    const weekday = weekdays.indexOf(when)
+    if (!recent && weekday < 0 && !['сегодня','вчера','позавчера'].includes(when)) return
+
+    const bounds = range(period)
+    const date = new Date()
+    if (weekday >= 0) {
+        const days = (date.getDay() - weekday + 7) % 7
+        date.setDate(date.getDate() - (days || (text.includes(' прошл') ? 7 : 0)))
+    } else if (when === 'вчера' || when === 'позавчера') {
+        date.setDate(date.getDate() - (when === 'вчера' ? 1 : 2))
+    }
+    const day = date.toLocaleDateString('sv-SE')
+    const label = date.toLocaleDateString('ru-RU',{day:'numeric', month:'long'})
+    if (!recent && bounds.since && (date < new Date(bounds.since) || date >= new Date(bounds.until))) {
+        return {message:`${label} не входит в выбранный период — расширьте его и повторите вопрос`}
+    }
+    let rows: Conversation[]
+    let summary = 'Последние записи за выбранный период'
+    if (recent) {
+        const params = new URLSearchParams({limit:'3'})
+        if (bounds.since) {
+            params.set('since',bounds.since)
+            params.set('until',bounds.until)
+        }
+        rows = await v2<Conversation[]>(token,`/conversations?${params}`,{signal})
+    } else {
+        const params = new URLSearchParams({date:day,tz:Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'})
+        const feed = await v2<{conversations:Conversation[]; stats:{tasks_confirmed:number}}>(token,`/day?${params}`,{signal})
+        rows = feed.conversations
+        summary = `${label} · Записей: ${rows.length}`
+        if (feed.stats.tasks_confirmed) summary += ` · Подтверждённых задач: ${feed.stats.tasks_confirmed}`
+    }
+    if (!rows.length) return {
+        message:recent ? (period === 'all' ? 'Пока нет записей. Запишите разговор или загрузите аудио, и я смогу показать, что нового' : 'За выбранный период записей нет')
+            : `За ${label} нет записей. Если у вас сохранилось аудио, его можно загрузить`,
+        links:[{href:'/app/upload',label:'Загрузить аудио'}],
+    }
+    const links = rows.slice(0,3).map(row => ({
+        href:`/app/conversations/${row.id}`,
+        label:`${new Date(row.recorded_at).toLocaleString('ru-RU',recent ? {day:'numeric',month:'short'} : {hour:'2-digit',minute:'2-digit'})} · ${row.title || 'Разговор'}`,
+    }))
+    if (!recent) links.push({href:`/app/day?date=${day}&view=digest`,label:'Открыть итоги дня'})
+    return {message:summary,links}
 }
 
 export default function AskPage({token}: {token:string}) {
@@ -142,6 +201,11 @@ export default function AskPage({token}: {token:string}) {
         field.current?.focus({preventScroll:true})
         const update = (data:Partial<Turn>) => setTurns(prev => [...prev.slice(0,-1), {...turn,...data}])
         try {
+            const local = await overview(token, question, period, c.signal)
+            if (local) {
+                update({overview:local})
+                return
+            }
             const body = {query:question, mode:model ? 'llm' : 'extractive', model:model || undefined, limit:8, ...range(period)}
             const claims: Claim[] = []
             let answered = false

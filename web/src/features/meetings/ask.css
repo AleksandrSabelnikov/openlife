@@ -56,6 +56,8 @@
 .ask-quote { display: block; margin-bottom: 1.35rem; line-height: 1.65; }
 .ask-quote small { margin-top: .45rem; }
 .ask-quote svg { flex: none; }
+.ask-link { display:block; width:fit-content; margin-top:.65rem; font-size:.92rem; text-decoration:underline; text-underline-offset:.2em; text-decoration-color:var(--border); }
+.ask-link:hover { text-decoration-color:currentColor; }
 .ask-wave { width: 36px; height: 36px; display: block; }
 .ask-wave.playing { width: 25px; height: 25px; animation: ask-arrive .22s ease-out both; }
 .ask-wave.playing line {

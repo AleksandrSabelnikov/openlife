@@ -30,7 +30,7 @@ function AuthForm({access, done}: {
     const [step, go] = useState<Step>(
         pending
             ? 'reset-code'
-            : location.pathname === '/register'
+            : location.pathname === '/register' || (location.pathname === '/' && access?.registration)
                 ? 'register'
                 : location.pathname === '/forgot-password' && access?.recovery
                     ? 'reset-email'
@@ -222,7 +222,7 @@ function AuthForm({access, done}: {
     return (
         <main className="entryScreen">
             <EntryBackdrop/>
-            <a className="entryBrand" href="/">
+            <a className="entryBrand" href="/about">
                 <Mark/> OpenLife
             </a>
             <section className="entryCard">

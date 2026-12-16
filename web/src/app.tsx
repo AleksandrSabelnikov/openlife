@@ -71,7 +71,7 @@ export function App() {
     setProfile(null)
     setSearchOpen(false)
     setPicked([])
-    navigate(expired ? '/login' : '/', true)
+    navigate('/login', true)
     if (expired) toast('Сессия истекла — войдите снова')
   }, [])
 
@@ -141,7 +141,7 @@ export function App() {
   if (cleanPath === '/welcome') return <Welcome done={() => navigate(token ? '/app' : '/', true)} />
   if (cleanPath === '/example') return <ExamplePage signedIn={!!token}/>
   if (!token) {
-    if (cleanPath === '/') return <Landing />
+    if (cleanPath === '/about') return <Landing />
     if (cleanPath === '/terms') page = <LegalPage kind="terms" />
     else if (cleanPath === '/privacy-policy') page = <LegalPage kind="privacy" />
     else if (cleanPath === '/contact') page = <LegalPage kind="contact" />

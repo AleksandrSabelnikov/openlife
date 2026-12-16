@@ -1,5 +1,5 @@
 import {useRef, useState} from 'react'
-import {ArrowUpRight, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Maximize2, X} from 'lucide-react'
+import {Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Maximize2, X} from 'lucide-react'
 import './tour.css'
 
 const screens = [
@@ -84,7 +84,7 @@ export function QuickStart({repository}: {repository:string}) {
             <div className="site-index">04 / Установка</div>
             <h2>Запустите <em>у себя</em></h2>
             <p>Попробуйте демо в браузере или установите OpenLife на свой сервер</p>
-            <a className="install-docs" href={`${repository}#readme`}>Руководство на GitHub <ArrowUpRight size={16}/></a>
+            <a className="install-docs" href={`${repository}#readme`}>Руководство на GitHub</a>
         </div>
         <div className="install-guide">
             <div className="tour-options" role="group" aria-label="Способ установки">

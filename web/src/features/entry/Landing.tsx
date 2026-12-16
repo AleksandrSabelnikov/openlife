@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState} from 'react'
-import {ArrowRight, ArrowUpRight, AudioLines, Check, ChevronDown, ChevronLeft, ChevronRight, Menu, Pause, Play, X} from 'lucide-react'
+import {ArrowRight, AudioLines, Check, ChevronDown, ChevronLeft, ChevronRight, Menu, Pause, Play, X} from 'lucide-react'
 import {MeetingExample, moments, useInitialSection} from './ExamplePage'
 import {AudioNotebook} from './AudioNotebook'
 import {ProductTour, QuickStart} from './ProductTour'
@@ -106,7 +106,7 @@ function Scene({onJump}: {onJump:(index:number) => void}) {
                     if (location.hash !== '#example') history.pushState(null, '', '#example')
                     setPaused(true)
                     onJump(index)
-                }}><time key={index}>{moment.time}</time><ArrowUpRight size={13}/></a>
+                }}><time key={index}>{moment.time}</time></a>
             </div>
             <div className="scene-text" aria-live={autoplay ? 'off' : 'polite'}>
                 <p key={`${step}-${source}`}>{source
@@ -176,9 +176,9 @@ export function PublicSite() {
                 <a href="#notebook">Аудиоблокнот</a>
                 <a href="#tour">Обзор</a>
                 <a href="#install">Установка</a>
-                <a className="mobile-repo" href={repository}>GitHub <ArrowUpRight size={14}/></a>
+                <a className="mobile-repo" href={repository}>GitHub</a>
             </nav>
-            <a href={repository}>GitHub <ArrowUpRight size={15}/></a>
+            <a href={repository}>GitHub</a>
             <button ref={menu} className="site-menu" aria-label="Меню сайта" aria-expanded={expanded} aria-controls="site-nav"
                 onClick={() => setExpanded(!expanded)}>{expanded ? <X size={20}/> : <Menu size={20}/>}</button>
         </header>

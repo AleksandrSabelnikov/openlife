@@ -34,7 +34,6 @@
 .day-entry { position: relative; border-left: 1px solid var(--line); padding: 1.6rem 0 1.6rem 2rem; overflow-wrap: anywhere; }
 .day-entry::before { content: ''; position: absolute; top: 2.15rem; left: -4.5px; width: 8px; height: 8px; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 5px var(--surface); }
 .day-entry h2 { font-size: 1.32rem; letter-spacing: -.035em; font-weight: 600; margin: 0 0 .25rem; }
-.day-entry h2 svg { margin-left: .4rem; }
 .day-entry small, .day-more { font-size: .81rem; color: var(--muted); }
 .day-point { margin: 1.25rem 0; }
 .day-point p { margin: .35rem 0; font-weight: 520; }

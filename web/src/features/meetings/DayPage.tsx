@@ -1,5 +1,5 @@
 import {useEffect, useState} from 'react'
-import {ArrowUpRight, AudioLines, ChevronLeft, ChevronRight, ListChecks, Speech} from 'lucide-react'
+import {AudioLines, ChevronLeft, ChevronRight, ListChecks, Speech} from 'lucide-react'
 import {fmtClock, v2, type Conversation} from '../../api'
 import {SectionSkeleton} from '../../motion/components'
 import {navigate} from '../../router'
@@ -109,7 +109,7 @@ export default function DayPage({token}: {token: string}) {
                     return <article key={c.id}>
                         <time dateTime={c.recorded_at}>{new Date(c.recorded_at).toLocaleTimeString('ru-RU', {hour:'2-digit', minute:'2-digit'})}</time>
                         <div className="day-entry">
-                            <h2><a href={url}>{c.title}<ArrowUpRight size={17}/></a></h2>
+                            <h2><a href={url}>{c.title}</a></h2>
                             <small>{[c.duration_seconds ? fmtDurH(c.duration_seconds) : '',
                                 c.speakers ? `Спикеров: ${c.speakers}` : '',
                                 c.status !== 'ready' ? states[c.status] ?? 'Обработка' : ''].filter(Boolean).join(' · ')}</small>

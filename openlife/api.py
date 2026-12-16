@@ -236,6 +236,7 @@ def set_consent(body: ConsentUpdate, user: Owner, session: DB) -> Preferences:
     consent = session.get(Consent, user)
     consent.accepted, consent.version, consent.updated_at = body.accepted, policy_version(), now()
     if not body.accepted:
+        session.execute(delete(ChatTurn).where(ChatTurn.user_id == user))
         session.execute(delete(VoiceProfile).where(VoiceProfile.user_id == user))
         session.execute(delete(ChatConsent).where(ChatConsent.user_id == user))
         session.execute(delete(AccessGrant).where(AccessGrant.user_id == user))

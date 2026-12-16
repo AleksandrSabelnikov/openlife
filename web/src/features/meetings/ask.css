@@ -6,6 +6,16 @@
     overflow-wrap: anywhere;
 }
 .ask-thread { position: relative; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.ask-history-open { display:flex; flex:none; align-items:center; gap:.4rem; align-self:flex-end; color:var(--muted); font-size:.84rem; }
+.ask-history { width:min(32rem,92vw); max-height:78dvh; margin:auto; padding:0 1.25rem 1rem; border:1px solid var(--line); border-radius:1.35rem; background:var(--surface); color:var(--ink); overflow-wrap:anywhere; }
+.ask-history::backdrop { background:#0003; }
+.ask-history header { display:flex; justify-content:space-between; align-items:center; position:sticky; top:0; background:var(--surface); padding:.8rem 0; }
+.ask-history h2 { font-size:1.08rem; margin:0; letter-spacing:-.03em; }
+.ask-history details { padding:.9rem 0; border-top:1px solid var(--line); }
+.ask-history summary { cursor:pointer; font-weight:520; }
+.ask-history small, .ask-history a { display:block; margin-top:.4rem; font-weight:400; }
+.ask-history a { padding:.65rem; border-radius:.8rem; background:var(--fill); font-size:.9rem; line-height:1.5; }
+.ask-history details button, .ask-history > button { margin-top:.6rem; font-size:.84rem; }
 .ask-start { min-height: 100%; display: grid; align-content: center; justify-items: center; text-align: center; padding-block: 1rem; }
 .ask-start h1 { font-size: clamp(1.6rem, 3vw, 2.3rem); letter-spacing: -.05em; font-weight: 580; margin: 1rem 0 .45rem; }
 .ask-start p { color: var(--muted); margin: 0; font-size: .94rem; }

@@ -1,6 +1,8 @@
 import {memo, useEffect, useLayoutEffect, useRef, useState} from 'react'
 import {ArrowUp, AudioLines, Check, ChevronDown, Square} from 'lucide-react'
 import {chatEvents, fmtClock, v2, type Conversation, type Source} from '../../api'
+import {promisesOverview} from './commitments'
+import {ChatHistory} from './ChatHistory'
 import './ask.css'
 
 type Claim = {text: string; source: Source; title?: string; recorded_at?: string}
@@ -8,7 +10,7 @@ type Result = {kind:'grounded'|'insufficient'|'unavailable'; claims:Claim[]; rea
 type Overview = {message:string; links?:{href:string; label:string}[]}
 type Turn = {question:string; period:string; model?:string; result?:Result; overview?:Overview; error?:string}
 type ChatConfig = {allowed:boolean; models:string[]}
-const examples = ['О чём договорились?', 'Что нужно отправить?', 'Какие сроки обсуждали?']
+const examples = ['Что я обещал сделать на этой неделе?', 'Что нужно отправить?', 'Какие сроки обсуждали?']
 
 function Wave({playing = false}: {playing?:boolean}) {
     return <svg className={playing ? 'ask-wave playing' : 'ask-wave'} viewBox="0 0 24 24" fill="none"
@@ -96,6 +98,8 @@ const weekdays = ['воскресенье', 'понедельник', 'втор�
 // Only route whole overview requests here. Topic questions still require verified quotes.
 async function overview(token:string, question:string, period:string, signal:AbortSignal): Promise<Overview | undefined> {
     const text = question.toLowerCase().replace(/ё/g,'е').replace(/[?!.,…]+/g,' ').trim().replace(/\s+/g,' ')
+    const promises = await promisesOverview(token,text,range(period),signal)
+    if (promises) return promises
     if (/^(?:привет|приветствую|здравствуй(?:те)?|доброе утро|добрый (?:день|вечер))(?: openlife)?$/.test(text)) {
         return {message:'Привет! Я помогу вспомнить, о чём вы договорились. Спросите, например: «Что было в пятницу?»'}
     }
@@ -251,6 +255,7 @@ export default function AskPage({token}: {token:string}) {
     }
 
     return <section className="ask-page" aria-label="Спросить OpenLife">
+        <ChatHistory token={token} busy={busy} onSelect={text => {setQuery(text); field.current?.focus()}}/>
         <div className="ask-thread" ref={thread} role="log" aria-label="Диалог">
             {!turns.length && <div className="ask-start">
                 <Wave/>

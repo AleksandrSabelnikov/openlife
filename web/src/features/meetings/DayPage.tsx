@@ -6,6 +6,8 @@ import {navigate} from '../../router'
 import {fmtDurH} from './ConversationCard'
 import {TASK_STATUS} from './taskStatus'
 import {DayDigest} from './DayDigest'
+import type {Commitments} from './commitments'
+import {DayPromises} from './DayPromises'
 import './day.css'
 
 export type Point = {
@@ -14,6 +16,7 @@ export type Point = {
     deadline?: string | null; assignee?: string | null
 }
 type Day = {
+    plan?: Commitments
     conversations: Conversation[]
     highlights?: Point[]
     digest?: Point[]; truncated?: boolean; ai_allowed?: boolean
@@ -50,13 +53,14 @@ export default function DayPage({token}: {token: string}) {
         const c = new AbortController()
         const params = new URLSearchParams({date, tz, [digest ? 'digest' : 'highlights']:'true'})
         if (period !== 'day') params.set('period',period)
+        if (date === today && !digest) params.set('plan','true')
         setFailed(false)
         setFeed(undefined)
         void v2<Day>(token, `/day?${params}`, {signal:c.signal}).then(data => {
             if (!c.signal.aborted) setFeed(data)
         }).catch(() => { if (!c.signal.aborted) setFailed(true) })
         return () => c.abort()
-    }, [token, date, tz, attempt, digest, period])
+    }, [token, date, tz, attempt, digest, period, today])
 
     function show(value: string) {
         if (value >= '0001-01-01' && value <= today) navigate(`/app/day?date=${value}${digest ? `&view=digest&period=${period}` : ''}`)
@@ -97,6 +101,8 @@ export default function DayPage({token}: {token: string}) {
             <a href={`/app/ask?date=${date}&period=${period}`}>Спросить</a>
         </div>
         {span && <h2>{heading} · {span}</h2>}
+        {!digest && date === today && !!feed?.plan?.items.length &&
+            <DayPromises plan={feed.plan} today={today} token={token} refresh={() => retry(n => n+1)}/>}
         {failed ? <div role="alert">Не удалось загрузить разговоры <button onClick={() => retry(n => n+1)}>Повторить</button></div>
             : !feed ? <SectionSkeleton layout={digest ? 'digest' : 'day'}/> : !feed.conversations.length ? <div className="empty">
                 <AudioLines size={30}/><h2>{span ? 'За этот период нет записей' : 'За этот день нет записей'}</h2>

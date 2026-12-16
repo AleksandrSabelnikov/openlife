@@ -146,6 +146,64 @@ test('приветствие, обзор пятницы и новые запис
   expect(calls).not.toContain('/v2/chat')
 })
 
+test('открытые обещания видны до первой записи дня, чат учитывает местный понедельник без AI',async ({page}) => {
+  const calls = await fixture(page)
+  await page.setViewportSize({width:320,height:680})
+  await page.clock.setFixedTime(new Date(2026,2,15,12))
+  const plan = {truncated:false,items:[{recording_id:id,segment_id:'x',task_id:'t',version:7,start:15,observed_at:date,
+    text:'Я отправлю афишу до среды.',status:'suggested',title:'Выставка',deadline:null}]}
+  let done = false
+  await page.route(`**/api/v2/meetings/${id}/changes`,route => {
+    const body = route.request().postDataJSON()
+    expect(body).toMatchObject({op:'task',version:plan.items[0].version,data:{id:'t'}})
+    if (body.data.patch.status === 'accepted') {
+      plan.items[0].status = 'accepted'
+      plan.items[0].version++
+    } else if (body.data.patch.status === 'done') done = true
+    return route.fulfill({json:{}})
+  })
+  await page.route('**/api/v2/day?*',route => {
+    expect(new URL(route.request().url()).searchParams.get('plan')).toBe('true')
+    return route.fulfill({json:{conversations:[],stats:{},plan:done ? {items:[]} : plan}})
+  })
+  await page.goto(origin+'/app/day')
+  await expect(page.getByRole('link',{name:/Я отправлю афишу/})).toHaveAttribute('href',`/app/conversations/${id}?tab=transcript&t=15`)
+  await page.getByRole('button',{name:'Принять',exact:true}).click()
+  await expect(page.getByRole('button',{name:'Выполнено'})).toBeVisible()
+  await page.route('**/api/v2/memory/commitments?*',route => {
+    const params = new URL(route.request().url()).searchParams
+    expect(params.get('since')).toBe(new Date(2026,2,9).toISOString())
+    expect(params.get('until')).toBe(new Date(2026,2,16).toISOString())
+    return route.fulfill({json:plan})
+  })
+  await page.goto(origin+'/app/ask')
+  await page.getByLabel('Вопрос по разговорам').fill('Что я обещал сделать на этой неделе?')
+  await page.getByLabel('Вопрос по разговорам').press('Enter')
+  await expect(page.locator('.ask-reply')).toContainText('Я отправлю афишу до среды')
+  expect(calls).not.toContain('/v2/chat')
+  await page.goto(origin+'/app/day')
+  await page.getByRole('button',{name:'Выполнено'}).click()
+  await expect.poll(() => done).toBe(true)
+  await expect(page.getByRole('heading',{name:'За этот день нет записей'})).toBeVisible()
+  await expect(page.locator('.day-promises')).toHaveCount(0)
+})
+
+test('история показывает цитаты и вставляет вопрос без повторного запроса к модели',async ({page}) => {
+  const calls = await fixture(page)
+  const question = 'Когда отправить план?'
+  await page.route('**/api/v2/chat/history?*',route => route.fulfill({json:[{
+    id:'h',question,created_at:date,claims:[{text:quote,source:{recording_id:id,start:2}}],
+  }]}))
+  await page.goto(origin+'/app/ask')
+  await page.getByRole('button',{name:'История',exact:true}).click()
+  const dialog = page.getByRole('dialog',{name:'История поиска по памяти'})
+  await dialog.locator('summary').click()
+  await expect(dialog.getByRole('link')).toHaveAttribute('href',`/app/conversations/${id}?tab=transcript&t=2`)
+  await dialog.getByRole('button',{name:'Вставить вопрос'}).click()
+  await expect(page.getByLabel('Вопрос по разговорам')).toHaveValue(question)
+  expect(calls).not.toContain('/v2/chat')
+})
+
 test('поиск по памяти учитывает локальный день и открывает нужную запись', async ({page}) => {
   await fixture(page)
   await page.setViewportSize({width:320,height:680})

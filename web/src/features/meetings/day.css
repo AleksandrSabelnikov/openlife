@@ -1,4 +1,11 @@
 .day-feed { max-width: 54rem; margin-inline: auto; }
+.day-promises { margin-bottom:1.6rem; padding:1.2rem; background:var(--fill); border-radius:1.1rem; overflow-wrap:anywhere; }
+.day-promises h2 { font-size:1.1rem; margin:0; letter-spacing:-.03em; }
+.day-promises a { display:block; margin-top:1rem; line-height:1.45; }
+.day-promises small { display:block; margin-top:.2rem; color:var(--muted); }
+.day-promises > a:last-child { font-size:.86rem; text-decoration:underline; text-underline-offset:.2rem; }
+.day-promises .line-actions { justify-content:flex-start; margin-top:.5rem; gap:.4rem; }
+.day-promises button { background:var(--surface); padding:.45rem .8rem; font-size:.83rem; }
 .day-heading, .day-tools, .day-summary, .day-filters, .day-point small, .day-point a span:first-child {
     display: flex; align-items: center; gap: .45rem;
 }

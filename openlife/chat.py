@@ -197,8 +197,10 @@ def save_turn(user: UUID, body: ChatQuery, result: Result):
 
     try:
         with Session(engine()) as session:
+            lock_user(session, user)
+            if not can_process(session, user):
+                return
             if result.claims:
-                lock_user(session, user)
                 source_ids = {claim.source.segment_id for claim in result.claims}
                 existing = set(
                     session.scalars(

@@ -15,13 +15,15 @@ import httpx
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import AwareDatetime, BaseModel, Field
-from sqlalchemy import func, literal_column, select, update
+from sqlalchemy import delete, func, literal_column, select, update
 
 from .api_activity import owned_activity
 from .auth import DB, Owner
 from .config import settings
+from .extract import PROMISE_VERBS, promise_text
 from .llm import ProviderError, authorization, endpoint
-from .memory_v2 import hybrid, terms
+from .meetings.models import Meeting
+from .memory_v2 import INJECTION, hybrid, terms
 from .models import (
     Bookmark,
     ChatTurn,
@@ -37,6 +39,7 @@ from .models import (
     now,
 )
 from .models_v2 import Insight, Speaker
+from .privacy import can_process, lock_user
 
 router = APIRouter(prefix="/api/v2")
 IMPORTANT_KINDS = ("decision", "agreement", "deadline", "open_question")
@@ -174,6 +177,80 @@ def day_highlights(session, user, ids, *, digest=False):
     return result
 
 
+@router.get("/memory/commitments")
+def commitments(
+    user: Owner,
+    session: DB,
+    since: AwareDatetime | None = None,
+    until: AwareDatetime | None = None,
+    limit: int = Query(20, ge=1, le=50),
+):
+    """Dates refer to when the promise was spoken, never an inferred deadline."""
+    if since and until and since >= until:
+        raise HTTPException(422, "invalid_time_range")
+    if not can_process(session, user):
+        return {"items": [], "truncated": False}
+    seg = TranscriptSegment
+    query = (
+        select(
+            seg.id,
+            seg.recording_id,
+            seg.start,
+            seg.text,
+            Memory.observed_at,
+            Recording.title,
+            Meeting.version,
+            Task.id.label("task_id"),
+            Task.description,
+            Task.status,
+            Task.deadline,
+        )
+        .select_from(Memory)
+        .join(seg, seg.id == Memory.segment_id)
+        .join(Recording, Recording.id == seg.recording_id)
+        .outerjoin(Meeting, (Meeting.recording_id == Recording.id) & (Meeting.user_id == user))
+        .outerjoin(Task, (Task.segment_id == seg.id) & (Task.user_id == user))
+        .where(
+            Memory.user_id == user,
+            Memory.evidence == "asr_excerpt",
+            seg.user_id == user,
+            Recording.user_id == user,
+            Recording.status == "ready",
+            seg.tsv.bool_op("@@")(
+                func.to_tsquery(literal_column("'simple'::regconfig"), " | ".join(PROMISE_VERBS))
+            ),
+            Task.status.is_(None) | Task.status.in_(("accepted", "in_progress", "suggested")),
+        )
+        .order_by(Task.deadline.asc().nulls_last(), Memory.observed_at.desc(), seg.id)
+    )
+    if since:
+        query = query.where(Memory.observed_at >= since)
+    if until:
+        query = query.where(Memory.observed_at < until)
+    items = []
+    for row in session.execute(query.execution_options(yield_per=100)):
+        text = promise_text(row.text)
+        if not text or INJECTION.search(row.text):
+            continue
+        if len(items) == limit:
+            return {"items": items, "truncated": True}
+        items.append(
+            {
+                "segment_id": row.id,
+                "recording_id": row.recording_id,
+                "start": row.start,
+                "title": row.title or "Разговор",
+                "observed_at": row.observed_at,
+                "version": row.version,
+                "task_id": row.task_id if row.description == text else None,
+                "text": text,
+                "status": row.status or "suggested",
+                "deadline": row.deadline,
+            }
+        )
+    return {"items": items, "truncated": False}
+
+
 @router.get("/day")
 def day(
     user: Owner,
@@ -183,6 +260,7 @@ def day(
     highlights: bool = False,
     digest: bool = False,
     period: Period = "day",
+    plan: bool = False,
 ):
     start, stop = period_bounds(date_value, tz, period)
     stmt = select(Recording).where(
@@ -239,6 +317,7 @@ def day(
     return {
         "date": date_value.isoformat(),
         "timezone": tz,
+        **({"plan": commitments(user, session, until=stop, limit=5)} if plan else {}),
         **(day_digest(session, user, ids) if digest else {}),
         **({"themes": recurring_themes(session, user, ids)} if digest and period != "day" else {}),
         **({"highlights": day_highlights(session, user, ids) if ids else []} if highlights else {}),
@@ -265,9 +344,6 @@ def day(
 
 
 def recurring_themes(session, user, ids):
-    from .memory_v2 import INJECTION, terms
-    from .models import Memory
-
     if len(ids) < 2:
         return []
     rows = session.execute(
@@ -756,14 +832,43 @@ def search_global(body: GlobalQuery, user: Owner, session: DB):
     return {k: v for k, v in results.items() if v}
 
 
+@router.delete("/chat/history", status_code=204)
+def clear_chat_history(user: Owner, session: DB):
+    lock_user(session, user)
+    session.execute(delete(ChatTurn).where(ChatTurn.user_id == user))
+    session.commit()
+    return Response(status_code=204)
+
+
 @router.get("/chat/history")
 def chat_history(user: Owner, session: DB, limit: int = Query(50, ge=1, le=200)):
+    if not can_process(session, user):
+        return []
     rows = session.scalars(
         select(ChatTurn)
         .where(ChatTurn.user_id == user)
         .order_by(ChatTurn.created_at.desc(), ChatTurn.id)
         .limit(limit)
     ).all()
+    ids = {
+        UUID(claim["source"]["segment_id"])
+        for row in rows
+        for claim in row.claims
+        if claim["source"].get("quote")
+    }
+    current = {
+        str(sid): text
+        for sid, text in session.execute(
+            select(TranscriptSegment.id, TranscriptSegment.text)
+            .join(Memory, Memory.segment_id == TranscriptSegment.id)
+            .where(
+                TranscriptSegment.user_id == user,
+                Memory.user_id == user,
+                Memory.evidence == "asr_excerpt",
+                TranscriptSegment.id.in_(ids),
+            )
+        )
+    }
     return [
         {
             "id": row.id,
@@ -775,6 +880,10 @@ def chat_history(user: Owner, session: DB, limit: int = Query(50, ge=1, le=200))
             "created_at": row.created_at,
         }
         for row in rows
+        if all(
+            c["source"].get("quote") and current.get(c["source"]["segment_id"]) == c["source"]["quote"]
+            for c in row.claims
+        )
     ]
 
 

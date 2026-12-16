@@ -4,7 +4,7 @@ import re
 from dataclasses import dataclass
 
 from ..config import settings
-from ..extract import PROMISE
+from ..extract import promise_text
 from ..llm import ProviderError, completions
 
 SUMMARY_FIELD = "Краткое содержание"
@@ -205,7 +205,7 @@ async def build_protocol(chunks, sections, *, before_request=None):
                 for row in chunk:
                     text = row["text"].strip()
                     if (
-                        PROMISE.match(text)
+                        promise_text(text) == text
                         and 8 <= len(text) <= 350
                         and not re.search(r"[?\n\r]|[.!]\s", text)
                         and not UNCERTAIN.search(text)

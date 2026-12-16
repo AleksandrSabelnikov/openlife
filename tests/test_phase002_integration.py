@@ -42,7 +42,7 @@ def test_ask_across_confirmed_conversations(monkeypatch):
     from datetime import UTC, datetime, timedelta
     from uuid import uuid4
 
-    from openlife.models import Recording, Transcript, TranscriptSegment
+    from openlife.models import Recording, Task, Transcript, TranscriptSegment
 
     client = TestClient(api.app)
     auth, _ = account(client)
@@ -73,13 +73,28 @@ def test_ask_across_confirmed_conversations(monkeypatch):
             session.flush()
             for i in range(6):
                 sid = uuid4()
-                text = f"Выставку обсудили на встрече {day}, пункт {i}" if i else "Выставка секретная"
+                text = (
+                    f"Выставку обсудили на встрече {day}, пункт {i}"
+                    if i
+                    else "Я проверю макет. Выставка секретная"
+                )
+                if i == 5:
+                    text = f"Я отправлю афишу {day} до среды."
                 session.add(
                     TranscriptSegment(
                         id=sid, user_id=owner, recording_id=rid, position=i, start=i, end=i + 1, text=text
                     )
                 )
                 session.flush()
+                if i == 5:
+                    session.add(
+                        Task(
+                            user_id=owner,
+                            segment_id=sid,
+                            description=text,
+                            status="accepted" if day else "done",
+                        )
+                    )
                 if i:
                     confirmed.append((rid, sid, text))
     monkeypatch.setattr(settings(), "embedding_model", "")
@@ -109,6 +124,24 @@ def test_ask_across_confirmed_conversations(monkeypatch):
     body["until"] = (start + timedelta(days=1)).isoformat()
     hits = client.post("/api/v2/chat", headers=auth, json=body).json()["claims"]
     assert {hit["title"] for hit in hits} == {"Встреча 0"}
+    promises = "/api/v2/memory/commitments"
+    assert client.get(promises, headers=other).json()["items"] == []
+    assert client.get(promises, headers=auth, params={"until": body["until"]}).json()["items"] == []
+    items = client.get(promises, headers=auth).json()["items"]
+    assert [(item["text"], item["status"], item["start"]) for item in items] == [
+        ("Я отправлю афишу 1 до среды.", "accepted", 5)
+    ]
+    tomorrow = client.get("/api/v2/day?date=2026-03-03&plan=true", headers=auth).json()
+    assert not tomorrow["conversations"] and tomorrow["plan"]["items"] == items
+    history = "/api/v2/chat/history"
+    assert client.delete(history, headers=other).status_code == 204
+    assert len(client.get(history, headers=auth).json()) == 3
+    assert client.delete(f"/api/v1/recordings/{confirmed[0][0]}", headers=auth).status_code == 204
+    assert client.get(history, headers=auth).json() == []
+    assert client.post("/api/v2/chat", headers=auth, json=follow).json()["kind"] == "grounded"
+    assert client.delete(history, headers=auth).status_code == 204
+    assert client.get(history, headers=auth).json() == []
+    assert client.get(promises, headers=auth).json()["items"] == items
 
 
 def test_voice_consent_is_personal_and_revocable(monkeypatch):

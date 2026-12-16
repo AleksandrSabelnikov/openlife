@@ -1,5 +1,5 @@
 import { PageSkeleton } from './motion/Skeleton'
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { motion } from 'motion/react'
 import { AudioLines, Moon, Sun } from 'lucide-react'
 import './workspace.css'
@@ -66,12 +66,21 @@ export function App() {
   // The sidebar collapse preference persists across refreshes.
   useEffect(() => { localStorage.setItem('openlife.sidebar', collapsed ? 'collapsed' : 'expanded') }, [collapsed])
 
-  // The rail only applies on desktop; on mobile the sidebar is a drawer.
+  const [phone, setPhone] = useState(() => matchMedia('(max-width: 700px)').matches)
   useEffect(() => {
     const mq = matchMedia('(min-width: 901px)')
-    const onChange = () => setIsDesktop(mq.matches)
+    const narrow = matchMedia('(max-width: 700px)')
+    const onChange = () => {
+      setNavOpen(false)
+      setIsDesktop(mq.matches)
+      setPhone(narrow.matches)
+    }
     mq.addEventListener('change', onChange)
-    return () => mq.removeEventListener('change', onChange)
+    narrow.addEventListener('change', onChange)
+    return () => {
+      mq.removeEventListener('change', onChange)
+      narrow.removeEventListener('change', onChange)
+    }
   }, [])
 
   const enter = (value: string) => {
@@ -137,9 +146,8 @@ export function App() {
     else if (token && ['/', '/onboarding', '/login', '/register', '/forgot-password'].includes(cleanPath)) navigate('/app', true)
   }, [token, cleanPath])
 
-  // The mobile drawer closes on route change and on Escape.
+  // Only tablets use the navigation drawer.
   useEffect(() => { setNavOpen(false) }, [cleanPath])
-  useEffect(() => { if (isDesktop) setNavOpen(false) }, [isDesktop])
   useEffect(() => {
     if (!navOpen) return
     const drawer = document.getElementById('app-sidebar')
@@ -194,15 +202,16 @@ export function App() {
   return (
     <>
       <div className={'app-shell' + (navOpen ? ' sidebar-open' : '')}>
-        <Sidebar
+        {!phone && <Sidebar
           path={cleanPath} profile={profile} navOpen={navOpen}
           collapsed={collapsed} isDesktop={isDesktop}
           onToggle={() => setCollapsed(v => !v)}
           onNavigate={() => setNavOpen(false)}
           onSearch={() => {setNavOpen(false); setSearchOpen(true)}}
-          onLogout={() => void logout()} />
+          onLogout={() => void logout()} />}
         <div className="app-main" inert={navOpen}>
-          <TopBar key={token} token={token} path={cleanPath} onSearch={() => setSearchOpen(true)} onMenu={() => setNavOpen(v => !v)} navOpen={navOpen} />
+          <TopBar key={token} token={token} path={cleanPath} onSearch={() => setSearchOpen(true)} onMenu={() => setNavOpen(v => !v)} navOpen={navOpen}
+            account={phone ? <PhoneAccount profile={profile} path={cleanPath} onLogout={logout}/> : null}/>
           <main key={cleanPath} className={workspace ? 'content workspace-content' : 'content'}>
             <div className={workspace || cleanPath === '/app/ask' ? 'wide' : undefined}>
               <div key={cleanPath} className="route-view"><Suspense fallback={<PageSkeleton path={cleanPath}/>}>{page}</Suspense></div>
@@ -212,7 +221,9 @@ export function App() {
       </div>
       <nav className="mobile-nav" aria-label="Быстрая навигация" inert={navOpen}>
         {mobileIndex >= 0 && <span className="mobile-active-pill" aria-hidden="true"
-          style={{transform:`translateX(calc(${mobileIndex} * (100% + var(--nav-gap))))`}}/>}
+          style={{transform:`translateX(calc(${mobileIndex} * (100% + var(--nav-gap))))`}}>
+          <span key={mobileIndex}/>
+        </span>}
         {MOBILE_NAV.map(({to, label, icon}, index) => {
           return <a key={to} href={to} aria-current={index === mobileIndex ? 'page' : undefined}
             onClick={e => {
@@ -242,7 +253,8 @@ function NotFound() {
   )
 }
 
-function TopBar({ token, path, onSearch, onMenu, navOpen }: {
+function TopBar({ token, path, onSearch, onMenu, navOpen, account }: {
+  account: React.ReactNode
   token: string
   path: string
   onSearch: () => void; onMenu: () => void
@@ -300,9 +312,9 @@ function TopBar({ token, path, onSearch, onMenu, navOpen }: {
     <header className="topbar">
       <div className="topbar-grid">
         <div className="topbar-left">
-          <button className="icon-btn topbar-menu" onClick={onMenu} aria-label="Меню разделов" aria-expanded={navOpen} aria-controls="app-sidebar">
+          {!account && <button className="icon-btn topbar-menu" onClick={onMenu} aria-label="Меню разделов" aria-expanded={navOpen} aria-controls="app-sidebar">
             <Icon name="menu" size={20} />
-          </button>
+          </button>}
           <div className="topbar-title">
             <span className="topbar-h1">{sectionTitle(path)}</span>
             <span className="topbar-date">{new Date().toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', weekday: 'long' })}</span>
@@ -344,6 +356,7 @@ function TopBar({ token, path, onSearch, onMenu, navOpen }: {
               </motion.div>
             )}
           </div>
+          {account}
         </div>
       </div>
     </header>
@@ -445,33 +458,79 @@ function Sidebar({ path, profile, collapsed, isDesktop, navOpen, onToggle, onNav
         {menuOpen && (
           <div data-pop className="popover account-menu" role="menu" aria-label="Меню аккаунта">
             <p className="pop-meta" style={{ padding: '.5rem .7rem .2rem' }}>{profile?.email || displayName}</p>
-            {profile?.is_admin && <button role="menuitem" className="pop-item" onClick={() => { setMenuOpen(false); navigate('/admin'); onNavigate() }}>
-              <Icon name="panel" size={17} /> Администрирование
-            </button>}
-            <button role="menuitem" className="pop-item" onClick={() => { setMenuOpen(false); navigate('/app/settings/memory'); onNavigate() }}>
-              <Icon name="memory" size={17} /> Персональная память
-            </button>
-            <button role="menuitem" className="pop-item" onClick={() => { setMenuOpen(false); navigate('/app/settings'); onNavigate() }}>
-              <Icon name="user" size={17} /> Профиль и настройки
-            </button>
-            <button role="menuitem" className="pop-item" onClick={() => {
-              const dark = document.documentElement.dataset.workspace !== 'dark'
-              document.documentElement.dataset.workspace = dark ? 'dark' : 'light'
-              localStorage.setItem('openlife.theme', dark ? 'dark' : 'light')
-              setMenuOpen(false)
-            }}>
-              {document.documentElement.dataset.workspace === 'dark' ? <><Sun size={17}/> Светлая тема</> : <><Moon size={17}/> Тёмная тема</>}
-            </button>
-            <div className="pop-sep" />
-            <button role="menuitem" className="pop-item" onClick={() => { setMenuOpen(false); onLogout() }}>
-              <Icon name="close" size={17} /> Выйти
-            </button>
+            <AccountActions profile={profile} close={()=>setMenuOpen(false)} onNavigate={onNavigate} onLogout={onLogout}/>
           </div>
         )}
         </div>
       </div>
     </aside>
   )
+}
+
+function PhoneAccount({profile,path,onLogout}: {profile:Profile|null; path:string; onLogout:()=>void}) {
+  const sheet = useRef<HTMLDialogElement>(null)
+  const name = profile?.name?.trim() || profile?.email || 'Пользователь'
+  const close = () => sheet.current?.close()
+  useEffect(() => { sheet.current?.close() }, [path])
+  return <>
+    <button className="phone-avatar" aria-label="Меню аккаунта" aria-haspopup="dialog" onClick={()=>sheet.current?.showModal()}>
+      <span className="su-avatar">{name[0].toUpperCase()}</span>
+    </button>
+    <dialog ref={sheet} className="popover phone-sheet" aria-label="Разделы и аккаунт"
+      onClick={e=>{ if(e.target === e.currentTarget) close() }}>
+      <div>
+        <div className="phone-sheet-head"><strong>{name}</strong>
+          <button className="icon-btn" aria-label="Закрыть меню" onClick={close}><Icon name="close" size={18}/></button>
+        </div>
+        <nav aria-label="Другие разделы">
+          {NAV.filter(item=>!MOBILE_NAV.some(tab=>tab.to===item.to)).map(item=>
+            <a key={item.to} href={item.to} aria-current={path===item.to?'page':undefined} onClick={e=>{
+              if(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)return
+              e.preventDefault()
+              close()
+              navigate(item.to)
+            }}><Icon name={item.icon} size={17}/>{item.label}</a>)}
+        </nav>
+        <div className="pop-sep"/>
+        <div role="menu" aria-label="Меню аккаунта">
+          <AccountActions profile={profile} close={close} onLogout={onLogout}/>
+        </div>
+      </div>
+    </dialog>
+  </>
+}
+
+function AccountActions({profile,close,onNavigate,onLogout}: {
+  profile:Profile|null; close:()=>void; onNavigate?:()=>void; onLogout:()=>void
+}) {
+  function go(path:string) {
+    close()
+    navigate(path)
+    onNavigate?.()
+  }
+  return <>
+    {profile?.is_admin && <button role="menuitem" className="pop-item" onClick={() => go('/admin')}>
+      <Icon name="panel" size={17} /> Администрирование
+    </button>}
+    <button role="menuitem" className="pop-item" onClick={() => go('/app/settings/memory')}>
+      <Icon name="memory" size={17} /> Персональная память
+    </button>
+    <button role="menuitem" className="pop-item" onClick={() => go('/app/settings')}>
+      <Icon name="user" size={17} /> Профиль и настройки
+    </button>
+    <button role="menuitem" className="pop-item" onClick={() => {
+      const theme = document.documentElement.dataset.workspace === 'dark' ? 'light' : 'dark'
+      document.documentElement.dataset.workspace = theme
+      localStorage.setItem('openlife.theme', theme)
+      close()
+    }}>
+      {document.documentElement.dataset.workspace === 'dark' ? <><Sun size={17}/> Светлая тема</> : <><Moon size={17}/> Тёмная тема</>}
+    </button>
+    <div className="pop-sep" />
+    <button role="menuitem" className="pop-item" onClick={() => { close(); onLogout() }}>
+      <Icon name="close" size={17} /> Выйти
+    </button>
+  </>
 }
 
 // Section context shown in the compact header (name + date on the left).

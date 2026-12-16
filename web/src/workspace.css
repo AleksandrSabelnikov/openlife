@@ -154,7 +154,6 @@ html[data-workspace=dark] :is(.sidebar,.home-capture,.command-search footer,.con
 html[data-workspace=dark] :is(.command-search,.home-actions button:not(.solid)) { background:var(--surface); color:var(--ink); }
 html[data-workspace=dark] :is(.home-actions .solid,.player .player-play,.rec-btn.primary) { color:var(--inverted-ink); }
 html[data-workspace=dark] .home-wave { filter:invert(1); }
-html[data-workspace=dark] .command-search { --brand:var(--ink); }
 html[data-workspace=dark] .side-active-pill { background:var(--fill-hover); }
 html[data-workspace=dark] .app-shell { color:var(--ink); }
 html[data-workspace=dark] body::before { display:none; }

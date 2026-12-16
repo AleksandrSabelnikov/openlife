@@ -1,7 +1,7 @@
 import {useEffect, useRef, useState} from 'react'
 import {fmtClock, fmtStamp, v2, type SearchResults} from './api'
 import {navigate} from './router'
-import {AudioLines, FileAudio, FolderOpen, Mic, Search, X, CornerDownLeft} from 'lucide-react'
+import {AudioLines, CircleX, FolderOpen, Mic, Search, Upload, UserRound, X, CornerDownLeft} from 'lucide-react'
 
 export function SearchModal({token, open, onClose}: { token: string; open: boolean; onClose: () => void }) {
     const [query, setQuery] = useState('')
@@ -21,9 +21,16 @@ export function SearchModal({token, open, onClose}: { token: string; open: boole
             return
         }
         const node = dialog.current!
+        const viewport = window.visualViewport
+        const fit = () => node.style.setProperty('--search-height', `${viewport?.height ?? window.innerHeight}px`)
+        fit()
+        viewport?.addEventListener('resize', fit)
         node.showModal()
         input.current?.focus()
-        return () => node.close()
+        return () => {
+            viewport?.removeEventListener('resize', fit)
+            node.close()
+        }
     }, [open])
 
     useEffect(() => {
@@ -65,15 +72,15 @@ export function SearchModal({token, open, onClose}: { token: string; open: boole
 
     const groups = [
         {
-            label: 'БЫСТРЫЕ ДЕЙСТВИЯ',
+            label: 'Быстрые действия',
             items: query.trim() ? [] : [
-                {key:'record', main:'Записать разговор', sub:'Микрофон', icon:Mic, go:() => navigate('/app/record')},
-                {key:'upload', main:'Прикрепить файл', sub:'Аудио или видео', icon:FileAudio, go:() => navigate('/app/upload')},
-                {key:'archive', main:'Открыть разговоры', sub:'Весь архив', icon:FolderOpen, go:() => navigate('/app/conversations')},
+                {key:'record', main:'Записать разговор', sub:'', icon:Mic, go:() => navigate('/app/record')},
+                {key:'upload', main:'Прикрепить файл', sub:'', icon:Upload, go:() => navigate('/app/upload')},
+                {key:'archive', main:'Открыть разговоры', sub:'', icon:FolderOpen, go:() => navigate('/app/conversations')},
             ],
         },
         {
-            label: 'РАЗГОВОРЫ',
+            label: 'Разговоры',
             items: (results?.conversations ?? []).map(c => ({
                 key: `c-${c.id}`, main: c.title, icon:FolderOpen,
                 sub: `${fmtStamp(c.recorded_at)} · ${c.status === 'ready' ? 'готов' : c.status}`,
@@ -81,14 +88,14 @@ export function SearchModal({token, open, onClose}: { token: string; open: boole
             })),
         },
         {
-            label:'ЛЮДИ И ПРОЕКТЫ',
+            label:'Люди и проекты',
             items:(results?.connections ?? []).map(c=>({
-                key:c.id,main:c.name,icon:FolderOpen,sub:c.kind==='people'?c.organization||'Участник':'Проект',
+                key:c.id,main:c.name,icon:c.kind==='people'?UserRound:FolderOpen,sub:c.kind==='people'?c.organization||'Участник':'Проект',
                 go:()=>navigate(`/app/${c.kind}?key=${c.id}`),
             })),
         },
         {
-            label: 'РАСШИФРОВКИ',
+            label: 'Расшифровки',
             items: (results?.transcripts ?? []).map(t => ({
                 key: `t-${t.segment_id}`, main: t.text, icon:AudioLines,
                 sub: `${fmtClock(t.start)} · ${results?.conversations?.find(c => c.id === t.recording_id)?.title || 'Расшифровка'}`,
@@ -112,7 +119,7 @@ export function SearchModal({token, open, onClose}: { token: string; open: boole
                     <input ref={input} value={query} onChange={e => setQuery(e.target.value)} maxLength={500}
                            role="combobox" aria-expanded="true" aria-controls="search-options" aria-autocomplete="list"
                            aria-activedescendant={items[active] ? `option-${active}` : undefined}
-                           placeholder="Поиск по разговорам, расшифровкам"
+                           placeholder="Поиск в OpenLife"
                            aria-label="Поисковый запрос"
                            onKeyDown={e => {
                                if (e.nativeEvent.isComposing || !items.length) return
@@ -122,7 +129,9 @@ export function SearchModal({token, open, onClose}: { token: string; open: boole
                                    select((active + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length)
                                }
                            }}/>
-                    <button aria-label="Закрыть поиск" onClick={onClose}><X size={18}/></button>
+                    {query && <button aria-label="Очистить запрос" onPointerDown={e=>e.preventDefault()}
+                        onClick={() => {setQuery(''); input.current?.focus()}}><CircleX size={17}/></button>}
+                    <button aria-label="Закрыть поиск" onClick={onClose}><X size={19}/></button>
                 </div>
                 <div className="modal-body">
                     {busy && <p role="status">Ищем…</p>}
@@ -137,9 +146,9 @@ export function SearchModal({token, open, onClose}: { token: string; open: boole
                                 const index = items.indexOf(item)
                                 return <button key={item.key} id={`option-${index}`} role="option" tabIndex={-1}
                                                aria-selected={active === index} className="search-item" onClick={() => choose(index)}>
-                                    <item.icon size={20}/>
+                                    <item.icon size={18}/>
                                     <span><span className="si-main">{item.main}</span>
-                                        <span className="si-sub">{item.sub}</span></span>
+                                        {item.sub && <span className="si-sub">{item.sub}</span>}</span>
                                     <CornerDownLeft className="search-enter" aria-hidden="true" size={16}/>
                                 </button>
                             })}
@@ -147,7 +156,11 @@ export function SearchModal({token, open, onClose}: { token: string; open: boole
                     ))}
                     </div>
                 </div>
-                <footer>↑ ↓ Выбор　 Enter Открыть　 Esc Закрыть</footer>
+                <footer>
+                    <span><kbd>↑</kbd><kbd>↓</kbd> Выбор</span>
+                    <span><kbd>Enter</kbd> Открыть</span>
+                    <span><kbd>Esc</kbd> Закрыть</span>
+                </footer>
         </dialog>
     )
 }

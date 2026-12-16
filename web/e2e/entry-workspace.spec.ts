@@ -5,6 +5,7 @@ const origin = process.env.OPENLIFE_E2E_URL ?? 'http://127.0.0.1:8080'
 const publicSite = 'http://127.0.0.1:4176/'
 
 test('узкий экран показывает форму входа без загрузки фонового видео', async ({page}) => {
+  await page.route('**/api/v1/public/access', route => route.fulfill({json:{registration:true}}))
   await page.setViewportSize({width: 390, height: 844})
   const videos: string[] = []
   page.on('request', request => {
@@ -110,6 +111,20 @@ test('public example works on a narrow phone without accessing private APIs', as
   await expect(page.getByRole('button', {name:'Забыли пароль?'})).toBeVisible()
 })
 
+test('после запуска сервера повторное подключение открывает локальную регистрацию', async ({page}) => {
+  let online = false
+  await page.route('**/api/v1/public/access', route => online
+    ? route.fulfill({json:{registration:true, local_accounts:true, recovery:false}})
+    : route.fulfill({status:503, json:{}}))
+  await page.goto(origin)
+  await expect(page.getByRole('alert')).toContainText('Нет связи с сервером')
+  await expect(page.locator('input')).toHaveCount(0)
+  online = true
+  await page.getByRole('button', {name:'Повторить подключение'}).click()
+  await expect(page.getByRole('heading', {name:'Создайте аккаунт'})).toBeVisible()
+  await expect(page.getByLabel('Логин', {exact:true})).toBeVisible()
+})
+
 test('the example stays usable when the API is offline', async ({page}) => {
   await page.route('**/api/**', route => route.abort())
   await page.goto(origin+'/example')
@@ -137,6 +152,7 @@ test('example edits survive checking the transcript and export locally', async (
 test('expired session returns to login and removes the stale token', async ({page}) => {
   await page.addInitScript(() => localStorage.setItem('openlife.session', JSON.stringify({token:'expired'})))
   await page.route('**/api/**', route => route.fulfill({status:401, json:{detail:'authentication_required'}}))
+  await page.route('**/api/v1/public/access', route => route.fulfill({json:{registration:true}}))
   await page.goto(origin+'/app')
   await expect(page.getByLabel('Ваш e-mail', {exact:true})).toBeVisible()
   await expect(page).toHaveURL(origin+'/login')
@@ -213,6 +229,7 @@ test('registration confirms the e-mail before opening the workspace', async ({pa
 })
 
 test('phone entry opens the devices workspace on the same origin and survives refresh', async ({page}) => {
+  await page.route('**/api/v1/public/access', route => route.fulfill({json:{registration:true}}))
   await page.route('**/api/v1/auth/login', route => route.fulfill({json: {access_token: 'fixture'}}))
   await page.route('**/api/v1/settings/profile', route => route.fulfill({json: {name: 'Тест', onboarding: 4}}))
   await page.goto(`${origin}/app/devices`)

@@ -63,6 +63,8 @@ def endpoint(base: str, route: str) -> tuple[httpx.URL, dict, dict]:
 
 def authorization(*, for_llm: bool = False) -> dict:
     cfg = settings()
+    if for_llm and cfg.llm_without_key:
+        return {}
     try:
         key = (
             cfg.llm_key.get_secret_value()
@@ -147,7 +149,7 @@ async def completions(
         raise ProviderError("model_unavailable")
     base = cfg.llm_url or cfg.compatible_url
     body = {
-        "model": model or cfg.llm_model,
+        "model": model or cfg.analysis_model or cfg.llm_model,
         "stream": True,
         "stream_options": {"include_usage": True},
         "temperature": 0,

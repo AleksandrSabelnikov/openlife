@@ -303,6 +303,10 @@ class ChatTurn(Base):
 class ModelKey(Base):
     __tablename__ = "model_keys"
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    provider: Mapped[str] = mapped_column(String(16), primary_key=True)
+    active: Mapped[bool]
+    analysis: Mapped[str | None] = mapped_column(String(256))
+    speech_models: Mapped[list[str]] = mapped_column(JSONB)
     encrypted: Mapped[bytes]
     models: Mapped[list[str]] = mapped_column(JSONB)
 

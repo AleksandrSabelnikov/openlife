@@ -19,6 +19,7 @@ const HomePage = lazy(() => import('./features/meetings/HomePage').then(m => ({ 
 const TasksPage = lazy(() => import('./features/meetings/TasksPage'))
 const Connections = lazy(() => import('./features/meetings/Connections'))
 const DayPage = lazy(() => import('./features/meetings/DayPage'))
+const LifeTimeline = lazy(() => import('./features/meetings/LifeTimeline'))
 const AskPage = lazy(() => import('./features/meetings/AskPage'))
 const ConversationsPage = lazy(() => import('./features/meetings/ArchivePage').then(m => ({ default: m.ConversationsPage })))
 const ConversationDetail = lazy(() => import('./features/meetings/DetailPage').then(m => ({ default: m.ConversationDetail })))
@@ -36,6 +37,7 @@ const NAV: Array<{ to: string; label: string; icon: IconName }> = [
   { to: '/app/day', label: 'Мой день', icon: 'calendar' },
   { to: '/app/conversations', label: 'Разговоры', icon: 'chat' },
   { to: '/app/tasks', label: 'Задачи', icon: 'tasks' },
+  { to: '/app/timeline', label: 'Хронология', icon: 'history' },
   { to: '/app/people', label: 'Люди', icon: 'speakers' },
   { to: '/app/projects', label: 'Проекты', icon: 'archive' },
   { to: '/app/ask', label: 'Спросить OpenLife', icon: 'spark' },
@@ -177,7 +179,7 @@ export function App() {
     )
     : cleanPath === '/app/upload' ? <UploadPage initialFiles={picked} token={token} />
     : cleanPath === '/app/record' ? <RecorderPage token={token} onOpenRecorded={openRecorded} />
-    : cleanPath === '/app/timeline' ? <ConversationsPage token={token} />
+    : cleanPath === '/app/timeline' ? <LifeTimeline token={token} key={path}/>
     : cleanPath === '/app/settings' ? <SettingsPage token={token} onLogout={logout} profile={profile} onProfile={setProfile}
         profileFailed={profileFailed} retryProfile={() => refreshProfile(v => v + 1)} />
     : cleanPath === '/app/settings/memory' ? <MemoryPage token={token}/>
@@ -476,7 +478,7 @@ function sectionTitle(path: string): string {
   if (path === '/app/day') return 'Мой день'
   if (path === '/app/ask') return 'Спросить OpenLife'
   if (path === '/app/record') return 'Запись разговора'
-  if (path === '/app/timeline') return 'Разговоры'
+  if (path === '/app/timeline') return 'Хронология'
   if (path === '/app/settings/memory') return 'Персональная память'
   if (path.startsWith('/app/upload')) return 'Загрузка'
   if (path.startsWith('/app/settings')) return 'Настройки'

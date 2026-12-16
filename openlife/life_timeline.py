@@ -9,11 +9,20 @@ from pydantic import AwareDatetime, BaseModel
 from sqlalchemy import Float, Uuid, and_, cast, func, literal, literal_column, or_, select, tuple_, union_all
 
 from .auth import DB, Owner
-from .models import ConversationMark, Event, Memory, Recording, Task, TranscriptSegment
+from .models import (
+    CalendarEvent,
+    ConversationMark,
+    Event,
+    Memory,
+    PersonalNote,
+    Recording,
+    Task,
+    TranscriptSegment,
+)
 from .models_v2 import Insight
 
 router = APIRouter()
-Track = Literal["conversation", "moment", "event", "decision", "task", "memory"]
+Track = Literal["conversation", "moment", "event", "decision", "task", "memory", "meeting", "goal"]
 
 
 class TimelineItem(BaseModel):
@@ -22,7 +31,7 @@ class TimelineItem(BaseModel):
     at: AwareDatetime
     label: str
     status: str | None
-    recording_id: UUID
+    recording_id: UUID | None
     segment_id: UUID | None
     start: float | None
 
@@ -67,7 +76,7 @@ def timeline(
             entity.id.label("id"),
             stamp.label("at"),
             label.label("label"),
-            rec.label("recording_id"),
+            cast(rec, Uuid).label("recording_id"),
             status.label("status"),
             cast(segment, Uuid).label("segment_id"),
             cast(start, Float).label("start"),
@@ -86,6 +95,18 @@ def timeline(
 
     parent = (r, and_(r.id == s.recording_id, r.user_id == s.user_id))
     add("conversation", r, r.recorded_at, func.coalesce(r.title, "Разговор"), r.id, r.status, null, null)
+    add("meeting", CalendarEvent, CalendarEvent.starts, CalendarEvent.title, null, null, null, null)
+    add(
+        "goal",
+        PersonalNote,
+        PersonalNote.updated_at,
+        PersonalNote.text,
+        null,
+        null,
+        null,
+        null,
+        extra=and_(PersonalNote.kind == "goal", PersonalNote.archived.is_(False)),
+    )
     m = ConversationMark
     add(
         "moment",

@@ -3,6 +3,7 @@ from contextlib import suppress
 from typing import Literal
 from uuid import UUID, uuid4
 
+import httpx
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import AwareDatetime, BaseModel, Field
@@ -233,8 +234,6 @@ async def dictate(request: Request, user: ModelOwner, session: DB):
     from pathlib import Path
     from tempfile import TemporaryDirectory
 
-    import httpx
-
     from . import free
     from .audio import InvalidAudio, normalize
     from .remote_asr import TailnetWhisper
@@ -282,6 +281,8 @@ def chat_config(user: ModelOwner, session: DB):
     return {
         "provider": cfg.llm_mode,
         "models": cfg.available_chat_models,
+        "analysis_model": cfg.analysis_model or cfg.llm_model,
+        "host": httpx.URL(cfg.llm_url or cfg.compatible_url).host if scope else None,
         "external_consent_scope": scope,
         "allowed": cfg.llm_mode != "off" and allowed(session, user),
         "auto_protocol": auto_protocol_allowed(session, user),

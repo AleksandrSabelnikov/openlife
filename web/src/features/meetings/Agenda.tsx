@@ -9,12 +9,17 @@ export type Appointment=Draft & {id:string;link?:{id:string;kind:string;name:str
 const format=(stamp:string)=>new Date(stamp).toLocaleString('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})
 
 export function Schedule({items,remove}:{items:Appointment[];remove?:(id:string)=>void}){
-    return <>{items.map((e,index)=><div key={e.id}><div className="agenda-row">
+    const selected=new URLSearchParams(location.search).get('event')
+    useEffect(()=>{
+        if(selected && items.some(e=>e.id===selected))
+            document.getElementById(`meeting-${selected}`)?.scrollIntoView({block:'center'})
+    },[items,selected])
+    return <>{items.map((e,index)=><div key={e.id} id={`meeting-${e.id}`} className={selected===e.id?'meeting-selected':undefined}><div className="agenda-row">
         <time dateTime={e.starts}>{format(e.starts)}</time>
         <div>{e.title}{e.link && <a href={`/app/${e.link.kind}?key=${e.link.id}`}>Подготовиться · {e.link.name}</a>}</div>
         {remove && <button aria-label={`Удалить встречу ${e.title}`} onClick={()=>remove(e.id)}><X size={15}/></button>}
     </div>
-        {!!e.brief?.length && <details className="meeting-brief" open={index===0}>
+        {!!e.brief?.length && <details className="meeting-brief" open={selected?selected===e.id:index===0}>
             <summary>К встрече · {e.brief.length}</summary>
             {e.brief.map((p,i)=><a key={i} href={p.recording_id
                 ? `/app/conversations/${p.recording_id}?tab=transcript&t=${p.start}`:'/app/settings/memory'}>

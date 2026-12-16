@@ -138,9 +138,10 @@ function Page({path}: {path:string}) {
                 <BriefingSkeleton/>
                 <div className="recent-heading"><Bar w="41%" h={20}/><Bar w="16%"/></div>
                 <Rows layout="conversations" count={4}/></>
+        case '/app/timeline':
+            return <div className="life-feed"><Intro/><div className="life-controls"><Bar w="38%" h={42}/><Bar w="30%" h={42}/></div><Rows layout="day" count={5}/></div>
         case '/app/conversations':
         case '/app/favorites':
-        case '/app/timeline':
             return <div className="conversation-ui"><Intro/>
                 <div className="conv-tools archive-filters sk-filter"><Bar w="65%" h={44}/><Bar w="30%" h={44}/></div>
                 <Rows layout="conversations" count={6}/></div>

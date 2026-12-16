@@ -79,6 +79,28 @@ async function fixture(page: Page) {
   return calls
 }
 
+test('хронология переключает месяц, сохраняет фильтр и открывает таймкод',async ({page})=>{
+  await fixture(page)
+  await page.setViewportSize({width:320,height:780})
+  const event={id:'a',track:'task',at:'2026-03-10T10:00:00Z',label:'Проверить бюджет',recording_id:id,segment_id:'s',start:42,status:'accepted'}
+  await page.route('**/api/v2/life/timeline?*',route=>{
+    const search=new URL(route.request().url()).searchParams
+    const items=Date.parse(search.get('since')!)>Date.parse(event.at)?[]:search.get('track')==='task'?[event]:
+      [event,{...event,id:'b',track:'memory'}]
+    return route.fulfill({json:{items,next:null}})
+  })
+  await page.goto(`${origin}/app/timeline?period=month&date=2026-03-31`)
+  await expect(page.locator('.life-entry')).toHaveCount(1)
+  await page.getByLabel('Тип события').selectOption('task')
+  await page.getByRole('button',{name:'Следующий период'}).click()
+  await expect(page.getByText(/За этот период событий нет/)).toBeVisible()
+  await expect(page.getByLabel('Дата хронологии')).toHaveValue('2026-04-01')
+  await page.getByRole('button',{name:'Предыдущий период'}).click()
+  await expect(page.getByLabel('Тип события')).toHaveValue('task')
+  await page.locator('.life-entry').click()
+  await expect(page).toHaveURL(/tab=transcript&t=42/)
+})
+
 test('напоминания откладываются отдельно от уведомлений и ведут к цели', async ({page})=>{
   await fixture(page)
   await page.setViewportSize({width:320,height:680})

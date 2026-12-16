@@ -47,7 +47,9 @@ def asr_url(value: str, private_ips=None) -> httpx.URL:
 
 
 def asr_model(value: str) -> str:
-    return GROQ_MODEL if value == GROQ_URL else MODEL
+    from .config import model_settings
+
+    return model_settings().speech_model if value == GROQ_URL else MODEL
 
 
 def consent_scope(value: str) -> str:
@@ -118,7 +120,7 @@ class TailnetWhisper:
         self.url = asr_url(url)
         self.groq = url == GROQ_URL
         if self.groq:
-            self.name = f"groq:{GROQ_MODEL}"
+            self.name = f"groq:{asr_model(url)}"
         self.read_timeout = read_timeout
 
     def transcribe(self, path: Path):
@@ -189,7 +191,7 @@ class TailnetWhisper:
         target = {"url": self.url}
         if self.groq:
             target = groq_request("audio/transcriptions")
-            fields = {"model": GROQ_MODEL, "response_format": "verbose_json", "temperature": "0"}
+            fields = {"model": asr_model(GROQ_URL), "response_format": "verbose_json", "temperature": "0"}
         if self.language_hint:
             fields["language"] = self.language_hint
         with client.stream(

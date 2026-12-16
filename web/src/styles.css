@@ -1030,8 +1030,32 @@ h1, h2, h3, h4, p {
     }
 }
 
-.route-view {
-    animation: fade-up var(--speed-page) cubic-bezier(.25, .6, .3, 1);
+@keyframes section-in {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: none; }
+}
+@keyframes section-out {
+    to { opacity: 0; }
+}
+@media (prefers-reduced-motion: no-preference) {
+    .route-view { transition: opacity var(--speed-page) ease-out; }
+    @starting-style {
+        .route-view { opacity: 0; }
+        :root:active-view-transition .route-view { opacity: 1; }
+    }
+    .app-main > .content { view-transition-name: workspace; }
+    ::view-transition { pointer-events: none; }
+    ::view-transition-group(root), ::view-transition-new(root) { animation: none; }
+    ::view-transition-old(root) { display: none; }
+    ::view-transition-group(workspace) { animation-duration: var(--speed-page); }
+    ::view-transition-old(workspace) {
+        animation: section-out 160ms ease-out both;
+        mix-blend-mode: normal;
+    }
+    ::view-transition-new(workspace) {
+        animation: section-in var(--speed-page) cubic-bezier(.2,.7,.25,1) both;
+        mix-blend-mode: normal;
+    }
 }
 
 /* Motion is interruptible and optional: with reduced motion everything

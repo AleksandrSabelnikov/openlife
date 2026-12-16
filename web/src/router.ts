@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { flushSync } from 'react-dom'
 
 // A tiny history router: pushState/replaceState + popstate, no dependencies.
 
@@ -15,9 +16,24 @@ export function usePath(): string {
 
 export function navigate(path: string, replace = false) {
   if (getPath() === path) return
+  const section = path.split('?')[0]
+  const animate = !replace && section !== location.pathname &&
+    /^\/app(?:\/|$)/.test(section) && /^\/app(?:\/|$)/.test(location.pathname) &&
+    typeof document.startViewTransition === 'function' && matchMedia('(prefers-reduced-motion: no-preference)').matches
   if (replace) history.replaceState(null, '', path)
   else history.pushState(null, '', path)
-  window.dispatchEvent(new PopStateEvent('popstate'))
+  const notify = () => window.dispatchEvent(new PopStateEvent('popstate'))
+  if (!animate) {
+    notify()
+    return
+  }
+  const target = getPath()
+  const transition = document.startViewTransition(() => {
+    // A second click or Back may have changed the destination during capture.
+    if (getPath() === target) flushSync(notify)
+  })
+  // Superseded transitions reject ready even though navigation still succeeds.
+  void transition.ready.catch(() => {})
 }
 
 export function match(pattern: string, path: string): Record<string, string> | null {

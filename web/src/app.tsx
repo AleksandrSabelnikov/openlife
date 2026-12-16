@@ -151,7 +151,7 @@ export function App() {
   const wide = cleanPath === '/app' || cleanPath === '/app/day' || cleanPath === '/app/ask' || cleanPath === '/app/settings' || cleanPath === '/app/tasks' || cleanPath === '/app/favorites' || cleanPath.startsWith('/app/conversations') || cleanPath.startsWith('/app/upload')
   const conversationMatch = match('/app/conversations/:id', cleanPath)
   page =
-    cleanPath === '/' || cleanPath === '/app' ? <HomePage onFiles={startUpload} token={token} />
+    cleanPath === '/' || cleanPath === '/app' ? <HomePage key={token} name={profile?.name} onFiles={startUpload} token={token} />
     : cleanPath === '/app/conversations' ? <ConversationsPage token={token} />
     : cleanPath === '/app/tasks' ? <TasksPage token={token} />
     : cleanPath === '/app/day' ? <DayPage key={path} token={token} />

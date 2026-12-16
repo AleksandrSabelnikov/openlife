@@ -1,3 +1,23 @@
+.dash-intro h1 { overflow-wrap:anywhere; }
+.home-recap, .home-recap span:last-child, .home-plan .recent-heading a, .reminder-date {
+    display:flex; align-items:center; gap:.4rem;
+}
+.home-recap { flex-wrap:wrap; gap:.4rem 1rem; width:fit-content; margin-bottom:.45rem; line-height:1.45; }
+.home-recap span:last-child { font-size:.86rem; font-weight:550; }
+.home-plan { margin-bottom:2rem; }
+.home-reminder {
+    display:grid; grid-template-columns: minmax(10rem,23%) minmax(0,1fr);
+    gap:1rem; align-items:baseline; padding:.9rem 0; border-bottom:1px solid var(--line); overflow-wrap:anywhere;
+}
+.reminder-date { font-size:.86rem; }
+.reminder-date svg { flex:none; }
+.reminder-body strong { font-weight:540; line-height:1.45; }
+.reminder-body small { display:block; font-size:.83rem; color:var(--muted); margin-top:.3rem; }
+.home-reminder:hover strong, .home-recap:hover span:last-child { text-decoration:underline; text-underline-offset:.2rem; }
+@media(max-width:600px) {
+    .home-reminder { grid-template-columns:minmax(0,1fr); gap:.4rem; }
+    .home-recap { font-size:.93rem; }
+}
 .home-capture {
     position: relative;
     isolation: isolate;

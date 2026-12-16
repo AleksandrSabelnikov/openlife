@@ -5,7 +5,8 @@ import {Icon} from '../../icons'
 import {navigate} from '../../router'
 import {ArrowRight, AudioLines, Timer} from 'lucide-react'
 import {ConversationList} from './ConversationList'
-import {StatsSkeleton} from '../../motion/Skeleton'
+import {BriefingSkeleton, StatsSkeleton} from '../../motion/Skeleton'
+import {greeting, Recap, Reminders, useBriefing} from './Briefing'
 import {fmtDurH} from './ConversationCard'
 import './home.css'
 
@@ -86,13 +87,14 @@ function PixelWave() {
     return <canvas className="home-wave" ref={ref} aria-hidden="true"/>
 }
 
-export function HomePage({token, onFiles}: {
-    token: string; onFiles: (files: File[]) => void
+export function HomePage({token, onFiles, name}: {
+    token: string; onFiles: (files: File[]) => void; name?:string|null
 }) {
     const picker = useRef<HTMLInputElement>(null)
     const [drag, setDrag] = useState(false)
     const [stats, setStats] = useState<{count: number; audio_seconds: number} | null>()
     const [version, refreshList] = useState(0)
+    const brief = useBriefing(token,version)
 
     useEffect(() => {
         let depth = 0
@@ -147,7 +149,9 @@ export function HomePage({token, onFiles}: {
 
     return <>
         <div className="page-intro dash-intro">
-            <h1>Мои разговоры</h1>
+            <h1>{brief && (brief.conversations || brief.reminders.length || stats?.count)
+                ? greeting(brief.hour,name) : 'Мои разговоры'}</h1>
+            {!!brief?.conversations && <Recap data={brief}/>}
             <p className="muted">{stats === undefined ? <StatsSkeleton/> : stats?.count ? <>Записей за последние 30 дней: {stats.count}
                 {stats.audio_seconds > 0 && <span className="home-duration"><Timer size={15}/>{fmtDurH(stats.audio_seconds)} аудио</span>}</>
                 : 'Сохраняйте расшифровки и возвращайтесь к решениям по таймкодам'}</p>
@@ -171,6 +175,7 @@ export function HomePage({token, onFiles}: {
             </div>
             <PixelWave/>
         </section>
+        {brief === undefined ? <BriefingSkeleton/> : !!brief?.reminders.length && <Reminders data={brief}/>}
         <section className="home-recent" aria-labelledby="recent-heading">
             <div className="recent-heading">
                 <h2 id="recent-heading">Недавние разговоры</h2>

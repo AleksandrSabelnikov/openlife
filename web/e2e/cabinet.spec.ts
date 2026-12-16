@@ -28,6 +28,13 @@ async function fixture(page: Page) {
     '/v1/auth/logout-all': {status:'logged_out'},
     '/v2/devices': [], '/v2/notifications': {items:[], unread:0},
     '/v2/stats/conversations': {count:125, audio_seconds: 98520},
+    '/v2/briefing': {
+      hour:9,day:'2026-03-09',today:'2026-03-10',tomorrow:'2026-03-11',conversations:4,decisions:2,
+      reminders:[
+        {id:'a',recording_id:id,title:'Планёрка',description:'Согласовать макеты афиши',deadline:'2026-03-10',start:42,priority:'high'},
+        {id:'b',recording_id:id,title:'Открытие выставки',description:'Передать материалы в печать',assignee:'Анна',deadline:'2026-03-11',start:81,priority:'normal'},
+      ],
+    },
     '/v2/conversations': [
       {...record, id:'exhibition', recorded_at:'2026-03-13T11:30:00Z', title:'Открытие выставки', speakers:2, tasks:3, duration_seconds:1265, bookmarked:true},
       {...record, id:'design', recorded_at:'2026-03-12T08:15:00Z', title:'Обсуждение макетов', speakers:3, tasks:2, duration_seconds:2330},
@@ -378,9 +385,12 @@ for (const width of [390, 1280]) {
     await page.goto(origin+'/app')
     await expect(page.getByText('Записей за последние 30 дней: 125', {exact:false})).toBeVisible()
     expect(calls.filter(s => s === '/v2/stats/conversations')).toHaveLength(1)
-    await expect(page.getByRole('link',{name:'Открытие выставки'})).toBeVisible()
+    await expect(page.getByRole('link',{name:'Открытие выставки',exact:true})).toBeVisible()
     expect(calls.filter(s => s === '/v2/conversations')).toHaveLength(1)
     await expect(page.getByText('27 ч 22 мин аудио')).toBeVisible()
+    await expect(page.getByRole('heading',{name:'Доброе утро, Алексей'})).toBeVisible()
+    await expect(page.getByRole('link',{name:/Вчера · 4 разговора · 2 решения/})).toHaveAttribute('href','/app/day?date=2026-03-09&view=digest')
+    await expect(page.getByRole('link',{name:/Сегодня Согласовать макеты афиши/})).toHaveAttribute('href',`/app/conversations/${id}?tab=transcript&t=42`)
     await inspect('home')
     await page.getByRole('button',{name:'В избранное: План команды'}).click()
     await expect(page.getByRole('button',{name:'Убрать из избранного: План команды'})).toBeVisible()

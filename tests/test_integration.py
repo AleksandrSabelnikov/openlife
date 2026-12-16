@@ -75,6 +75,75 @@ def upload(client, auth, media, key=None, **headers):
     )
 
 
+def test_briefing_local_day_and_priorities(monkeypatch):
+    from datetime import UTC, datetime
+
+    from openlife import api_product
+
+    instant = datetime(2026, 3, 10, 23, 30, tzinfo=UTC)
+    monkeypatch.setattr(api_product, "now", lambda: instant)
+    client = TestClient(api.app)
+    auth, _ = account(client)
+    stranger, _ = account(client)
+    uid = UUID(client.get("/api/v1/settings/profile", headers=auth).json()["id"])
+    rid = uuid4()
+    today = instant.date() + timedelta(days=1)
+    with Session(engine()) as db, db.begin():
+        rec = Recording(
+            id=rid,
+            user_id=uid,
+            request_key=rid.hex,
+            sha256=rid.hex * 2,
+            size_bytes=1,
+            recorded_at=instant - timedelta(hours=6),
+            status="ready",
+            title="Планёрка",
+        )
+        db.add(rec)
+        db.flush()
+        db.add(default_workspace(rec))
+        db.add(Transcript(recording_id=rid, user_id=uid, language="ru", provider="fixture"))
+        db.flush()
+        for i, (state, offset, priority) in enumerate(
+            [
+                ("suggested", -3, "high"),
+                ("done", -2, "high"),
+                ("accepted", None, "high"),
+                ("accepted", 1, "normal"),
+                ("in_progress", 0, "normal"),
+                ("accepted", -1, "normal"),
+            ]
+        ):
+            sid = uuid4()
+            db.add(
+                TranscriptSegment(
+                    id=sid, user_id=uid, recording_id=rid, position=i, start=i, end=i + 1, text="Текст"
+                )
+            )
+            db.flush()
+            db.add(
+                Task(
+                    user_id=uid,
+                    segment_id=sid,
+                    status=state,
+                    priority=priority,
+                    description=str(i),
+                    deadline=today + timedelta(days=offset) if offset is not None else None,
+                )
+            )
+    path = "/api/v2/briefing?tz=Europe/Moscow"
+    morning = client.get(path, headers=auth).json()
+    assert morning["today"] == "2026-03-11" and morning["day"] == "2026-03-10"
+    assert morning["conversations"] == 1 and morning["more"]
+    assert [r["start"] for r in morning["reminders"]] == [5, 4, 3]
+    other = client.get(path, headers=stranger).json()
+    assert not other["reminders"] and not other["conversations"]
+    evening = client.get("/api/v2/briefing?tz=UTC", headers=auth).json()
+    assert evening["day"] == evening["today"] == "2026-03-10"
+    assert [r["start"] for r in evening["reminders"]] == [5, 4, 2]
+    assert client.get("/api/v2/briefing?tz=Invalid/Zone", headers=auth).status_code == 422
+
+
 def test_task_board_filters_and_workspace_version(monkeypatch):
     client = TestClient(api.app)
     auth, _ = account(client)

@@ -15,7 +15,7 @@ import httpx
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import AwareDatetime, BaseModel, Field
-from sqlalchemy import delete, func, literal_column, select, update
+from sqlalchemy import case, delete, func, literal_column, select, update
 
 from .api_activity import owned_activity
 from .auth import DB, Owner
@@ -439,6 +439,87 @@ async def day_focus(
     if points != await asyncio.to_thread(snapshot):
         raise HTTPException(409, "day_changed")
     return {"ids": selected}
+
+
+@router.get("/briefing")
+def briefing(user: Owner, session: DB, tz: str = "UTC"):
+    """Local calendar summary and at most three actionable reminders, without a model call."""
+    try:
+        local = now().astimezone(ZoneInfo(tz))
+    except (ValueError, KeyError):
+        raise HTTPException(422, "invalid_timezone") from None
+    today = local.date()
+    tomorrow = today + timedelta(days=1)
+    day = today - timedelta(days=1) if local.hour < 12 else today
+    start, stop = tz_bounds(day, tz)
+    scope = (
+        Recording.user_id == user,
+        Recording.status == "ready",
+        Recording.recorded_at >= start,
+        Recording.recorded_at < min(stop, local),
+    )
+    count = session.scalar(select(func.count()).select_from(Recording).where(*scope))
+    decisions = session.scalar(
+        select(func.count())
+        .select_from(Insight)
+        .join(TranscriptSegment, TranscriptSegment.id == Insight.segment_id)
+        .join(Recording, Recording.id == TranscriptSegment.recording_id)
+        .where(
+            *scope,
+            TranscriptSegment.user_id == user,
+            Insight.user_id == user,
+            Insight.kind.in_(("decision", "agreement")),
+            Insight.polarity == "stated",
+        )
+    )
+    urgent = case(
+        (Task.deadline < today, 0),
+        (Task.deadline == today, 1),
+        (Task.deadline == tomorrow, 2),
+        else_=3,
+    )
+    rows = (
+        session.execute(
+            select(
+                Task.id,
+                Task.description,
+                Task.assignee,
+                Task.deadline,
+                Task.priority,
+                Recording.id.label("recording_id"),
+                Recording.title,
+                TranscriptSegment.start,
+            )
+            .select_from(Task)
+            .join(TranscriptSegment, TranscriptSegment.id == Task.segment_id)
+            .join(Recording, Recording.id == TranscriptSegment.recording_id)
+            .join(Meeting, Meeting.recording_id == Recording.id)
+            .where(
+                Task.user_id == user,
+                TranscriptSegment.user_id == user,
+                Meeting.user_id == user,
+                Recording.user_id == user,
+                Meeting.archived.is_(False),
+                Recording.status == "ready",
+                Task.status.in_(("accepted", "in_progress")),
+                (Task.deadline <= tomorrow) | (Task.priority == "high"),
+            )
+            .order_by(urgent, (Task.priority == "high").desc(), Task.deadline.asc().nulls_last(), Task.id)
+            .limit(4)
+        )
+        .mappings()
+        .all()
+    )
+    return {
+        "today": today,
+        "tomorrow": tomorrow,
+        "day": day,
+        "hour": local.hour,
+        "conversations": count,
+        "decisions": decisions,
+        "reminders": [dict(row) for row in rows[:3]],
+        "more": len(rows) > 3,
+    }
 
 
 @router.get("/stats/conversations")

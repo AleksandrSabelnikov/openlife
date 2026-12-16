@@ -109,6 +109,7 @@ function Page({path}: {path:string}) {
                 <div className="home-capture sk-block"><Bar w="39%" h={28}/><Bar w="54%"/>
                     <div className="home-actions"><Bar w={185} h={46} round={26}/><Bar w={220} h={46} round={26}/></div>
                 </div>
+                <BriefingSkeleton/>
                 <div className="recent-heading"><Bar w="41%" h={20}/><Bar w="16%"/></div>
                 <Rows layout="conversations" count={4}/></>
         case '/app/conversations':
@@ -162,6 +163,13 @@ function Page({path}: {path:string}) {
 export function PageSkeleton({path}: {path:string}) {
     return <div role="status" aria-label="Загрузка раздела" className="sk-load">
         <div aria-hidden="true"><Page path={path}/></div>
+    </div>
+}
+
+export function BriefingSkeleton() {
+    return <div className="home-plan sk-load" role="status" aria-label="Загрузка приоритетов">
+        <div className="recent-heading"><Bar w="32%" h={20}/><Bar w="16%"/></div>
+        <div className="home-reminder"><Bar w="5rem"/><Lines widths={['72%','43%']}/></div>
     </div>
 }
 

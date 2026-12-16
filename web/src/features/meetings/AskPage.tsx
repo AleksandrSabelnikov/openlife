@@ -4,9 +4,9 @@ import {chatEvents, fmtClock, v2, type Conversation, type Source} from '../../ap
 import './ask.css'
 
 type Claim = {text: string; source: Source; title?: string; recorded_at?: string}
-type Result = {kind:'grounded'|'insufficient'|'unavailable'; claims:Claim[]; reason?:string}
+type Result = {kind:'grounded'|'insufficient'|'unavailable'; claims:Claim[]; reason?:string; answer?:string}
 type Overview = {message:string; links?:{href:string; label:string}[]}
-type Turn = {question:string; period:string; result?:Result; overview?:Overview; error?:string}
+type Turn = {question:string; period:string; model?:string; result?:Result; overview?:Overview; error?:string}
 type ChatConfig = {allowed:boolean; models:string[]}
 const examples = ['О чём договорились?', 'Что нужно отправить?', 'Какие сроки обсуждали?']
 
@@ -75,15 +75,18 @@ const Reply = memo(function Reply({turn}: {turn:Turn}) {
     if (result.kind === 'unavailable') return <StreamedReply message={result.reason === 'processing_consent_required'
         ? 'Проверьте разрешения на обработку в настройках' : 'Модель недоступна — попробуйте поиск без AI'}/>
     if (result.kind === 'insufficient') return <StreamedReply message="Не нашёл ответа в вашей памяти. Попробуйте назвать тему или подтвердите свои реплики в расшифровке" links={[{href:'/app/conversations', label:'Открыть разговоры'}]}/>
-    return <StreamedReply claims={result.claims}/>
+    return <StreamedReply message={result.answer} claims={result.claims}/>
 })
 
 function range(period:string) {
     if (period === 'all') return {}
-    const start = period.includes('-') ? new Date(`${period}T00:00`) : new Date()
+    const [day, unit] = period.split(':')
+    const start = day.includes('-') ? new Date(`${day}T00:00`) : new Date()
     start.setHours(0,0,0,0)
     const end = new Date(start)
     end.setDate(end.getDate()+1)
+    if (unit === 'week') start.setDate(start.getDate() - (start.getDay()+6)%7)
+    if (unit === 'month') start.setDate(1)
     if (!period.includes('-')) start.setDate(start.getDate()-Number(period)+1)
     return {since:start.toISOString(), until:end.toISOString()}
 }
@@ -149,7 +152,10 @@ export default function AskPage({token}: {token:string}) {
     const day = /^\d{4}-\d\d-\d\d$/.test(raw) && new Date(`${raw}T12:00`).toLocaleDateString('sv-SE') === raw ? raw : ''
     const periods:Record<string,string> = {all:'За всё время', '1':'Сегодня', '7':'За 7 дней', '30':'За 30 дней'}
     if (day) periods[day] = new Date(`${day}T12:00`).toLocaleDateString('ru-RU')
-    const [period, setPeriod] = useState(day || 'all')
+    const unit = new URLSearchParams(location.search).get('period')
+    const initial = day && (unit === 'week' || unit === 'month') ? `${day}:${unit}` : day
+    if (initial !== day) periods[initial] = `${unit === 'week' ? 'С начала недели' : 'С начала месяца'} по ${periods[day]}`
+    const [period, setPeriod] = useState(initial || 'all')
     const [query, setQuery] = useState('')
     const [config, setConfig] = useState<ChatConfig>()
     const [model, setModel] = useState('')
@@ -195,7 +201,7 @@ export default function AskPage({token}: {token:string}) {
         const c = new AbortController()
         request.current = c
         setBusy(true)
-        const turn = {question, period:periods[period]}
+        const turn = {question, period:periods[period], model}
         setTurns(prev => [...prev, turn])
         setQuery('')
         field.current?.focus({preventScroll:true})
@@ -206,14 +212,31 @@ export default function AskPage({token}: {token:string}) {
                 update({overview:local})
                 return
             }
-            const body = {query:question, mode:model ? 'llm' : 'extractive', model:model || undefined, limit:8, ...range(period)}
+            const previous = turns.at(-1)
+            const followUp = /^(а |и |тогда |когда именно|кто именно|что ещё|подробнее|уточни)|(?:^|\s)(?:это|этого)(?:$|[\s?,.!])/iu.test(question)
+            const context = followUp && previous?.period === turn.period && previous.model === model && previous.result?.kind === 'grounded'
+                ? turns.slice(-2).filter(t => t.period === turn.period && t.model === model && t.result?.kind === 'grounded').map(t => t.question) : []
+            const bounds = range(period)
+            const relative = question.toLowerCase().match(/(?:^|\s)(позавчера|вчера|сегодня)(?=$|[\s?,.!])/u)
+            if (relative) {
+                const d = new Date()
+                d.setDate(d.getDate() - ['сегодня','вчера','позавчера'].indexOf(relative[1]))
+                const requested = range(d.toLocaleDateString('sv-SE'))
+                if (bounds.since && (requested.since! < bounds.since || requested.until! > bounds.until!)) {
+                    update({overview:{message:'Эта дата вне выбранного периода',links:[]}})
+                    return
+                }
+                Object.assign(bounds, requested)
+            }
+            const body = {query:question, mode:model ? 'llm' : 'extractive', model:model || undefined, limit:8,
+                ...(context.length ? {previous_questions:context} : {}), ...bounds}
             const claims: Claim[] = []
             let answered = false
             for await (const {event,data} of chatEvents(token,body,c.signal)) {
                 if (event === 'error') throw new Error('chat_error')
                 if (event === 'citation') {
                     claims.push(data as Claim)
-                    update({result:{kind:'grounded',claims:[...claims]}})
+                    if (!model) update({result:{kind:'grounded',claims:[...claims]}})
                 }
                 if (event === 'answer') {
                     update({result:data as Result})

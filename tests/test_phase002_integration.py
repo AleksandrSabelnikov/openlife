@@ -96,9 +96,38 @@ def test_ask_across_confirmed_conversations(monkeypatch):
     hits = client.post("/api/v2/chat", headers=auth, json=body).json()["claims"]
     assert {hit["title"] for hit in hits[:2]} == {"Встреча 0", "Встреча 1"}
     assert all(hit["recorded_at"] and "секретная" not in hit["text"] for hit in hits)
+    follow = {"query": "А подробнее?", "previous_questions": [body["query"]], "mode": "extractive"}
+    assert client.post("/api/v2/chat", headers=auth, json=follow).json()["kind"] == "grounded"
+    assert client.post("/api/v2/chat", headers=other, json=follow).json()["kind"] == "insufficient"
+    url = "/api/v2/day?date=2026-03-02&digest=true&period="
+    month = client.get(url + "month", headers=auth).json()
+    assert month["stats"]["conversations"] == 2
+    assert {"word": "выставку", "count": 2} in month["themes"]
+    assert "секретная" not in str(month["themes"])
+    assert client.get(url + "week", headers=auth).json()["stats"]["conversations"] == 1
+    assert client.get(url + "month", headers=other).json()["themes"] == []
     body["until"] = (start + timedelta(days=1)).isoformat()
     hits = client.post("/api/v2/chat", headers=auth, json=body).json()["claims"]
     assert {hit["title"] for hit in hits} == {"Встреча 0"}
+
+
+def test_voice_consent_is_personal_and_revocable(monkeypatch):
+    from openlife import voice
+
+    client = TestClient(api.app)
+    owner, _ = account(client)
+    other, _ = account(client)
+    monkeypatch.setattr(settings(), "diarization_embedding", "fixture")
+    monkeypatch.setattr(voice, "enroll", lambda data: ("model", b"sample"))
+    url = "/api/v2/voice"
+    headers = {**owner, "X-Voice-Consent": "enroll-v1"}
+    assert client.put(url, headers=headers, content=b"sample").status_code == 403
+    consent(client, owner)
+    assert client.put(url, headers=owner, content=b"sample").status_code == 403
+    assert client.put(url, headers=headers, content=b"sample").json() == {"available": True, "enrolled": True}
+    assert not client.delete(url, headers=other).json()["enrolled"]
+    assert client.get(url, headers=owner).json()["enrolled"]
+    assert not client.delete(url, headers=owner).json()["enrolled"]
 
 
 def test_chat_model_allowlist_and_consent(monkeypatch):

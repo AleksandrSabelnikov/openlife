@@ -1,5 +1,6 @@
 import {useEffect, useRef, useState} from 'react'
-import {json, request} from '../../api'
+import {json, request, v2} from '../../api'
+import {navigate} from '../../router'
 import {Icon} from '../../icons'
 import {ease} from '../../soundText'
 
@@ -7,18 +8,27 @@ export function Welcome({token, done}: { token?: string; done: () => void }) {
     const dialog = useRef<HTMLDialogElement>(null)
     const [busy, setBusy] = useState(false)
     const [error, setError] = useState(false)
+    const [voice, setVoice] = useState(false)
+    useEffect(() => {
+        if (!token) return
+        const c = new AbortController()
+        void v2<{available:boolean; enrolled:boolean}>(token, '/voice', {signal:c.signal})
+            .then(s => setVoice(s.available && !s.enrolled)).catch(() => {})
+        return () => c.abort()
+    }, [token])
     useEffect(() => {
         const el = dialog.current!
         el.showModal()
         return () => el.close()
     }, [])
 
-    async function finish() {
+    async function finish(setupVoice = false) {
         if (busy) return
         setBusy(true)
         try {
             if (token) await request('/settings/onboarding', token, json('PUT', {step: 4}))
             done()
+            if (setupVoice) navigate('/app/settings?section=voice')
         } catch {
             setError(true)
             setBusy(false)
@@ -42,6 +52,7 @@ export function Welcome({token, done}: { token?: string; done: () => void }) {
             {error && <p role="alert">Не удалось сохранить выбор — попробуйте ещё раз</p>}
             <div className="welcome-actions">
                 <button className="solid" disabled={busy} onClick={() => void finish()}>Открыть кабинет</button>
+                {voice && <button disabled={busy} onClick={() => void finish(true)}>Настроить распознавание моего голоса</button>}
             </div>
         </div>
     </dialog>

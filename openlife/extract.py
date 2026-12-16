@@ -7,6 +7,10 @@ TASK = re.compile(
     re.IGNORECASE,
 )
 ENTITY = re.compile(r"(?<![\w@])([@#][\w-]{2,64})")
+PROMISE = re.compile(
+    r"^(?:я\s+)?(?:обещаю|обязуюсь|отправлю|подготовлю|сделаю|проверю|позвоню|пришлю|согласую)\s+",
+    re.IGNORECASE,
+)
 SENTENCE_BOUNDARY = re.compile(
     r"(?<!\bMr\.)(?<!\bMrs\.)(?<!\bMs\.)(?<!\bDr\.)(?<!\bProf\.)(?<=[.!?])\s+",
     re.IGNORECASE,
@@ -25,6 +29,11 @@ def extract(text: str) -> Excerpt:
     clean = " ".join(text.split())
     first = SENTENCE_BOUNDARY.split(clean, maxsplit=1)[0][:600]
     task = TASK.search(clean)
+    promise = next(
+        (s for s in SENTENCE_BOUNDARY.split(clean) if PROMISE.match(s) and not s.endswith("?")), None
+    )
     return Excerpt(
-        first, task[1].strip()[:600] if task else None, tuple(dict.fromkeys(ENTITY.findall(clean)))
+        first,
+        task[1].strip()[:600] if task else promise[:600] if promise else None,
+        tuple(dict.fromkeys(ENTITY.findall(clean))),
     )

@@ -185,7 +185,7 @@ def conversation(session, user, record_id: UUID, *, max_segments=500):
     if not rec or not item:
         return None
     names = {
-        row.label: row.display_name
+        row.label: row.display_name or ("Возможно, вы" if row.owner_hint else None)
         for row in session.scalars(
             select(Speaker).where(Speaker.recording_id == record_id, Speaker.user_id == user)
         )

@@ -119,6 +119,20 @@ def test_remote_whisper_accepts_only_pinned_tailnet_transcription_routes():
             asr_url(unsafe)
 
 
+def test_chat_suppresses_summary_when_evidence_is_incomplete():
+    from openlife.chat import verified_response
+
+    source = Source(recording_id=uuid4(), segment_id=uuid4(), start=1, end=2, quote="Встреча в 10 утра.")
+    item = {"id": 1, "quote": source.quote}
+    for answer, items in [
+        ("Встреча в 11 утра", [item]),
+        ("Встреча в 10 утра", [item, {"id": 2, "quote": source.quote}]),
+    ]:
+        raw = json.dumps({"answer": answer, "items": items})
+        claims, summary = verified_response(raw, [source], "Когда встреча?")
+        assert len(claims) == 1 and summary is None
+
+
 def test_verified_chat_rejects_fabrications_instructions_and_unknown_ids():
     first = Source(
         recording_id=uuid4(), segment_id=uuid4(), start=0, end=3, quote="The library meeting is on Monday."

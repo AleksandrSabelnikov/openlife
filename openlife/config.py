@@ -45,6 +45,7 @@ class Settings(BaseSettings):
     allow_registration: bool = True
     test_auth: bool = False  # Disposable test stacks only; never enable on a public server.
     remote_asr_url: str | None = None
+    groq_asr_key: SecretStr | None = None
     remote_asr_chunk_seconds: int = Field(90, ge=0, le=600)
     remote_asr_parallel_chunks: int = Field(2, ge=1, le=2)
     remote_asr_beam_size: int = Field(1, ge=1, le=5)
@@ -109,9 +110,12 @@ class Settings(BaseSettings):
         if self.test_auth and httpx.URL(self.public_url).host not in {"localhost", "127.0.0.1", "::1"}:
             raise ValueError("OPENLIFE_TEST_AUTH is only for local disposable installations")
         if self.remote_asr_url:
-            from .remote_asr import asr_url
+            from .remote_asr import GROQ_URL, asr_url
 
             asr_url(self.remote_asr_url, self.private_provider_ips)
+            if self.remote_asr_url == GROQ_URL and not self.groq_asr_key:
+                if (self.llm_url or "").rstrip("/") != "https://api.groq.com/openai/v1" or not self.llm_key:
+                    raise ValueError("Groq ASR requires a Groq key")
         if self.embedding_model and not self.compatible_url:
             raise ValueError("compatible embedding provider requires OPENLIFE_COMPATIBLE_URL")
         if self.llm_mode != "off" and not self.llm_model:

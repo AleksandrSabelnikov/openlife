@@ -118,6 +118,7 @@ export function FreeUsage({token}: { token: string }) {
         {u?.mode === 'cloud' && <Counters u={u}/>}
         {consent?.external_consent_scope && <>
             {!!consent.models?.length && <p className="muted small">Модели для вопросов по памяти: {consent.models.join(', ')}</p>}
+            <p className="muted small">При уточнении ответа модель получит до двух предыдущих вопросов из этого диалога и выбранные фрагменты подтверждённых реплик</p>
             {!privacy?.accepted ? <>
                 <p>Сначала разрешите обработку записей в OpenLife</p>
                 <p className="muted small">Сервер будет обрабатывать и хранить аудио в течение {privacy?.retention_days} дней

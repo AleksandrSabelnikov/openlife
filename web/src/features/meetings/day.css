@@ -12,7 +12,7 @@
 .day-switch, .digest-actions, .digest-actions button, .day-digest a {
     display: flex; align-items: center; gap: .5rem;
 }
-.day-switch { border-bottom: 1px solid var(--line); margin-bottom: 1rem; gap: 1.5rem; }
+.day-switch { flex-wrap:wrap; border-bottom: 1px solid var(--line); margin-bottom: 1rem; gap: .3rem 1rem; }
 .day-switch button { padding-inline: 0; border-radius: 0; border-bottom: 2px solid transparent; color: var(--muted); }
 .day-switch [aria-pressed=true] { border-color: var(--ink); color: var(--ink); }
 .day-switch a { margin-left: auto; font-size: .88rem; }

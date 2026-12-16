@@ -10,7 +10,8 @@ function details(p: Point) {
     return [TASK_STATUS[p.status], p.assignee, due && `до ${due}`].filter(Boolean).join(' · ')
 }
 
-export function DayDigest({items, conversations, date, tz, token, truncated, aiAllowed}: {
+export function DayDigest({items, conversations, date, tz, token, truncated, aiAllowed, period, heading, span}: {
+    period:string; heading:string; span:string
     items: Point[]; conversations: Conversation[]; date: string; tz: string; token: string
     truncated?: boolean; aiAllowed?: boolean
 }) {
@@ -33,11 +34,11 @@ export function DayDigest({items, conversations, date, tz, token, truncated, aiA
     const visible = groups.filter(([,points]) => points.length)
     const source = (p: Point) => `${titles.get(p.recording_id)} · ${fmtClock(p.start)}`
     async function copy() {
-        const heading = `Итоги дня · ${new Date(`${date}T12:00`).toLocaleDateString('ru-RU')}`
+        const title = `${heading} · ${span || new Date(`${date}T12:00`).toLocaleDateString('ru-RU')}`
         const sections = visible.map(([name, points]) => [name, ...points.map(p =>
             `— ${[p.label, details(p), source(p)].filter(Boolean).join(' · ')}`)].join('\n'))
         try {
-            await navigator.clipboard.writeText([heading, truncated && 'Неполная сводка', ...sections].filter(Boolean).join('\n\n'))
+            await navigator.clipboard.writeText([title, truncated && 'Неполная сводка', ...sections].filter(Boolean).join('\n\n'))
             setCopied(true)
             setNotice('')
         } catch { setNotice('Браузер не разрешил копирование') }
@@ -49,6 +50,7 @@ export function DayDigest({items, conversations, date, tz, token, truncated, aiA
         setNotice('')
         try {
             const params = new URLSearchParams({date, tz})
+            if (period !== 'day') params.set('period',period)
             const {ids} = await v2<{ids:string[]}>(token, `/day/focus?${params}`, {method:'POST', signal:c.signal})
             if (!ids.length) setNotice('AI не выделил главные пункты')
             else if (ids.some(id => !items.some(p => p.id === id))) setNotice('Данные изменились — обновите страницу')
@@ -67,7 +69,7 @@ export function DayDigest({items, conversations, date, tz, token, truncated, aiA
         </div>
         {aiAllowed && !focus && <small>По кнопке AI получит формулировки и статусы пунктов сводки</small>}
         {notice && <p role="status">{notice}</p>}
-        {truncated && <p>Показаны до 100 поручений и 100 решений и вопросов за день</p>}
+        {truncated && <p>Показаны до 100 поручений и 100 решений и вопросов за выбранный период</p>}
         {visible.map(([name, points]) => <section key={name}>
             <h2>{name} <span>{points.length}</span></h2>
             {points.map(p => <div key={`${p.kind}-${p.id}`}>

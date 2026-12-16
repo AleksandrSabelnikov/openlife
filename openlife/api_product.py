@@ -7,7 +7,7 @@ import secrets
 from collections import Counter
 from contextlib import suppress
 from datetime import date, datetime, time, timedelta
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
@@ -20,7 +20,7 @@ from sqlalchemy import func, literal_column, select, update
 from .api_activity import owned_activity
 from .auth import DB, Owner
 from .config import settings
-from .llm import authorization, endpoint
+from .llm import ProviderError, authorization, endpoint
 from .memory_v2 import hybrid, terms
 from .models import (
     Bookmark,
@@ -50,6 +50,18 @@ def tz_bounds(day: date, tz_name: str) -> tuple[datetime, datetime]:
         raise HTTPException(422, "invalid_timezone") from None
     start = datetime.combine(day, time.min, tzinfo=zone)
     return start, start + timedelta(days=1)
+
+
+Period = Literal["day", "week", "month"]
+
+
+def period_bounds(day: date, tz_name: str, period: Period):
+    start, stop = tz_bounds(day, tz_name)
+    if period == "week":
+        start -= timedelta(days=start.weekday())
+    elif period == "month":
+        start = start.replace(day=1)
+    return start, stop
 
 
 def owned_record(session, user, recording_id) -> Recording:
@@ -170,8 +182,9 @@ def day(
     tz: str = "UTC",
     highlights: bool = False,
     digest: bool = False,
+    period: Period = "day",
 ):
-    start, stop = tz_bounds(date_value, tz)
+    start, stop = period_bounds(date_value, tz, period)
     stmt = select(Recording).where(
         Recording.user_id == user, Recording.recorded_at >= start, Recording.recorded_at < stop
     )
@@ -227,6 +240,7 @@ def day(
         "date": date_value.isoformat(),
         "timezone": tz,
         **(day_digest(session, user, ids) if digest else {}),
+        **({"themes": recurring_themes(session, user, ids)} if digest and period != "day" else {}),
         **({"highlights": day_highlights(session, user, ids) if ids else []} if highlights else {}),
         "stats": {
             "conversations": len(records),
@@ -250,6 +264,59 @@ def day(
     }
 
 
+def recurring_themes(session, user, ids):
+    from .memory_v2 import INJECTION, terms
+    from .models import Memory
+
+    if len(ids) < 2:
+        return []
+    rows = session.execute(
+        select(TranscriptSegment.recording_id, TranscriptSegment.text)
+        .join(Memory, Memory.segment_id == TranscriptSegment.id)
+        .where(
+            Memory.user_id == user,
+            Memory.evidence == "asr_excerpt",
+            TranscriptSegment.user_id == user,
+            TranscriptSegment.recording_id.in_(ids),
+        )
+        .order_by(TranscriptSegment.recording_id, TranscriptSegment.position)
+        .limit(3000)
+    )
+    mentions = {}
+    for rid, text in rows:
+        if INJECTION.search(text):
+            continue
+        for word in terms(text):
+            if (
+                len(word) >= 5
+                and word.isalpha()
+                and word
+                not in {
+                    "сегодня",
+                    "завтра",
+                    "нужно",
+                    "будет",
+                    "будем",
+                    "решили",
+                    "договорились",
+                    "чтобы",
+                    "потом",
+                    "только",
+                    "можно",
+                    "давайте",
+                    "очень",
+                    "просто",
+                    "потому",
+                }
+            ):
+                mentions.setdefault(word, set()).add(rid)
+    return [
+        {"word": word, "count": len(records)}
+        for word, records in sorted(mentions.items(), key=lambda pair: (-len(pair[1]), pair[0]))[:6]
+        if len(records) > 1
+    ]
+
+
 def day_digest(session, user, ids):
     from .chat import allowed
 
@@ -269,13 +336,15 @@ def day_digest(session, user, ids):
 
 
 @router.post("/day/focus")
-async def day_focus(user: Owner, date_value: Annotated[date, Query(alias="date")], tz: str = "UTC"):
+async def day_focus(
+    user: Owner, date_value: Annotated[date, Query(alias="date")], tz: str = "UTC", period: Period = "day"
+):
     from sqlalchemy.orm import Session
 
     from .daily_focus import select_focus
     from .db import engine
 
-    start, stop = tz_bounds(date_value, tz)
+    start, stop = period_bounds(date_value, tz, period)
 
     def snapshot():
         with Session(engine()) as session:
@@ -890,15 +959,18 @@ async def admin_models(user: Owner, session: DB):
     cfg = settings()
     probe: dict[str, dict] = {}
     if cfg.remote_asr_url:
-        from .remote_asr import MODEL, asr_url
+        from .remote_asr import GROQ_MODEL, GROQ_URL, MODEL, asr_url, groq_request
 
         try:
             async with httpx.AsyncClient(timeout=5, trust_env=False, follow_redirects=False) as client:
-                res = await client.get(asr_url(cfg.remote_asr_url).copy_with(path="/v1/models"))
-                probe["asr"] = {
-                    "available": res.status_code == 200 and {r["id"] for r in res.json()["data"]} == {MODEL}
-                }
-        except (httpx.HTTPError, KeyError, TypeError, ValueError):
+                groq = cfg.remote_asr_url == GROQ_URL
+                if groq:
+                    res = await client.get(**await asyncio.to_thread(groq_request, "models"))
+                else:
+                    res = await client.get(asr_url(cfg.remote_asr_url).copy_with(path="/v1/models"))
+                ids = {r["id"] for r in res.json()["data"]} if res.status_code == 200 else set()
+                probe["asr"] = {"available": GROQ_MODEL in ids if groq else ids == {MODEL}}
+        except (httpx.HTTPError, KeyError, TypeError, ValueError, ProviderError):
             probe["asr"] = {"available": False}
     if cfg.embedding_provider == "compatible":
         try:

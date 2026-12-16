@@ -1,5 +1,5 @@
 services:
-  worker:
+  worker: &speakers
     image: ${OPENLIFE_SPEAKER_IMAGE:-openlife-speaker-worker:local}
     build:
       context: .
@@ -10,3 +10,4 @@ services:
       OPENLIFE_DIARIZATION_EMBEDDING: /models/speakers/embedding.onnx
     volumes:
       - ${OPENLIFE_SPEAKER_MODELS_DIR:?Specify a directory containing the two speaker models}:/models/speakers:ro
+  api: *speakers

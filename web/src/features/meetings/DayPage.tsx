@@ -17,6 +17,7 @@ type Day = {
     conversations: Conversation[]
     highlights?: Point[]
     digest?: Point[]; truncated?: boolean; ai_allowed?: boolean
+    themes?: {word:string; count:number}[]
     stats: {audio_seconds: number; tasks_confirmed: number; tasks_suggested: number}
 }
 const localDate = (d: Date) => d.toLocaleDateString('sv-SE')
@@ -30,9 +31,16 @@ export default function DayPage({token}: {token: string}) {
     const search = new URLSearchParams(location.search)
     const raw = search.get('date') ?? ''
     const digest = search.get('view') === 'digest'
+    const requested = search.get('period')
+    const period = digest && (requested === 'week' || requested === 'month') ? requested : 'day'
+    const heading = {day:'Итоги дня', week:'Итоги недели', month:'Итоги месяца'}[period]
     const date = /^\d{4}-\d\d-\d\d$/.test(raw) && raw >= '0001-01-01' && raw <= today &&
         localDate(new Date(`${raw}T12:00`)) === raw ? raw : today
     const selected = new Date(`${date}T12:00`)
+    const first = new Date(selected)
+    if (period === 'week') first.setDate(first.getDate() - (first.getDay()+6)%7)
+    if (period === 'month') first.setDate(1)
+    const span = period === 'day' ? '' : `${first.toLocaleDateString('ru-RU')} — ${selected.toLocaleDateString('ru-RU')}`
     const [feed, setFeed] = useState<Day>()
     const [failed, setFailed] = useState(false)
     const [attempt, retry] = useState(0)
@@ -41,16 +49,17 @@ export default function DayPage({token}: {token: string}) {
     useEffect(() => {
         const c = new AbortController()
         const params = new URLSearchParams({date, tz, [digest ? 'digest' : 'highlights']:'true'})
+        if (period !== 'day') params.set('period',period)
         setFailed(false)
         setFeed(undefined)
         void v2<Day>(token, `/day?${params}`, {signal:c.signal}).then(data => {
             if (!c.signal.aborted) setFeed(data)
         }).catch(() => { if (!c.signal.aborted) setFailed(true) })
         return () => c.abort()
-    }, [token, date, tz, attempt, digest])
+    }, [token, date, tz, attempt, digest, period])
 
     function show(value: string) {
-        if (value >= '0001-01-01' && value <= today) navigate(`/app/day?date=${value}${digest ? '&view=digest' : ''}`)
+        if (value >= '0001-01-01' && value <= today) navigate(`/app/day?date=${value}${digest ? `&view=digest&period=${period}` : ''}`)
     }
     function step(delta: number) {
         const next = new Date(selected)
@@ -80,9 +89,17 @@ export default function DayPage({token}: {token: string}) {
                 {date !== today && <button onClick={() => show(today)}>Сегодня</button>}
             </div>
         </div>
+        <div className="day-switch">
+            <button aria-pressed={!digest} onClick={() => navigate(`/app/day?date=${date}`)}>Лента</button>
+            <button aria-pressed={digest && period === 'day'} onClick={() => navigate(`/app/day?date=${date}&view=digest`)}>Итоги дня</button>
+            <button aria-pressed={period === 'week'} onClick={() => navigate(`/app/day?date=${date}&view=digest&period=week`)}>Неделя</button>
+            <button aria-pressed={period === 'month'} onClick={() => navigate(`/app/day?date=${date}&view=digest&period=month`)}>Месяц</button>
+            <a href={`/app/ask?date=${date}&period=${period}`}>Спросить</a>
+        </div>
+        {span && <h2>{heading} · {span}</h2>}
         {failed ? <div role="alert">Не удалось загрузить разговоры <button onClick={() => retry(n => n+1)}>Повторить</button></div>
             : !feed ? <SectionSkeleton layout={digest ? 'digest' : 'day'}/> : !feed.conversations.length ? <div className="empty">
-                <AudioLines size={30}/><h2>За этот день нет записей</h2>
+                <AudioLines size={30}/><h2>{span ? 'За этот период нет записей' : 'За этот день нет записей'}</h2>
                 <button className="solid" onClick={() => navigate('/app/record')}>Начать запись</button>
             </div> : <>
                 <div className="day-summary">
@@ -91,12 +108,9 @@ export default function DayPage({token}: {token: string}) {
                     <span>Принято поручений: {feed.stats.tasks_confirmed}</span>
                     {feed.stats.tasks_suggested > 0 && <span>Предложено: {feed.stats.tasks_suggested}</span>}
                 </div>
-                <div className="day-switch">
-                    <button aria-pressed={!digest} onClick={() => navigate(`/app/day?date=${date}`)}>Лента</button>
-                    <button aria-pressed={digest} onClick={() => navigate(`/app/day?date=${date}&view=digest`)}>Итоги дня</button>
-                    <a href={`/app/ask?date=${date}`}>Спросить</a>
-                </div>
-                {digest ? <DayDigest token={token} date={date} tz={tz} items={feed.digest ?? []}
+                {!!feed.themes?.length && <p className="muted">Повторяются в разговорах: {feed.themes.map(t => `${t.word} (${t.count})`).join(' · ')}</p>}
+                {digest ? <DayDigest key={`${date}-${period}`} token={token} date={date} tz={tz} items={feed.digest ?? []}
+                    period={period} heading={heading} span={span}
                     conversations={feed.conversations} truncated={feed.truncated} aiAllowed={feed.ai_allowed}/> : <>
                 <div className="day-filters">
                     {(Object.keys(filters) as (keyof typeof filters)[]).map(key =>

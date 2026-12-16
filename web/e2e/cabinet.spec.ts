@@ -162,7 +162,8 @@ test('поиск по памяти учитывает локальный ден�
       {text:quote,title:record.title,recorded_at:date,source:{recording_id:id,segment_id:'row',start:2}},
     ]
     const events = claims.map(c => `event: citation\ndata: ${JSON.stringify(c)}\n\n`)
-    events.push(`event: answer\ndata: ${JSON.stringify({kind:'grounded',claims})}\n\n`)
+    const answer = route.request().postDataJSON().mode === 'llm' ? 'План отправят в пятницу' : undefined
+    events.push(`event: answer\ndata: ${JSON.stringify({kind:'grounded',claims,answer})}\n\n`)
     return route.fulfill({contentType:'text/event-stream',body:events.join('')})
   })
   await page.goto(origin+'/app/ask?date=2026-03-10')
@@ -190,6 +191,11 @@ test('поиск по памяти учитывает локальный ден�
   expect(queries[1].model).toBe('second-model')
   expect(queries[1]).not.toHaveProperty('since')
   await expect(page.locator('.ask-quote')).toHaveCount(4)
+  await expect(page.locator('.ask-reply p')).toContainText('План отправят в пятницу')
+  await page.getByLabel('Вопрос по разговорам').fill('А кто именно?')
+  await page.getByLabel('Вопрос по разговорам').press('Enter')
+  await expect(page.locator('.ask-quote')).toHaveCount(6)
+  expect(queries[2].previous_questions).toEqual(['Когда отправить план?'])
   await page.getByRole('link',{name:/План команды/}).last().click()
   await expect(page.locator('.transcript-line.current')).toContainText(quote)
 })

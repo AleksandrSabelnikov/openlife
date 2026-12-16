@@ -1,6 +1,7 @@
 import asyncio
 import json
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -41,9 +42,9 @@ from .models import (
     now,
 )
 from .models_gateway import asr_provider, embedding_provider, vectors
-from .models_v2 import Insight, RemoteASRConsent, Speaker, SpeakerTurn
+from .models_v2 import Insight, RemoteASRConsent, Speaker, SpeakerTurn, VoiceProfile
 from .privacy import can_process
-from .remote_asr import TailnetWhisper, consent_scope
+from .remote_asr import GROQ_URL, TailnetWhisper, consent_scope
 
 
 def process(session: Session, record_id):
@@ -119,6 +120,26 @@ def process_with_task_count(session: Session, record_id):
         activity.sequence += 1
         activity.finished_at = now()
     return record.status, record.error_code, tasks_created
+
+
+def join_continuations(segments):
+    """Keep a split time or place with the utterance that gives it meaning."""
+    result = []
+    for item in segments:
+        prev = result[-1] if result else None
+        if (
+            prev
+            and prev.speaker == item.speaker
+            and -0.05 <= item.start - prev.end <= 0.25
+            and item.end > prev.end
+            and prev.text[-1:].isalnum()
+            and len(prev.text) + len(item.text) < 500
+            and item.text.startswith(("в ", "во ", "на ", "до ", "к ", "после ", "с ", "через "))
+        ):
+            result[-1] = replace(prev, end=item.end, text=f"{prev.text} {item.text}")
+        else:
+            result.append(item)
+    return result
 
 
 def derive(session: Session, record: Recording, run: Attempt) -> int:
@@ -207,6 +228,16 @@ def derive(session: Session, record: Recording, run: Attempt) -> int:
             if segments:
                 run.checkpoint("diarizing")
                 provider_diar, turns, speaker_status = pending.result() if pending else identify()
+        owner_hint = None
+        if turns:
+            from .voice import match_voice
+
+            profile = session.get(VoiceProfile, record.user_id, with_for_update={"read": True})
+            if profile:
+                try:
+                    owner_hint = match_voice(wav, turns, profile)
+                except (ImportError, OSError, ValueError, RuntimeError):
+                    pass
         if meeting is not None:
             meeting.info = {**meeting.info, "speaker_status": speaker_status}
     run.checkpoint("extracting" if segments else "saving")
@@ -221,11 +252,15 @@ def derive(session: Session, record: Recording, run: Attempt) -> int:
     session.flush()
     origin_recording = {"recording_id": record.id, "user_id": record.user_id}
     for label in dict.fromkeys(label for _, _, label in turns):
-        session.add(Speaker(**origin_recording, label=label))
+        session.add(Speaker(**origin_recording, label=label, owner_hint=owner_hint == label))
     session.flush()
     for start, end, label in turns:
         session.add(SpeakerTurn(**origin_recording, label=label, start=start, end=end))
     chunks = []
+    if provider_diar is not None:
+        segments = [replace(s, speaker=speaker_for(s.start, s.end, turns)) for s in segments]
+    if isinstance(asr, TailnetWhisper) and cfg.remote_asr_url == GROQ_URL:
+        segments = join_continuations(segments)
     for position, item in enumerate(segments):
         if position and position % 32 == 0:
             run.checkpoint()
@@ -236,7 +271,7 @@ def derive(session: Session, record: Recording, run: Attempt) -> int:
             start=item.start,
             end=item.end,
             text=item.text,
-            speaker=speaker_for(item.start, item.end, turns) if provider_diar is not None else item.speaker,
+            speaker=item.speaker,
         )
         session.add(segment)
         chunks.append((segment, extract(item.text)))
@@ -309,8 +344,10 @@ def draft_protocol(session, meeting, rows, run):
                     )
                 )
                 verify_consent()
-            doc["fields"].update(result.fields)
-            doc["refs"].update(result.refs)
+            for name, value in result.fields.items():
+                if value:
+                    doc["fields"][name] = value
+                    doc["refs"][name] = result.refs[name]
             if result.partial:
                 meeting.info = {**meeting.info, "auto_protocol_partial": True}
         except (HTTPException, ProviderError, TimeoutError, ValueError):

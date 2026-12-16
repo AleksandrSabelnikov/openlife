@@ -1,5 +1,6 @@
 import {DevicesPage} from './Devices'
 import {FreeUsage} from './Usage'
+import {VoiceProfile} from './VoiceProfile'
 import {useEffect, useState, type FormEvent} from 'react'
 import {
     fmtBytes,
@@ -23,7 +24,8 @@ export function SettingsPage({token, onLogout, profile, onProfile, profileFailed
     token: string; onLogout: () => void; profile: Profile | null; onProfile: (p: Profile) => void
     profileFailed: boolean; retryProfile: () => void
 }) {
-    const [category, choose] = useState<typeof categories[number]>('Аккаунт')
+    const [category, choose] = useState<typeof categories[number]>(
+        new URLSearchParams(location.search).get('section') === 'voice' ? 'Записи и память' : 'Аккаунт')
     const [privacy, setPrivacy] = useState<Privacy>()
     const [limits, setLimits] = useState<RecordingLimits>()
     const [gpu, setGpu] = useState<Gpu>()
@@ -181,6 +183,7 @@ export function SettingsPage({token, onLogout, profile, onProfile, profileFailed
                                 <small className="muted">Отзыв согласия удаляет ваши записи и память</small>}
                         </div>
 
+                        <VoiceProfile token={token} enabled={!!privacy?.accepted}/>
                         {privacy && <div className="setting">
                             <h3>Срок хранения</h3>
                             <p className="muted">Записи и память хранятся с даты загрузки</p>
@@ -195,9 +198,9 @@ export function SettingsPage({token, onLogout, profile, onProfile, profileFailed
 
                         {gpu?.available && <div className="setting">
                             <h3>Распознавание</h3>
-                            <p className="muted">{gpu.enabled ? 'Передача аудио на сервер для расшифровки разрешена' : 'Разрешите передачу аудио на сервер для расшифровки'}</p>
+                            <p className="muted">{gpu.enabled ? 'Разрешена передача аудио' : 'Разрешите передачу аудио'} на {gpu.host} для расшифровки · {gpu.model}</p>
                             <div className="line-actions">
-                                <button disabled={busy}
+                                <button disabled={!privacy?.accepted || busy}
                                         onClick={() => void toggleGpu()}>{gpu.enabled ? 'Отключить' : 'Разрешить распознавание'}</button>
                             </div>
                         </div>}

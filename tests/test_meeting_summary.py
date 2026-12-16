@@ -142,6 +142,45 @@ def test_unconfirmed_decision_is_not_published():
     assert parse_facts(items, rows) == []
 
 
+def test_missing_first_person_action_is_preserved_with_source(monkeypatch):
+    rows = [
+        {"text": "Я отправлю афишу до среды.", "sources": ["a"], "start": 2},
+        {"text": "Отправлю афишу?", "sources": ["b"], "start": 8},
+    ]
+
+    async def fake_completion(prompt, payload, *, output_budget):
+        yield SimpleNamespace(text='{"items":[]}')
+
+    monkeypatch.setattr(meeting_summary, "completions", fake_completion)
+    result = asyncio.run(build_protocol([rows], ["Поручения"]))
+    assert result.fields["Поручения"] == rows[0]["text"]
+    assert result.refs["Поручения"][0]["source"] == "a"
+
+
+def test_summary_uses_complete_linked_turns_when_prose_is_invalid(monkeypatch):
+    rows = [
+        {"text": "Решили открыть выставку в субботу.", "sources": ["a"], "start": 2},
+        {"text": "Я отправлю афишу в печать.", "sources": ["b"], "start": 7},
+    ]
+
+    async def fake_completion(prompt, payload, *, output_budget):
+        if "sources" in payload:
+            item = {
+                "kind": "decision",
+                "text": "Открыть выставку",
+                "id": 1,
+                "quote": "Решили открыть выставку",
+            }
+            yield SimpleNamespace(text=json.dumps({"items": [item]}))
+        else:
+            yield SimpleNamespace(text='{"sentences":[]}')
+
+    monkeypatch.setattr(meeting_summary, "completions", fake_completion)
+    result = asyncio.run(build_protocol([rows], ["Краткое содержание", "Решения", "Поручения"]))
+    assert result.fields["Краткое содержание"] == "\n".join(row["text"] for row in rows)
+    assert [ref["source"] for ref in result.refs["Краткое содержание"]] == ["a", "b"]
+
+
 def test_empty_summary_does_not_discard_decisions(monkeypatch):
     rows = [{"text": "Решили выпустить проект в декабре.", "sources": ["a"], "start": 2}]
 

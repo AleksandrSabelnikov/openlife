@@ -22,10 +22,12 @@ from .models import Bookmark, Recording, TranscriptSegment, now
 from .models_v2 import ChatConsent, Insight, InsightRevision, RemoteASRConsent, Speaker
 from .privacy import can_process, lock_user
 from .realtime import router as realtime_router
-from .remote_asr import MODEL, asr_url, consent_scope
+from .remote_asr import asr_model, asr_url, consent_scope
 from .schemas import SearchQuery
+from .voice import router as voice_router
 
 router = APIRouter(prefix="/api/v2")
+router.include_router(voice_router)
 router.include_router(meetings_router)
 router.include_router(devices_router)
 router.include_router(realtime_router)
@@ -60,7 +62,7 @@ def asr_config(user: Owner, session: DB):
         "enabled": bool(can_process(session, user) and grant and grant.scope == scope),
         "scope": scope,
         "host": asr_url(url).host,
-        "model": MODEL,
+        "model": asr_model(url),
     }
 
 

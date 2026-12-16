@@ -4202,10 +4202,9 @@ h1, h2, h3, h4, p {
 .settings-body {min-width:0;}
 .welcome-card { margin:auto; padding:0; width:min(44rem, calc(100% - 2rem)); max-height:90dvh; overflow:auto; border:0; border-radius:16px; background:#fff; color:#171717; color-scheme:light; }
 .welcome-card::backdrop { background:rgba(15,15,18,.5); backdrop-filter:blur(4px); }
-.welcome-cover { height:8rem; display:grid; align-content:center; justify-items:center; gap:.45rem; }
-.welcome-wave { width:72%; color:#000; }
+.welcome-cover { padding-top:1.55rem; display:grid; justify-items:center; gap:.4rem; }
+.welcome-wave { display:block; width:86%; height:clamp(4rem, 14vw, 6.25rem); }
 .welcome-card .welcome-close { position:absolute; top:.5rem; right:.5rem; width:32px; min-height:32px; padding:0; display:grid; place-items:center; border-radius:50%; color:#222; background:#f3f3f3; }
-.welcome-wave svg { display:block; width:100%; height:2rem; mask-image:linear-gradient(to right,transparent,#000 9%,#000 91%,transparent); }
 .welcome-cover span { font-size:1.85rem; font-weight:650; letter-spacing:-.05em; }
 .welcome-copy { padding:1.15rem clamp(1rem,4vw,1.65rem); }
 .welcome-copy h2 { font-size:1.4rem; letter-spacing:-.04em; color:#171717; }

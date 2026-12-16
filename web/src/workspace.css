@@ -21,14 +21,50 @@
 }
 @media (prefers-reduced-motion:no-preference) {
     .life-results,.day-summary,.day-digest,.topic-thread,.settings-body > .settings-group,
-    #meeting-options:not([hidden]),.meeting-brief[open] > :not(summary),.agenda[open] > form {
+    #meeting-options:not([hidden]),.agenda[open] > form,.ask-history[open],#search-options > [role=group] {
         animation:section-in .22s ease-out;
+    }
+    .home-file-overlay,.ask-history[open]::backdrop,.command-search[open]::backdrop { animation:fade-in .16s ease-out; }
+    .search-enter { transition:opacity .12s,translate .16s ease-out; }
+    .player-play svg { animation:control-in .16s ease-out; }
+    .player-row button:active .lucide-rotate-ccw { rotate:-32deg; }
+    .player-row button:active .lucide-rotate-cw { rotate:32deg; }
+    .player-row button:not(.player-play) svg { transition:rotate .16s ease-out; }
+    @supports (interpolate-size:allow-keywords) and selector(details::details-content) {
+        .meeting-brief,.protocol-empty,:is(.ask-history,.mem-row,.task-main,.model-key) details {
+            &::details-content {
+                interpolate-size:allow-keywords;
+                overflow:clip;
+                overflow-clip-margin:4px;
+                height:0;
+                opacity:0;
+                transition:height .24s cubic-bezier(.2,.7,.25,1), opacity .18s ease-out, content-visibility .24s allow-discrete;
+            }
+            &[open]::details-content { height:auto; opacity:1; }
+        }
     }
     .ask-options { animation:picker-in .16s ease-out; }
     .connection-row > svg:last-child { transition:translate .18s ease-out; }
     .connection-row:is(:hover,:focus-visible) > svg:last-child { translate:3px 0; }
     :is(.meeting-bookmark,.conv-bookmark) svg { transition:scale .26s cubic-bezier(.2,1.9,.45,1); }
     :is(.meeting-bookmark,.conv-bookmark)[aria-pressed=true] svg { scale:1.12; }
+}
+@keyframes control-in {
+    from { opacity:.4; scale:.8; }
+}
+@media (prefers-reduced-motion:no-preference) and (hover:hover) {
+    :where(.conv-card:hover,.conv-card:focus-within) .conv-symbol svg path {
+        transform-origin:center;
+        animation:sound-tick .34s ease-in-out;
+    }
+    .conv-symbol svg path:nth-child(2) { animation-delay:30ms; }
+    .conv-symbol svg path:nth-child(3) { animation-delay:60ms; }
+    .conv-symbol svg path:nth-child(4) { animation-delay:90ms; }
+    .conv-symbol svg path:nth-child(5) { animation-delay:120ms; }
+    .conv-symbol svg path:nth-child(6) { animation-delay:150ms; }
+}
+@keyframes sound-tick {
+    45% { scale:1 .52; }
 }
 @keyframes picker-in {
     from { opacity:0; translate:0 5px; }

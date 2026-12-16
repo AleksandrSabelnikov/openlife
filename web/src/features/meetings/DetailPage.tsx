@@ -5,6 +5,7 @@ import {Mark, fmtClock, fmtStamp, json, request, v2} from '../../api'
 import {describe, useActivity} from '../../activity'
 import {SectionSkeleton, ErrorState, StreamingIndicator} from '../../motion/components'
 import {PageSkeleton} from '../../motion/Skeleton'
+import {Selection} from '../../motion/Selection'
 import {navigate} from '../../router'
 import {Icon, type IconName} from '../../icons'
 import {ProcessingTimeline} from '../../motion/processing'
@@ -602,9 +603,11 @@ function Player({audioRef, playing, current, duration, speed, peaks, marks, onSe
                 <button aria-label="Вперёд на 10 секунд" onClick={() => onSeek(Math.min(duration, current+10))}>10<RotateCw size={16}/></button>
                 <span className="player-time">{fmtClock(current)} / {fmtClock(duration)}</span>
             </div>
-            <div className="player-controls">
+            <div className="player-controls pill-group" role="group" aria-label="Скорость воспроизведения">
                 {[.75, 1, 1.25, 1.5, 2].map(rate => <button key={rate} aria-pressed={speed === rate}
-                    className={'speed-btn' + (speed === rate ? ' on' : '')} onClick={() => onSpeed(rate)}>{rate}×</button>)}
+                    className="speed-btn" onClick={() => onSpeed(rate)}>
+                    <Selection group="playback-speed" active={speed === rate}>{rate}×</Selection>
+                </button>)}
             </div>
             {marks.length > 0 && <div className="player-marks" role="group" aria-label="Моменты встречи">
                 {marks.map(m => <button key={m.id} onClick={() => onSeek(m.start)}>

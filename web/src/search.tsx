@@ -140,7 +140,7 @@ export function SearchModal({token, open, onClose}: { token: string; open: boole
                                     <item.icon size={20}/>
                                     <span><span className="si-main">{item.main}</span>
                                         <span className="si-sub">{item.sub}</span></span>
-                                    {active === index && <CornerDownLeft size={16}/>}
+                                    <CornerDownLeft className="search-enter" aria-hidden="true" size={16}/>
                                 </button>
                             })}
                         </div>

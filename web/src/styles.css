@@ -2879,6 +2879,7 @@ h1, h2, h3, h4, p {
 .player-row button:not(.player-play) { padding-inline: .6rem; }
 
 .player-controls {
+    background: var(--surface);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -2892,11 +2893,6 @@ h1, h2, h3, h4, p {
     padding: .25rem .7rem;
     font-variant-numeric: tabular-nums;
     color: var(--muted);
-}
-
-.speed-btn.on {
-    color: var(--accent-strong);
-    background: var(--accent-soft);
 }
 
 .player-marks {
@@ -3596,6 +3592,7 @@ h1, h2, h3, h4, p {
 .command-search .search-item .si-main { white-space: normal; overflow-wrap: anywhere; }
 .command-search .search-item svg { color: var(--brand); flex: none; }
 .command-search .search-item[aria-selected=true] { background: var(--fill-hover); color: var(--ink); }
+.search-item[aria-selected=false] .search-enter { opacity:0; translate:3px 0; }
 .search-item:hover {
     background: var(--fill-hover);
 }
@@ -4320,11 +4317,12 @@ h1, h2, h3, h4, p {
     border: 1px solid var(--control-edge);
     max-width: 100%;
 }
-.conversation-ui button:not(.solid, .player-play, [aria-selected=true], [aria-pressed=true], .speed-btn.on) {
+.conversation-ui button:not(.solid, .player-play, [aria-selected=true], [aria-pressed=true], .speed-btn) {
     background-color: var(--surface);
 }
 .conversation-ui button:hover:enabled { border-color: var(--ink); }
-.conversation-ui button:not(.solid, .player-play, [aria-selected=true], [aria-pressed=true]):hover:enabled {
+.conversation-ui .speed-btn .selection-pill { inset:-1px; }
+.conversation-ui button:not(.solid, .player-play, [aria-selected=true], [aria-pressed=true], .speed-btn):hover:enabled {
     background-color: var(--fill-hover);
 }
 .conversation-ui :is(input, select, textarea, button, summary, a):focus-visible {
@@ -4399,7 +4397,7 @@ h1, h2, h3, h4, p {
     .conversation-ui .conv-tools label { flex: 1 1 8rem; }
     .conversation-ui .conv-tools select { width: 100%; }
 }
-.conversation-ui button:not(.conv-bookmark):is([aria-pressed=true], .speed-btn.on) {
+.conversation-ui button:not(.conv-bookmark, .speed-btn)[aria-pressed=true] {
     background: var(--surface-inverted);
     color: var(--inverted-ink);
 }

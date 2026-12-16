@@ -4,6 +4,7 @@ import {fmtClock,v2} from '../../api'
 import {navigate,usePath} from '../../router'
 import {PageSkeleton} from '../../motion/Skeleton'
 
+import {Agenda} from './Agenda'
 type Card = {id:string; name:string; organization:string; latest:string; count:number}
 type Point = {recording_id:string; text:string; start:number}
 type Detail = {
@@ -15,7 +16,7 @@ type Detail = {
 const date = (value:string) => new Date(value).toLocaleDateString('ru-RU',{day:'numeric',month:'short',year:'numeric'})
 const groups = [
     ['change','Возможные изменения'],['decision','Решения и договорённости'],
-    ['promise','Мои открытые обещания'],['question','Вопросы для уточнения'],
+    ['promise','Мои открытые обещания'],['question','Вопросы для уточнения'],['related','Связанные разговоры'],
 ]
 
 export default function Connections({token,kind}:{token:string; kind:'people'|'projects'}) {
@@ -67,6 +68,7 @@ export default function Connections({token,kind}:{token:string; kind:'people'|'p
     return <article className="connections">
         <button onClick={()=>navigate(path)}><ArrowLeft size={16}/> {human?'Все люди':'Все проекты'}</button>
         <div className="page-intro"><h1>{current.name}</h1><p>{current.organization && `${current.organization} · `}Разговоров: {current.count}</p></div>
+        <Agenda token={token} connection={current.id}/>
         <div className="prep"><h2>К следующей встрече</h2>
             <p>Последний разговор · {date(current.latest)}</p>
             <a href={`/app/ask?connection=${key}`}>Спросить по этим разговорам <ArrowRight size={15}/></a>
@@ -76,7 +78,7 @@ export default function Connections({token,kind}:{token:string; kind:'people'|'p
         {groups.map(([tag,title])=>{
             const rows=detail.points.filter(p=>p.tags.includes(tag))
             return rows.length>0 && <section key={tag}><h2>{title}</h2>{rows.map((p,i)=>
-                tag==='change' && p.previous ? <div className="prep" key={i}>
+                (tag==='change'||tag==='related') && p.previous ? <div className="prep" key={i}>
                     <small>Ранее по теме</small>{source(p.previous,0)}
                     <small>Позже</small>{source(p,1)}
                 </div> : source(p,i))}</section>

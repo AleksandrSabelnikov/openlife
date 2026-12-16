@@ -4,6 +4,7 @@ from uuid import UUID
 
 from sqlalchemy import and_, func, literal_column, select
 
+from .config import settings
 from .intelligence import fingerprint, opposition_key, words
 from .models import Event, Memory, Recording, Task, Transcript, TranscriptSegment
 from .models_gateway import embedding_provider, reranking_provider, vectors
@@ -135,7 +136,8 @@ def hybrid(
                 .limit(limit * 5)
             )
         )
-    if dense and can_process(session, user):
+    local = settings().embedding_provider == "local"
+    if (dense or local) and can_process(session, user):
         try:
             provider = embedding_provider()
             query_vector = vectors(provider, [query])[0]
@@ -149,7 +151,7 @@ def hybrid(
                 .order_by(distance, Memory.id)
                 .limit(limit * 5)
             ).all()
-            semantic.update(m.id for m, _, d in neighbours if d <= 0.25)
+            semantic.update(m.id for m, _, d in neighbours if d <= (0.42 if local else 0.25))
             rank((m, s) for m, s, _ in neighbours)
     seen = set()
     found = []

@@ -49,7 +49,8 @@ class Settings(BaseSettings):
     remote_asr_chunk_seconds: int = Field(90, ge=0, le=600)
     remote_asr_parallel_chunks: int = Field(2, ge=1, le=2)
     remote_asr_beam_size: int = Field(1, ge=1, le=5)
-    embedding_provider: Literal["compatible"] = "compatible"
+    embedding_provider: Literal["compatible", "local"] = "compatible"
+    search_dir: str = "/models/search"
     embedding_model: str = ""
     # Expected output dimension of the active provider. Used only to validate
     # provider vectors (openlife.models_gateway.vectors); the column is
@@ -116,7 +117,10 @@ class Settings(BaseSettings):
             if self.remote_asr_url == GROQ_URL and not self.groq_asr_key:
                 if (self.llm_url or "").rstrip("/") != "https://api.groq.com/openai/v1" or not self.llm_key:
                     raise ValueError("Groq ASR requires a Groq key")
-        if self.embedding_model and not self.compatible_url:
+        if self.embedding_provider == "local":
+            if self.embedding_model != "multilingual-minilm" or self.embedding_dim != 384:
+                raise ValueError("local search requires multilingual-minilm, dimension 384")
+        elif self.embedding_model and not self.compatible_url:
             raise ValueError("compatible embedding provider requires OPENLIFE_COMPATIBLE_URL")
         if self.llm_mode != "off" and not self.llm_model:
             raise ValueError("LLM requires a model")

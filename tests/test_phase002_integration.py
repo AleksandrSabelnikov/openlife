@@ -266,6 +266,36 @@ def test_scoped_mcp_and_derived_lifecycle(monkeypatch, tmp_path):
     assert client.get(conv_url, headers=owner).json()["segments"][0]["display_name"] == "Participant A"
     cards = client.get("/api/v2/connections/people", headers=owner).json()
     assert [card["name"] for card in cards] == ["Participant A"]
+    from datetime import UTC, datetime, timedelta
+
+    calendar = "/api/v2/calendar"
+    stamp = datetime.now(UTC)
+    event = {
+        "title": "Meeting",
+        "starts": (stamp + timedelta(hours=1)).isoformat(),
+        "connection": cards[0]["id"],
+    }
+    assert client.post(calendar, headers=stranger, json={"events": [event]}).status_code == 404
+    entries = client.post(calendar, headers=owner, json={"events": [event, event]}).json()
+    assert len(entries) == 1 and entries[0]["link"]["name"] == "Participant A"
+    assert client.get(calendar, headers=stranger).json() == []
+    url = calendar + "/" + entries[0]["id"]
+    assert client.delete(url, headers=stranger).status_code == 404
+
+    def alerts():
+        return [
+            r
+            for r in client.get("/api/v2/notifications", headers=owner).json()["items"]
+            if r["kind"] == "calendar.upcoming"
+        ]
+
+    assert not alerts()
+    assert client.delete(url, headers=owner).status_code == 204
+    event["starts"] = (stamp + timedelta(minutes=5)).isoformat()
+    immediate = client.post(calendar, headers=owner, json={"events": [event]}).json()[0]
+    assert len(alerts()) == 1
+    assert client.delete(calendar + "/" + immediate["id"], headers=owner).status_code == 204
+    assert not alerts()
     search = client.post(
         "/api/v2/search/global",
         headers=owner,

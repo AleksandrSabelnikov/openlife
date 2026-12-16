@@ -4,6 +4,7 @@ import {chatEvents, fmtClock, v2, type Conversation, type Source} from '../../ap
 import {promisesOverview} from './commitments'
 import {ChatHistory,type Entry} from './ChatHistory'
 import {Listen,VoiceQuestion} from './VoiceQuestion'
+import {HandsFree} from './HandsFree'
 import './ask.css'
 
 type Claim = {text: string; source: Source; title?: string; recorded_at?: string}
@@ -172,7 +173,9 @@ export default function AskPage({token,draft}: {token:string; draft:string}) {
     const [saved,setSaved]=useState<Entry['context']>()
     const [connection,setConnection]=useState(new URLSearchParams(location.search).get('connection')||'')
     const [chatId,setChatId]=useState<string>(()=>crypto.randomUUID())
-    const [dictating,setDictating]=useState(false)
+    const [manual,setDictating]=useState(false)
+    const [handsFree,setHandsFree]=useState(false)
+    const dictating=manual||handsFree
     if(saved?.since || saved?.until) periods.saved='Период диалога'
     const [query, setQuery] = useState(draft)
     const [config, setConfig] = useState<ChatConfig>()
@@ -227,9 +230,9 @@ export default function AskPage({token,draft}: {token:string; draft:string}) {
             model:e.context?.model || '',result:{kind:e.kind,claims:e.claims,answer:e.context?.answer}})))
         field.current?.focus()
     }
-    async function ask() {
-        const question = query.trim()
-        if (!question || busy || dictating) return
+    async function ask(spoken?:string) {
+        const question = spoken || query.trim()
+        if (!question || busy || (dictating && !spoken)) return
         const c = new AbortController()
         request.current = c
         setBusy(true)
@@ -242,7 +245,7 @@ export default function AskPage({token,draft}: {token:string; draft:string}) {
             const local = connection || saved?.recording_id || period==='saved' ? undefined : await overview(token, question, period, c.signal)
             if (local) {
                 update({overview:local})
-                return
+                return local.message
             }
             const previous = turns.at(-1)
             const followUp = /^(а |и |тогда |когда именно|кто именно|что ещё|подробнее|уточни)|(?:^|\s)(?:это|этого)(?:$|[\s?,.!])/iu.test(question)
@@ -274,6 +277,7 @@ export default function AskPage({token,draft}: {token:string; draft:string}) {
                 ...(context.length ? {previous_questions:context} : {}), ...bounds}
             const claims: Claim[] = []
             let answered = false
+            let speech=''
             for await (const {event,data} of chatEvents(token,body,c.signal)) {
                 if (event === 'error') throw new Error('chat_error')
                 if (event === 'citation') {
@@ -281,36 +285,41 @@ export default function AskPage({token,draft}: {token:string; draft:string}) {
                     if (!model) update({result:{kind:'grounded',claims:[...claims]}})
                 }
                 if (event === 'answer') {
-                    update({result:data as Result})
+                    const result=data as Result
+                    update({result})
+                    speech=result.answer || result.claims?.map(c=>c.text).join(' ') || 'Нет подтверждённого ответа'
                     answered = true
                 }
             }
             if (!answered) throw new Error('incomplete_stream')
+            return speech
         } catch {
             update({error:c.signal.aborted ? 'Поиск остановлен' : 'Не удалось выполнить поиск — попробуйте ещё раз'})
-            setQuery(question)
+            if(!spoken)setQuery(question)
         } finally { setBusy(false) }
     }
 
     return <section className="ask-page" aria-label="Спросить OpenLife">
         <div className="ask-head">
             <button disabled={busy||dictating} onClick={()=>resume([])}>Новый чат</button>
+            <HandsFree token={token} disabled={busy||manual||!!query.trim()} model={model} ask={ask}
+                onActive={value=>{setHandsFree(value);setOpen(false)}} cancel={()=>request.current?.abort()}/>
             {(connection || saved?.recording_id) && <small>Выбранные разговоры</small>}
             <ChatHistory token={token} busy={busy||dictating} onResume={resume} onSelect={text => {setQuery(text); field.current?.focus()}}/>
         </div>
         <div className="ask-thread" ref={thread} role="log" aria-label="Диалог">
             {!turns.length && <div className="ask-start">
-                <Wave/>
+                <Wave playing={handsFree}/>
                 <h1>Что хотите вспомнить?</h1>
                 <p>Поиск по репликам, которые вы подтвердили для памяти</p>
                 <div className="ask-examples">{(connection ? ['О чём договорились?', 'Что перенесли?', 'Какие сроки обсуждали?'] : examples).map(text =>
-                    <button key={text} onClick={() => {setQuery(text); field.current?.focus()}}>{text}</button>)}</div>
+                    <button key={text} disabled={dictating} onClick={() => {setQuery(text); field.current?.focus()}}>{text}</button>)}</div>
             </div>}
             {turns.map((turn,i) => <div key={`${chatId}-${i}`} className="ask-turn">
                 <div className="ask-user" title={turn.period}>{turn.question}</div>
                 <Reply turn={turn}/>
                 {!busy && i===turns.length-1 && (turn.overview || turn.result?.kind==='grounded') && <>
-                    <Listen text={turn.overview?.message || turn.result?.answer || turn.result!.claims.map(c=>c.text).join(' ')}/>
+                    {!handsFree && <Listen text={turn.overview?.message || turn.result?.answer || turn.result!.claims.map(c=>c.text).join(' ')}/>}
                     {!!turn.result?.claims.length && <div className="ask-examples follow-ups">
                         {suggestions(turn.result.claims).map(text=><button key={text} disabled={dictating}
                             onClick={()=>{setQuery(text);field.current?.focus()}}>{text}</button>)}
@@ -328,12 +337,12 @@ export default function AskPage({token,draft}: {token:string; draft:string}) {
                     }
                 }}/>
             <div className="ask-tools">
-                <select aria-label="Период поиска" value={period} disabled={busy} onChange={e => setPeriod(e.target.value)}>
+                <select aria-label="Период поиска" value={period} disabled={busy||handsFree} onChange={e => setPeriod(e.target.value)}>
                     {Object.entries(periods).map(([id,name]) => <option key={id} value={id}>{name}</option>)}
                 </select>
                 <div className="ask-picker" ref={picker}>
                     <button type="button" aria-expanded={open} aria-label={`Модель: ${model || 'Без AI'}`}
-                        disabled={busy} onClick={() => setOpen(!open)}>
+                        disabled={busy||handsFree} onClick={() => setOpen(!open)}>
                         <span>{model || 'Без AI'}</span><ChevronDown size={14}/>
                     </button>
                     {open && <div className="ask-options" role="group" aria-label="Выбор модели">
@@ -348,7 +357,7 @@ export default function AskPage({token,draft}: {token:string; draft:string}) {
                             : !config.allowed && <small>Разрешите передачу данных в <a href="/app/settings">настройках</a> → Использование</small>}
                     </div>}
                 </div>
-                <VoiceQuestion token={token} locked={busy} onBusy={setDictating} onText={text=>{
+                <VoiceQuestion token={token} locked={busy||handsFree} onBusy={setDictating} onText={text=>{
                     setQuery(old=>`${old} ${text}`.trim().slice(0,500));field.current?.focus()
                 }}/>
                 <button className="ask-send" aria-label={busy ? 'Остановить поиск' : 'Задать вопрос'}

@@ -17,6 +17,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import AwareDatetime, BaseModel, Field
 from sqlalchemy import case, delete, func, literal_column, select, update
 
+from .agenda import upcoming
 from .api_activity import owned_activity
 from .auth import DB, Owner
 from .config import settings
@@ -502,6 +503,7 @@ def briefing(user: Owner, session: DB, tz: str = "UTC"):
     )
     pending = commitments(user, session, until=local - timedelta(days=3), limit=3)["items"]
     return {
+        "appointments": upcoming(session, user, 3),
         "weekly": {"end": sunday, "count": weekly},
         "pending": pending,
         "today": today,
@@ -975,14 +977,14 @@ def chat_history(user: Owner, session: DB, limit: int = Query(50, ge=1, le=200))
 def notifications(user: Owner, session: DB, limit: int = Query(30, ge=1, le=100)):
     rows = session.scalars(
         select(Notification)
-        .where(Notification.user_id == user)
+        .where(Notification.user_id == user, Notification.created_at <= now())
         .order_by(Notification.created_at.desc())
         .limit(limit)
     ).all()
     unread = session.scalar(
         select(func.count())
         .select_from(Notification)
-        .where(Notification.user_id == user, Notification.read_at.is_(None))
+        .where(Notification.user_id == user, Notification.read_at.is_(None), Notification.created_at <= now())
     )
     return {
         "items": [
@@ -1007,7 +1009,7 @@ class ReadNotification(BaseModel):
 def mark_read(body: ReadNotification, user: Owner, session: DB):
     stmt = (
         update(Notification)
-        .where(Notification.user_id == user, Notification.read_at.is_(None))
+        .where(Notification.user_id == user, Notification.read_at.is_(None), Notification.created_at <= now())
         .values(read_at=now())
     )
     if body.ids is not None:
@@ -1165,7 +1167,7 @@ async def admin_models(user: Owner, session: DB):
                 probe["asr"] = {"available": GROQ_MODEL in ids if groq else ids == {MODEL}}
         except (httpx.HTTPError, KeyError, TypeError, ValueError, ProviderError):
             probe["asr"] = {"available": False}
-    if cfg.embedding_provider == "compatible":
+    if cfg.embedding_provider in {"compatible", "local"}:
         try:
             from .models_gateway import embedding_provider
 

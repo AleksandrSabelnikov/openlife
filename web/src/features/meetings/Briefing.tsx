@@ -1,4 +1,5 @@
 import {useEffect, useState} from 'react'
+import {Schedule,type Appointment} from './Agenda'
 import {ArrowRight, Clock3} from 'lucide-react'
 import {fmtClock, v2} from '../../api'
 import {details,sourceLink,type Commitments} from './commitments'
@@ -12,6 +13,7 @@ type Briefing = {
     reminders:Reminder[]; more:boolean
     pending?:Commitments['items']
     weekly?:{end:string;count:number}
+    appointments?:Appointment[]
 }
 
 export function useBriefing(token:string, version:number) {
@@ -61,7 +63,7 @@ export function Recap({data}:{data:Briefing}) {
     return <a className="home-recap" href={`/app/day?date=${data.day}&view=digest`}>
         <span>{data.day === data.today ? 'Сегодня' : 'Вчера'} · {plural(data.conversations,'разговор','разговора','разговоров')}
             {data.decisions > 0 && ` · ${plural(data.decisions,'решение','решения','решений')}`}</span>
-        <span>Итоги дня <ArrowRight size={15}/></span>
+        <span>{data.hour>=18?'Вечерний отчёт':'Итоги дня'} <ArrowRight size={15}/></span>
     </a>
 }
 
@@ -77,6 +79,11 @@ function deadline(item:Reminder, data:Briefing) {
 
 export function Review({data}:{data:Briefing}) {
     return <>
+        {!!data.appointments?.length && <section className="home-plan">
+            <div className="recent-heading"><h2>{data.hour<12?'Утренний план':'Ближайшие встречи'}</h2>
+                <a href="/app/day?calendar=1">Календарь <ArrowRight size={16}/></a></div>
+            <Schedule items={data.appointments}/>
+        </section>}
         {!!data.pending?.length && <section className="home-plan">
             <div className="recent-heading"><h2>Проверить обещания</h2><a href="/app/day">Мой день <ArrowRight size={16}/></a></div>
             <small>Прошло больше трёх дней с разговора</small>

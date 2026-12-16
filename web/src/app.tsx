@@ -280,6 +280,7 @@ function TopBar({ token, path, onSearch, onMenu, navOpen }: {
     if (n.kind === 'conversation.ready') return 'Разговор обработан'
     if (n.kind === 'conversation.failed') return 'Не удалось обработать разговор'
     if (n.kind === 'tasks.proposed') return `Предложено задач: ${String(n.payload?.count ?? n.payload?.tasks_proposed ?? '')}`
+    if (n.kind === 'calendar.upcoming') return 'Скоро встреча · Открыть календарь'
     return n.kind
   }
 
@@ -314,7 +315,7 @@ function TopBar({ token, path, onSearch, onMenu, navOpen }: {
                 <header>УВЕДОМЛЕНИЯ</header>
                 {notifs.length === 0 && <p className="muted" style={{ padding: '.6rem .7rem', fontSize: '.88rem' }}>Пока пусто</p>}
                 {notifs.map(n => (
-                  <button key={n.id} role="menuitem" className={'pop-item notif-item' + (n.read ? ' read' : '')} onClick={() => { markAllRead(); setBellOpen(false) }}>
+                  <button key={n.id} role="menuitem" className={'pop-item notif-item' + (n.read ? ' read' : '')} onClick={() => { markAllRead(); setBellOpen(false); if(n.kind==='calendar.upcoming') navigate('/app/day?calendar=1') }}>
                     <span className="notif-dot" />
                     <span style={{ minWidth: 0 }}>
                       <span style={{ display: 'block' }}>{notifText(n)}</span>

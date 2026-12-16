@@ -6,6 +6,7 @@ import {navigate} from '../../router'
 import {fmtDurH} from './ConversationCard'
 import {TASK_STATUS} from './taskStatus'
 import {DayDigest} from './DayDigest'
+import {Agenda} from './Agenda'
 import type {Commitments} from './commitments'
 import {DayPromises} from './DayPromises'
 import {ThemeThreads, type Threads} from './ThemeThreads'
@@ -103,6 +104,7 @@ export default function DayPage({token,onDraft}: {token: string; onDraft:(text:s
             <button aria-pressed={period === 'month'} onClick={() => navigate(`/app/day?date=${date}&view=digest&period=month`)}>Месяц</button>
             <a href={`/app/ask?date=${date}&period=${period}`}>Спросить</a>
         </div>
+        {!digest && date===today && <Agenda token={token}/>}
         {span && <h2>{heading} · {span}</h2>}
         {!digest && date === today && !!feed?.plan?.items.length &&
             <DayPromises plan={feed.plan} today={today} token={token} refresh={() => retry(n => n+1)}/>}

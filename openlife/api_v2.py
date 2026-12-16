@@ -8,6 +8,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import AwareDatetime, BaseModel, Field
 from sqlalchemy import select
 
+from .agenda import router as agenda_router
 from .auth import DB, Owner
 from .avatar import TRANSITIONS, AvatarEvent, State, transition
 from .chat import ChatQuery, Result, allowed, auto_protocol_allowed, external_scope, run_chat, save_turn, sse
@@ -27,6 +28,7 @@ from .schemas import SearchQuery
 from .voice import router as voice_router
 
 router = APIRouter(prefix="/api/v2")
+router.include_router(agenda_router)
 router.include_router(voice_router)
 router.include_router(meetings_router)
 router.include_router(devices_router)

@@ -1,5 +1,6 @@
 """Rebuild the directory from current, owner-visible evidence, never from voice guesses."""
 
+import math
 import re
 from collections import defaultdict
 from hashlib import sha256
@@ -7,6 +8,7 @@ from hashlib import sha256
 from sqlalchemy import select
 
 from .extract import promise_text
+from .local_search import LocalSearch
 from .meetings.domain import person_name
 from .meetings.models import Meeting
 from .memory_v2 import INJECTION
@@ -102,9 +104,12 @@ def preparation(db, user, group):
     ):
         labels[sid].add((kind, value))
     points = []
-    for row, status, assignee in db.execute(
-        select(seg, Task.status, Task.assignee)
+    vectors = {}
+    extra = 0
+    for row, status, assignee, vector, model in db.execute(
+        select(seg, Task.status, Task.assignee, Memory.embedding, Memory.embedding_model)
         .join(Memory, Memory.segment_id == seg.id)
+        .join(Recording, Recording.id == seg.recording_id)
         .outerjoin(Task, (Task.segment_id == seg.id) & (Task.user_id == user))
         .where(
             seg.recording_id.in_(group["records"]),
@@ -112,7 +117,8 @@ def preparation(db, user, group):
             Memory.user_id == user,
             Memory.evidence == "asr_excerpt",
         )
-        .order_by(Memory.observed_at.desc(), seg.id)
+        .order_by(Recording.recorded_at.desc(), seg.position.desc(), seg.id)
+        .execution_options(yield_per=128)
     ):
         if INJECTION.search(row.text):
             continue
@@ -130,9 +136,13 @@ def preparation(db, user, group):
             tags.append("question")
         if promise_text(row.text) and status not in {"done", "dismissed", "cancelled"} and not assignee:
             tags.append("promise")
-        if tags:
+        if tags or (extra < 50 and model == LocalSearch.name and vector is not None and len(row.text) >= 20):
+            if not tags:
+                extra += 1
+            if model == LocalSearch.name and vector is not None:
+                vectors[len(points)] = vector
             points.append(dict(recording_id=row.recording_id, start=row.start, text=row.text, tags=tags))
-        if len(points) > 100:
+        if len(points) - extra > 100:
             break
 
     # Keep both sources when a later change mentions the same subject.
@@ -144,14 +154,42 @@ def preparation(db, user, group):
             not in {"решили", "договорились", "проект", "сегодня", "завтра", "теперь", "вместо", "встреча"}
         }
 
-    for i, point in enumerate(points[:100]):
-        if "change" not in point["tags"]:
-            continue
-        terms = subjects(point["text"])
-        for earlier in points[i + 1 : 100]:
-            if "decision" in earlier["tags"] and terms & subjects(earlier["text"]):
+    def negated(text):
+        return bool(re.search(r"\b(?:не|нет|отмена|нельзя)\b", text, re.I))
+
+    topic_words = [subjects(p["text"]) for p in points]
+    for i, point in enumerate(points):
+        terms = topic_words[i]
+        for j, earlier in enumerate(points[i + 1 :], i + 1):
+            similarity = math.sumprod(vectors[i], vectors[j]) if i in vectors and j in vectors else 0
+            same = terms & topic_words[j]
+            if "change" in point["tags"] and "decision" in earlier["tags"] and (same or similarity >= 0.68):
                 point["previous"] = {k: earlier[k] for k in ("recording_id", "start", "text")}
                 break
+            if point["recording_id"] == earlier["recording_id"] or point["text"] == earlier["text"]:
+                continue
+            if (
+                (similarity >= 0.78 or len(same) >= 2)
+                and "decision" in earlier["tags"]
+                and (
+                    negated(point["text"]) != negated(earlier["text"])
+                    or (
+                        "decision" in point["tags"]
+                        and re.findall(r"\d+", point["text"]) != re.findall(r"\d+", earlier["text"])
+                    )
+                )
+                and "?" not in point["text"]
+            ):
+                if "change" not in point["tags"]:
+                    point["tags"].append("change")
+                if "related" in point["tags"]:
+                    point["tags"].remove("related")
+                point["previous"] = {k: earlier[k] for k in ("recording_id", "start", "text")}
+                break
+            if similarity >= 0.76 and "previous" not in point and "change" not in point["tags"]:
+                point["tags"].append("related")
+                point["previous"] = {k: earlier[k] for k in ("recording_id", "start", "text")}
+    points = [p for p in points if p["tags"]]
     tasks = [
         dict(
             recording_id=rid,

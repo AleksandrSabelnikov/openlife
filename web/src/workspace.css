@@ -1,4 +1,16 @@
 .connections { max-width:70rem; overflow-wrap:anywhere; }
+.agenda { margin:1rem 0 1.5rem; font-size:.9rem; overflow-wrap:anywhere; }
+.agenda summary,.agenda form,.agenda-row { display:flex; align-items:center; gap:.7rem; }
+.agenda summary { cursor:pointer; min-height:44px; font-weight:550; }
+.agenda form { flex-wrap:wrap; margin-block:1rem; }
+.agenda input { min-width:0; max-width:100%; padding:.65rem; border:1px solid var(--line); border-radius:.8rem; }
+.agenda-import { position:relative; display:inline-block; text-decoration:underline; text-underline-offset:.25rem; padding:.7rem 0; margin-bottom:1rem; }
+.agenda-import input { position:absolute; inset:0; width:100%; opacity:0; cursor:pointer; }
+.agenda-import:focus-within { outline:2px solid currentColor; }
+.agenda-row { padding-block:.8rem; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
+.agenda-row time { color:var(--muted); font-size:.85rem; flex:0 0 7rem; }
+.agenda-row a { display:block; font-size:.85rem; text-decoration:underline; margin-top:.3rem; }
+.agenda-row button { margin-left:auto; }
 article.connections { position:relative; }
 article.connections > button:first-child { position:absolute; bottom:100%; left:0; padding-inline:0; }
 .connections .connection-source { max-width:52rem; }

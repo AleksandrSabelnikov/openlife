@@ -1,0 +1,15 @@
+services:
+  api: &local-search
+    image: ${OPENLIFE_SEARCH_IMAGE:-openlife-search:local}
+    build:
+      context: .
+      args:
+        WITH_SEARCH: "true"
+    environment:
+      OPENLIFE_EMBEDDING_PROVIDER: local
+      OPENLIFE_EMBEDDING_MODEL: multilingual-minilm
+      OPENLIFE_EMBEDDING_DIM: "384"
+      OPENLIFE_SEARCH_DIR: /models/search
+    volumes:
+      - ${OPENLIFE_SEARCH_DIR:-./.local/search}:/models/search:ro
+  worker: *local-search

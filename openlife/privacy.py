@@ -10,7 +10,8 @@ from .models import ChatTurn, Consent, Login, ObjectDeletion, Recording, Retenti
 
 def policy_version():
     cfg = settings()
-    scope = hashlib.sha256(f"{cfg.compatible_url}|{cfg.embedding_model}".encode()).hexdigest()[:16]
+    model = "" if cfg.embedding_provider == "local" else cfg.embedding_model
+    scope = hashlib.sha256(f"{cfg.compatible_url}|{model}".encode()).hexdigest()[:16]
     return f"001-external-{scope}"
 
 

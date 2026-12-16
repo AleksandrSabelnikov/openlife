@@ -17,7 +17,7 @@ from .config import settings
 from .db import engine
 from .llm import ProviderError, Usage, completions
 from .memory_v2 import INJECTION, concepts, hybrid, terms
-from .models import Memory, Recording, TranscriptSegment
+from .models import ChatTurn, Memory, Recording, TranscriptSegment
 from .models_v2 import ChatConsent
 from .privacy import can_process, lock_user
 from .schemas import SearchQuery, Source
@@ -110,6 +110,36 @@ def relevant(query: str, quote: str) -> bool:
     )
 
 
+def thread_matches(session, user, body):
+    """Rank current hits by relevant earlier turns without sending history to a provider."""
+    if not body.thread_id:
+        return {}
+    context = body.model_dump(mode="json", include={"since", "until", "model", "recording_id", "connection"})
+    past = session.execute(
+        select(ChatTurn.question, ChatTurn.claims)
+        .where(
+            ChatTurn.user_id == user,
+            ChatTurn.thread_id == body.thread_id,
+            ChatTurn.mode == body.mode,
+            ChatTurn.kind == "grounded",
+            ChatTurn.context.contains(context),
+        )
+        .order_by(ChatTurn.created_at.desc())
+        .limit(100)
+    )
+    scores = {}
+    keys = set(terms(body.search_text()))
+    for index, (question, claims) in enumerate(past):
+        overlap = keys.intersection(terms(question))
+        if not overlap and question not in body.previous_questions:
+            continue
+        weight = (len(overlap) + 2 * (question in body.previous_questions)) / (1 + index / 20)
+        for claim in claims:
+            sid = claim["source"]["segment_id"]
+            scores[sid] = max(scores.get(sid, 0), weight)
+    return scores
+
+
 def prepare(user: UUID, body: ChatQuery):
     with Session(engine()) as session:
         lock_user(session, user)
@@ -135,6 +165,9 @@ def prepare(user: UUID, body: ChatQuery):
             dense=body.mode == "llm",
             recording=body.recording_id,
         )
+        if len(hits) > 1:
+            weights = thread_matches(session, user, body)
+            hits.sort(key=lambda hit: -weights.get(str(hit["source"].segment_id), 0))
         first, rest = [], []
         seen = set()
         for hit in hits:
@@ -220,8 +253,6 @@ def still_current(user, claims, *, for_llm):
 
 
 def save_turn(user: UUID, body: ChatQuery, result: Result):
-    from .models import ChatTurn
-
     try:
         with Session(engine()) as session:
             lock_user(session, user)

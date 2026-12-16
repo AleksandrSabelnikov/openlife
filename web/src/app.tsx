@@ -6,6 +6,7 @@ import './workspace.css'
 import { request, v2, type NotificationItem, type Profile } from './api'
 import { clearSession, loadSession, saveSession, watchSession } from './session'
 import { match, navigate, usePath } from './router'
+import { recorder } from './recorder'
 import { Icon, type IconName } from './icons'
 import { SearchModal } from './search'
 import { LegalPage } from './features/entry/LegalPage'
@@ -76,6 +77,7 @@ export function App() {
   }
 
   const leave = useCallback((expired: boolean) => {
+    recorder.endSession()
     setToken('')
     setProfile(null)
     setSearchOpen(false)

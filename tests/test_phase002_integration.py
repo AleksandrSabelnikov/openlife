@@ -402,10 +402,24 @@ def test_gpu_asr_requires_separate_owner_opt_in(monkeypatch, tmp_path):
     assert client.put(grant_path, headers=owner, json=body).json()["enabled"]
     assert not client.get("/api/v2/asr/config", headers=stranger).json()["enabled"]
     binary = wav(tmp_path / "meeting.wav", 1).read_bytes()
-    from openlife import remote_asr
+    from openlife import realtime, remote_asr
 
     with monkeypatch.context() as scoped:
         scoped.setattr(remote_asr, "TailnetWhisper", lambda url, read_timeout: GPU(url))
+        scoped.setattr(realtime, "settings", lambda: cfg)
+        scoped.setattr(realtime, "TailnetWhisper", lambda url, read_timeout: GPU(url))
+
+        def preview(headers):
+            return client.post(
+                "/api/v2/realtime/preview",
+                content=binary[44:],
+                headers={**headers, "Content-Type": "application/octet-stream"},
+            )
+
+        assert preview(stranger).status_code == 403
+        rows = preview(owner).json()["segments"]
+        assert rows[1]["start"] == 0.5 and "public library" in rows[0]["text"]
+        assert all("speaker" not in row for row in rows)
 
         def dictate(headers):
             return client.post(

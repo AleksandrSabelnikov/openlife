@@ -13,11 +13,12 @@ from urllib.parse import urlsplit
 from uuid import UUID
 
 import httpx
-from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Header, HTTPException, Request, WebSocket, WebSocketDisconnect
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, SecretStr, ValidationError
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
+from . import live_speakers
 from .auth import DB, Owner, digest
 from .chat import allowed
 from .config import settings
@@ -120,8 +121,20 @@ _asr_slots = asyncio.Semaphore(2)
 _model_slot = asyncio.Semaphore(1)
 
 
+def preview_speakers(pcm, segments):
+    with TemporaryDirectory() as d:
+        clip = Path(d) / "preview.wav"
+        wav(clip, pcm)
+        return live_speakers.describe(clip, segments)
+
+
+@router.delete("/realtime/preview", status_code=204)
+async def clear_preview(user: Owner, x_caption_session: UUID = Header()):
+    live_speakers.forget((user, x_caption_session))
+
+
 @router.post("/realtime/preview")
-async def preview(request: Request, user: Owner, session: DB):
+async def preview(request: Request, user: Owner, session: DB, x_caption_session: UUID | None = Header(None)):
     """Transcribe a short PCM16 mono window without creating a recording or a job."""
     url = settings().remote_asr_url
     grant = session.get(RemoteASRConsent, user)
@@ -150,7 +163,19 @@ async def preview(request: Request, user: Owner, session: DB):
             segments = await run_in_threadpool(transcribe, url, pcm, 0)
         except (OSError, ValueError, RuntimeError, httpx.HTTPError):
             raise HTTPException(503, "preview_unavailable") from None
-        return {"text": " ".join(s["text"].strip() for s in segments).strip()}
+        key = (user, x_caption_session)
+        cfg = settings()
+        if segments and x_caption_session and cfg.diarization_segmentation and cfg.diarization_embedding:
+            try:
+                labels, vectors = await run_in_threadpool(preview_speakers, pcm, segments)
+                live_speakers.annotate(key, segments, labels, vectors)
+            except Exception:  # noqa: BLE001 - optional local detection must not drop recognized text
+                pass
+        grant = session.get(RemoteASRConsent, user)
+        if not can_process(session, user) or not grant or grant.scope != consent_scope(url):
+            live_speakers.forget(key)
+            raise HTTPException(403, "preview_unavailable")
+        return {"text": " ".join(s["text"].strip() for s in segments).strip(), "segments": segments}
 
 
 @router.get("/realtime/active")

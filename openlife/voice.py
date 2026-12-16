@@ -30,7 +30,7 @@ def extractor(path: str):
     return model, sha256(Path(path).read_bytes()).hexdigest()
 
 
-def signature(path: Path, intervals=None):
+def signature(path: Path, intervals=None, *, preview=False):
     import numpy as np
 
     with wave.open(str(path)) as wav:
@@ -48,7 +48,8 @@ def signature(path: Path, intervals=None):
             if remaining <= 0:
                 break
     pcm = np.frombuffer(b"".join(samples), dtype="<i2").astype(np.float32) / 32768
-    if len(pcm) < 16000 * (3 if intervals else 5) or np.mean(pcm**2) < 1e-6:
+    minimum = 1.25 if preview and intervals else (3 if intervals else 5)
+    if len(pcm) < 16000 * minimum or np.mean(pcm**2) < 1e-6:
         raise ValueError("insufficient speech")
     with inference:
         model, digest = extractor(settings().diarization_embedding)

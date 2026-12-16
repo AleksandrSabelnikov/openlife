@@ -20,7 +20,7 @@
     border: 1px solid var(--line);
 }
 .mini-site .tour-art:focus-visible { outline: 2px solid var(--blue); }
-.tour-art img, .tour-view img { display: block; width: 100%; aspect-ratio: 1269 / 980; }
+.tour-art img, .tour-view img { display: block; width: 100%; aspect-ratio: 1280 / 980; }
 .tour-art img { border-radius: 10px; box-shadow: 0 16px 40px #13142b40; }
 .tour-art > span {
     position: absolute;
@@ -79,7 +79,7 @@
     .site-tour p { min-height: 4.7em; }
 }
 @media (max-width: 600px) {
-    .tour-art img, .tour-view img { aspect-ratio: 379 / 844; }
+    .tour-art img, .tour-view img { aspect-ratio: 390 / 844; }
     .tour-art picture { width: min(100%, 220px); margin: auto; }
     .tour-view { width: 94vw; }
     .tour-view img { max-height: calc(90dvh - 60px); object-fit: contain; }

@@ -835,11 +835,6 @@ h1, h2, h3, h4, p {
         --gap:clamp(10px,3vw,16px);
         --lift:calc(14px + env(safe-area-inset-bottom));
         --panel:min(100dvh - var(--lift) - 16px, clamp(294px,82vw,370px));
-        --glass:rgb(247 247 251 / .78);
-        --edge:rgb(255 255 255 / .95);
-        --tile:rgb(50 52 68 / .065);
-        --lens:rgb(255 255 255 / .88);
-        --depth:0 6px 24px #1516251c, 0 1px 5px #15162510, inset 0 0 0 1px var(--edge);
         font-family: 'Geist Variable', Inter, sans-serif;
         position: fixed;
         z-index: var(--z-pop);
@@ -852,21 +847,13 @@ h1, h2, h3, h4, p {
         gap:var(--gap);
         pointer-events:none;
     }
-    html[data-workspace=dark] .mobile-nav {
-        --glass:rgb(37 37 42 / .84);
-        --edge:rgb(255 255 255 / .15);
-        --tile:rgb(255 255 255 / .08);
-        --lens:rgb(255 255 255 / .16);
-    }
-    .mobile-glass,.mobile-nav .mobile-more {
+    .mobile-panel,.mobile-nav .mobile-more {
         position:relative;
         height:var(--size);
         border-radius:calc(var(--size) / 2);
         pointer-events:auto;
-        background:var(--glass);
-        -webkit-backdrop-filter:blur(22px) saturate(145%);
-        backdrop-filter:blur(22px) saturate(145%);
-        box-shadow:var(--depth);
+        background:var(--surface);
+        outline:1px solid var(--border-subtle);
     }
     .mobile-nav .mobile-more {
         padding:0;
@@ -893,19 +880,14 @@ h1, h2, h3, h4, p {
     }
     .mobile-tabs a:not([aria-current]) { color:var(--muted); }
     .mobile-tabs a[aria-current] svg { stroke-width:2.1; }
-    .mobile-nav a:focus-visible { outline:1px solid var(--ink); outline-offset:-3px; }
+    .mobile-nav :is(a,.mobile-more):focus-visible { outline:1px solid var(--ink); outline-offset:-3px; }
     .mobile-active-pill {
         position: absolute;
         grid-area: 1 / 1 / 2 / 2;
-        inset: -2px 0;
+        inset: 5px 0;
         pointer-events: none;
-    }
-    .mobile-active-pill > span {
-        display:block;
-        height:100%;
         border-radius:99px;
-        background:linear-gradient(145deg,var(--lens),transparent),var(--tile);
-        box-shadow:inset 0 0 0 1.5px var(--edge), inset 0 -3px 8px #9494a31c, 0 3px 12px #18192521;
+        background:var(--fill-hover);
     }
     .mobile-sections {
         position:absolute;
@@ -925,39 +907,27 @@ h1, h2, h3, h4, p {
         gap:.4rem;
         font-size:clamp(.625rem,3vw,.8125rem);
         font-weight:500;
-        background:var(--tile);
+        background:var(--fill);
         border-radius:clamp(15px,4.7vw,22px);
     }
     .mobile-sections a[aria-current] {
-        background:var(--lens);
-        box-shadow:inset 0 0 0 1px var(--edge),0 2px 9px #20203810;
+        background:var(--fill-hover);
         font-weight:650;
     }
     .mobile-nav [inert] { opacity:0; pointer-events:none; visibility:hidden; }
     .mobile-sections[inert] { transform:scale(.92); }
     .mobile-tabs[inert] { transform:scale(.94); }
-    .mobile-nav[data-open=true] .mobile-glass { height:var(--panel); }
+    .mobile-nav[data-open=true] .mobile-panel { height:var(--panel); }
     .mobile-nav[data-open=true] .mobile-more svg { rotate:45deg; }
-    @media (prefers-reduced-transparency:reduce) {
-        .mobile-glass,.mobile-nav .mobile-more { background:var(--surface); }
-    }
-    @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {
-        .mobile-glass,.mobile-nav .mobile-more { background:var(--surface); }
-    }
     @media (prefers-reduced-motion:no-preference) {
         .mobile-shade { transition:opacity .24s; }
-        .mobile-glass { transition:height .36s cubic-bezier(.22,.85,.25,1); }
+        .mobile-panel { transition:height .36s cubic-bezier(.22,.85,.25,1); }
         .mobile-more svg { transition:rotate .32s cubic-bezier(.2,.8,.25,1); }
         .mobile-sections,.mobile-tabs { transition:opacity .2s .1s, transform .28s .07s; }
         .mobile-nav [inert] { transition:opacity .1s,transform .12s,visibility 0s .1s; }
         .mobile-nav a { transition:color .22s ease,scale .16s ease; }
         .mobile-nav a:active { scale:.93; }
-        .mobile-active-pill { transition:transform .42s cubic-bezier(.32,.08,.14,1); }
-        .mobile-active-pill > span { animation:nav-stretch .42s ease-in-out; }
-        @keyframes nav-stretch {
-            32% { scale:1.14 .92; }
-            76% { scale:.98 1.02; }
-        }
+        .mobile-active-pill { transition:transform .3s cubic-bezier(.22,.8,.25,1); }
     }
 }
 @media (max-width: 900px) {
@@ -1153,9 +1123,7 @@ h1, h2, h3, h4, p {
         :root:active-view-transition .route-view { opacity: 1; }
     }
     .app-main > .content { view-transition-name: workspace; }
-    /* A permanent snapshot layer would isolate the glass from the page behind it. */
     :root:active-view-transition .mobile-nav { view-transition-name: mobile-tabs; }
-    :root:active-view-transition .mobile-nav :is(.mobile-glass,.mobile-more) { background:var(--surface); }
     ::view-transition-group(mobile-tabs) { z-index:1; animation:none; }
     ::view-transition-old(mobile-tabs) { display:none; }
     ::view-transition-new(mobile-tabs) { animation:none; mix-blend-mode:normal; }

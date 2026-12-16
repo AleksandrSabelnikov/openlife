@@ -466,10 +466,10 @@ function MobileNav({path,open,setOpen}: {path:string; open:boolean; setOpen:(ope
   return <>
     <div className="mobile-shade" aria-hidden="true" data-open={open} onClick={()=>setOpen(false)}/>
     <nav className="mobile-nav" aria-label="Быстрая навигация" data-open={open}>
-      <div className="mobile-glass">
+      <div className="mobile-panel">
         <div className="mobile-tabs" inert={open}>
           {index >= 0 && <span className="mobile-active-pill" aria-hidden="true"
-            style={{transform:`translateX(${index * 100}%)`}}><span key={index}/></span>}
+            style={{transform:`translateX(${index * 100}%)`}}/>}
           {MOBILE_NAV.map(({to,label,icon})=>
             <a key={to} href={to} aria-label={label} title={label} aria-current={active===to?'page':undefined} onClick={go(to)}>
               <Icon name={icon} size={23}/>

@@ -2860,7 +2860,6 @@ h1, h2, h3, h4, p {
     color: var(--muted);
 }
 .player-marks time { color: var(--brand); font-family: var(--font-mono); }
-.player .moment-link { font-size: .8rem; color: var(--brand); }
 @media (max-width: 500px) {
     .player { padding: .85rem; }
     .player .speed-btn { padding-inline: .4rem; min-height: 40px; }

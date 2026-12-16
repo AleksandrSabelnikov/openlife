@@ -244,9 +244,6 @@ test('поиск с клавиатуры открывает нужную сек�
   await expect(page.locator('audio').first()).toHaveJSProperty('currentTime',2)
   await page.getByRole('slider',{name:'Позиция воспроизведения'}).press('ArrowRight')
   await expect(page.locator('audio').first()).toHaveJSProperty('currentTime',3)
-  await page.evaluate(() => Object.defineProperty(navigator,'clipboard',{value:undefined}))
-  await page.getByRole('button',{name:'Ссылка на момент'}).click()
-  await expect(page.getByLabel('Ссылка на момент')).toHaveValue(`${origin}/app/conversations/${id}?tab=transcript&t=3`)
 })
 
 test('задачи на телефоне: смена статуса, фильтр и переход к источнику', async ({page}) => {

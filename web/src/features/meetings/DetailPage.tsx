@@ -12,7 +12,7 @@ import {initialMeetingTab, MeetingTabs} from './MeetingTabs'
 import {usePlaybackSource} from './usePlaybackSource'
 import {TASK_STATUS} from './taskStatus'
 import {AudioTimeline} from '../../AudioTimeline'
-import {Link2, RotateCcw, RotateCw} from 'lucide-react'
+import {RotateCcw, RotateCw} from 'lucide-react'
 
 // ============ Meetings workspace (GET /api/v2/meetings/{id}) ============
 // The conversation page and the old Meetings client share one backend object:
@@ -585,19 +585,6 @@ function Player({audioRef, playing, current, duration, speed, peaks, marks, onSe
     playing: boolean; current: number; duration: number; speed: number
     peaks: number[] | null; marks: Mark[]; onSeek: (t: number) => void; onSpeed: (v: number) => void
 }) {
-    const [manualLink, setManualLink] = useState('')
-    async function copyMoment() {
-        const link = new URL(location.pathname, location.origin)
-        link.searchParams.set('tab', 'transcript')
-        link.searchParams.set('t', String(Math.floor(current * 100) / 100))
-        try {
-            await navigator.clipboard.writeText(link.href)
-            setManualLink('')
-            toast(`Ссылка на ${fmtClock(current)} скопирована без изменения доступа к встрече`)
-        } catch {
-            setManualLink(link.href)
-        }
-    }
     return (
         <div className="player">
             <AudioTimeline peaks={peaks} duration={duration} current={current} markers={marks.map(m => m.start)} seek={onSeek}/>
@@ -618,9 +605,7 @@ function Player({audioRef, playing, current, duration, speed, peaks, marks, onSe
             <div className="player-controls">
                 {[.75, 1, 1.25, 1.5, 2].map(rate => <button key={rate} aria-pressed={speed === rate}
                     className={'speed-btn' + (speed === rate ? ' on' : '')} onClick={() => onSpeed(rate)}>{rate}×</button>)}
-                <button className="moment-link" onClick={() => void copyMoment()}><Link2 size={16}/>Ссылка на момент</button>
             </div>
-            {manualLink && <input readOnly value={manualLink} aria-label="Ссылка на момент" onFocus={e => e.target.select()}/>}
             {marks.length > 0 && <div className="player-marks" role="group" aria-label="Моменты встречи">
                 {marks.map(m => <button key={m.id} onClick={() => onSeek(m.start)}>
                     <Icon name="flag" size={13}/><time>{fmtClock(m.start)}</time>{m.label}

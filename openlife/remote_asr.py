@@ -7,6 +7,7 @@ import wave
 from array import array
 from collections import Counter
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from contextvars import copy_context
 from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
@@ -46,7 +47,9 @@ def asr_url(value: str, private_ips=None) -> httpx.URL:
 
 
 def asr_model(value: str) -> str:
-    return GROQ_MODEL if value == GROQ_URL else MODEL
+    from .config import model_settings
+
+    return model_settings().speech_model if value == GROQ_URL else MODEL
 
 
 def consent_scope(value: str) -> str:
@@ -54,7 +57,7 @@ def consent_scope(value: str) -> str:
 
 
 def groq_request(route):
-    from .config import settings
+    from .config import model_settings as settings
     from .llm import endpoint
 
     cfg = settings()
@@ -117,7 +120,7 @@ class TailnetWhisper:
         self.url = asr_url(url)
         self.groq = url == GROQ_URL
         if self.groq:
-            self.name = f"groq:{GROQ_MODEL}"
+            self.name = f"groq:{asr_model(url)}"
         self.read_timeout = read_timeout
 
     def transcribe(self, path: Path):
@@ -166,7 +169,7 @@ class TailnetWhisper:
                             break
                         if self.checkpoint:
                             self.checkpoint()
-                        pending[pool.submit(part, *bounds)] = bounds[0] / rate
+                        pending[pool.submit(copy_context().run, part, *bounds)] = bounds[0] / rate
                     if not pending:
                         break
                     done, _ = wait(pending, return_when=FIRST_COMPLETED)
@@ -188,7 +191,7 @@ class TailnetWhisper:
         target = {"url": self.url}
         if self.groq:
             target = groq_request("audio/transcriptions")
-            fields = {"model": GROQ_MODEL, "response_format": "verbose_json", "temperature": "0"}
+            fields = {"model": asr_model(GROQ_URL), "response_format": "verbose_json", "temperature": "0"}
         if self.language_hint:
             fields["language"] = self.language_hint
         with client.stream(

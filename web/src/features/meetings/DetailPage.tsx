@@ -5,6 +5,7 @@ import {Mark, fmtClock, fmtStamp, json, request, v2} from '../../api'
 import {describe, useActivity} from '../../activity'
 import {SectionSkeleton, ErrorState, StreamingIndicator} from '../../motion/components'
 import {PageSkeleton} from '../../motion/Skeleton'
+import {Selection} from '../../motion/Selection'
 import {navigate} from '../../router'
 import {Icon, type IconName} from '../../icons'
 import {ProcessingTimeline} from '../../motion/processing'
@@ -422,7 +423,7 @@ export function ConversationDetail({token, id}: { token: string; id: string }) {
                         title={`Скачать ${exportKind === 'protocol' ? 'протокол' : 'расшифровку'} (${fmt})`}>
                         <Icon name="download" size={16}/> {exporting ? 'Готовим…' : 'Скачать'} <small aria-hidden="true">{fmt.toUpperCase()}</small>
                     </button>}
-                    <button onClick={() => void toggleBookmark()} aria-pressed={bookmarked}
+                    <button className="meeting-bookmark" onClick={() => void toggleBookmark()} aria-pressed={bookmarked}
                         aria-label={bookmarked ? 'Убрать из избранного' : 'В избранное'}>
                         <Icon name={bookmarked ? 'bookmark-filled' : 'bookmark'}
                               size={16}/> <span>{bookmarked ? 'Убрать из избранного' : 'В избранное'}</span>
@@ -602,9 +603,11 @@ function Player({audioRef, playing, current, duration, speed, peaks, marks, onSe
                 <button aria-label="Вперёд на 10 секунд" onClick={() => onSeek(Math.min(duration, current+10))}>10<RotateCw size={16}/></button>
                 <span className="player-time">{fmtClock(current)} / {fmtClock(duration)}</span>
             </div>
-            <div className="player-controls">
+            <div className="player-controls pill-group" role="group" aria-label="Скорость воспроизведения">
                 {[.75, 1, 1.25, 1.5, 2].map(rate => <button key={rate} aria-pressed={speed === rate}
-                    className={'speed-btn' + (speed === rate ? ' on' : '')} onClick={() => onSpeed(rate)}>{rate}×</button>)}
+                    className="speed-btn" onClick={() => onSpeed(rate)}>
+                    <Selection group="playback-speed" active={speed === rate}>{rate}×</Selection>
+                </button>)}
             </div>
             {marks.length > 0 && <div className="player-marks" role="group" aria-label="Моменты встречи">
                 {marks.map(m => <button key={m.id} onClick={() => onSeek(m.start)}>
@@ -936,12 +939,13 @@ function TranscriptTab({
                 {shown.map(r => (
                     <div key={r.id}
                          className={'transcript-line editable' + (currentId === r.id && current >= r.start ? ' current' : '') + (sel.includes(r.id) ? ' selected' : '')}
-                         onPointerDown={() => seek(r.start)}>
-                        <input type="checkbox" className="t-check" aria-label={'Выбрать реплику ' + fmtClock(r.start)}
+                         onClick={e => {
+                             if (!(e.target as Element).closest('label,.t-actions')) seek(r.start)
+                         }}>
+                        <label className="t-select"><input type="checkbox" className="t-check" aria-label={'Выбрать реплику ' + fmtClock(r.start)}
                                checked={sel.includes(r.id)}
-                               onPointerDown={e => e.stopPropagation()}
-                               onChange={() => setSel(sel.includes(r.id) ? sel.filter(x => x !== r.id) : [...sel, r.id])}/>
-                        <span className="t-time">{fmtClock(r.start)}</span>
+                               onChange={() => setSel(sel.includes(r.id) ? sel.filter(x => x !== r.id) : [...sel, r.id])}/></label>
+                        <button className="t-time" aria-label={`Слушать с ${fmtClock(r.start)}`}>{fmtClock(r.start)}</button>
                         <span className="t-speaker">{who(r.speaker)}</span>
                         <span className="t-text">
               {r.text}
@@ -1037,8 +1041,8 @@ function LegacyTranscript({id, token, who, current, playing, audioRef, peaks, du
                 {segments?.length === 0 && <p className="muted" style={{padding: '1rem'}}>Речь не обнаружена</p>}
                 {segments?.map((s, i) => (
                     <div key={s.id} className={'transcript-line' + (i === synced && playing ? ' current' : '')}
-                         onPointerDown={() => seek(s.start)}>
-                        <span className="t-time">{fmtClock(s.start)}</span>
+                         onClick={() => seek(s.start)}>
+                        <button className="t-time" aria-label={`Слушать с ${fmtClock(s.start)}`}>{fmtClock(s.start)}</button>
                         <span className="t-speaker">{who(s.speaker)}</span>
                         <span className="t-text">{s.text}</span>
                     </div>
@@ -1349,7 +1353,7 @@ function TasksTab({ws, token, id, busy, save, seek, marks}: {
                                 onChange={e => void setStatus(t, e.target.value)}>
                             {Object.entries(TASK_STATUS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                         </select>
-                        <button style={{minHeight: 34}} onClick={() => setTaskForm(t)}>Редактировать</button>
+                        <button onClick={() => setTaskForm(t)}>Редактировать</button>
                     </div>
                 </article>
             ))}

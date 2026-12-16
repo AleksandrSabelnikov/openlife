@@ -41,7 +41,7 @@ try {
   await page.getByRole('button',{name:'Исходная реплика 01:24'}).click()
   await expect(page.locator('#example')).toContainText('Я подготовлю афишу')
   await expect(page.locator('input[type=email], input[type=password]')).toHaveCount(0)
-  for (const name of ['Люди и проекты','Спросить OpenLife']) {
+  for (const name of ['Диктофон','Хронология','Люди и проекты','Спросить OpenLife','Модели AI']) {
     await page.locator('#tour').getByRole('button',{name}).click()
     await expect(page.locator('.tour-art img')).toHaveAttribute('alt',`OpenLife — ${name}`)
     await page.locator('.tour-art img').evaluate(img=>img.decode())

@@ -1,3 +1,4 @@
+from contextvars import ContextVar
 from functools import lru_cache
 from ipaddress import IPv4Address, ip_network
 from typing import Literal
@@ -12,7 +13,11 @@ def valid_provider_base(url: httpx.URL) -> bool:
         return False
     if url.path.rstrip("/") == "/v1":
         return url.scheme in {"http", "https"}
-    return str(url).rstrip("/") == "https://api.groq.com/openai/v1"
+    return str(url).rstrip("/") in {
+        "https://api.groq.com/openai/v1",
+        "https://generativelanguage.googleapis.com/v1beta/openai",
+        "https://openrouter.ai/api/v1",
+    }
 
 
 class Settings(BaseSettings):
@@ -46,6 +51,11 @@ class Settings(BaseSettings):
     test_auth: bool = False  # Disposable test stacks only; never enable on a public server.
     remote_asr_url: str | None = None
     groq_asr_key: SecretStr | None = None
+    model_vault_key: SecretStr | None = None
+    ollama_url: str | None = None
+    analysis_model: str | None = None
+    speech_model: Literal["whisper-large-v3-turbo", "whisper-large-v3"] = "whisper-large-v3-turbo"
+    llm_without_key: bool = False
     remote_asr_chunk_seconds: int = Field(90, ge=0, le=600)
     remote_asr_parallel_chunks: int = Field(2, ge=1, le=2)
     remote_asr_beam_size: int = Field(1, ge=1, le=5)
@@ -148,3 +158,11 @@ class Settings(BaseSettings):
 @lru_cache
 def settings() -> Settings:
     return Settings()
+
+
+# Never put an account credential in the process-wide settings cache.
+model_context: ContextVar[Settings | None] = ContextVar("model_context", default=None)
+
+
+def model_settings() -> Settings:
+    return model_context.get() or settings()

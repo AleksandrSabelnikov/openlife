@@ -278,6 +278,18 @@ def test_scoped_mcp_and_derived_lifecycle(monkeypatch, tmp_path):
     assert client.post(calendar, headers=stranger, json={"events": [event]}).status_code == 404
     entries = client.post(calendar, headers=owner, json={"events": [event, event]}).json()
     assert len(entries) == 1 and entries[0]["link"]["name"] == "Participant A"
+    personal = "/api/v2/personal"
+    draft = {"kind": "preference", "text": "Сначала обсудить бюджет", "topic": "participant a"}
+    item = client.post(personal, headers=owner, json=draft).json()["items"][0]
+    target = personal + "/" + item["id"]
+    assert client.delete(target, headers=stranger).status_code == 404
+    assert client.put(target, headers=stranger, json=draft).status_code == 404
+    assert client.get(personal, headers=stranger).json()["items"] == []
+    summary = client.get("/api/v2/briefing", headers=owner).json()
+    assert summary["appointments"][0]["brief"][-1] == {"kind": "preference", "text": draft["text"]}
+    assert client.put(target, headers=owner, json={**draft, "archived": True}).is_success
+    assert draft["text"] not in str(client.get(calendar, headers=owner).json())
+    assert client.delete(target, headers=owner).json()["items"] == []
     assert client.get(calendar, headers=stranger).json() == []
     url = calendar + "/" + entries[0]["id"]
     assert client.delete(url, headers=stranger).status_code == 404
@@ -376,6 +388,174 @@ def test_scoped_mcp_and_derived_lifecycle(monkeypatch, tmp_path):
         )
 
 
+def test_personal_goals_are_explicit_and_erased_on_revocation():
+    client = TestClient(api.app)
+    auth, _ = account(client)
+    path = "/api/v2/personal"
+    goal = {"kind": "goal", "text": "Выучить испанский"}
+    assert client.post(path, headers=auth, json=goal).status_code == 403
+    consent(client, auth)
+    assert client.post(path, headers=auth, json={**goal, "text": "  "}).status_code == 422
+    assert client.post(path, headers=auth, json=goal).is_success
+    assert client.get("/api/v2/briefing", headers=auth).json()["goals"] == [goal["text"]]
+    assert client.get("/api/v1/memories", headers=auth).json() == []
+    consent(client, auth, False)
+    consent(client, auth)
+    assert client.get(path, headers=auth).json()["items"] == []
+
+
+def test_model_center_separates_chat_analysis_and_groq_audio(monkeypatch):
+    from uuid import uuid4
+
+    from pydantic import SecretStr
+
+    from openlife import llm, model_keys, remote_asr
+    from openlife.config import model_context
+
+    cfg = settings().model_copy(
+        update={
+            "model_vault_key": SecretStr(os.urandom(32).hex()),
+            "ollama_url": "http://100.64.1.1:11434/v1",
+            "compatible_key": SecretStr("operator-only"),
+        }
+    )
+    monkeypatch.setattr(model_keys, "settings", lambda: cfg)
+    catalogue = {
+        "groq": (["small", "large"], ["whisper-large-v3-turbo", "whisper-large-v3"]),
+        "openai": (["gpt-4.1-mini", "gpt-4.1"], []),
+        "ollama": (["local"], []),
+    }
+    monkeypatch.setattr(model_keys, "verify", lambda _, provider: catalogue[provider])
+    monkeypatch.setattr(llm, "endpoint", lambda base, route: (base + "/" + route, {}, {}))
+    client = TestClient(api.app)
+    auth, _ = account(client)
+    consent(client, auth)
+    uid = UUID(client.get("/api/v1/settings/profile", headers=auth).json()["id"])
+    url = "/api/v2/model-key"
+    groq = "gsk_" + uuid4().hex
+    other = "sk-" + uuid4().hex
+    for provider, key in (("groq", groq), ("openai", other)):
+        response = client.put(url, headers=auth, json={"provider": provider, "key": key})
+        assert response.is_success and key not in response.text
+    for kind, field in (("chat", "external_consent_scope"), ("asr", "scope")):
+        scope = client.get(f"/api/v2/{kind}/config", headers=auth).json()[field]
+        assert client.put(
+            f"/api/v2/{kind}/consent", headers=auth, json={"scope": scope, "accepted": True}
+        ).is_success
+    selection = {
+        "provider": "openai",
+        "chat": "gpt-4.1-mini",
+        "analysis": "gpt-4.1",
+        "speech": "whisper-large-v3",
+    }
+    assert client.patch(url, headers=auth, json={**selection, "analysis": "unknown"}).status_code == 409
+    assert client.get("/api/v2/chat/config", headers=auth).json()["allowed"]
+    assert client.patch(url, headers=auth, json=selection).is_success
+    chat = client.get("/api/v2/chat/config", headers=auth).json()
+    assert not chat["allowed"] and chat["analysis_model"] == "gpt-4.1" and chat["host"] == "api.openai.com"
+    audio = client.get("/api/v2/asr/config", headers=auth).json()
+    assert not audio["enabled"] and audio["model"] == "whisper-large-v3"
+    catalogue["openai"] = (["gpt-4.1", "gpt-4.1-mini", "gpt-4o-mini"], [])
+    updated = client.post(url + "/refresh?provider=openai", headers=auth)
+    assert updated.is_success and other not in updated.text
+    assert updated.json()["models"] == ["gpt-4.1-mini", "gpt-4.1", "gpt-4o-mini"]
+    assert client.get("/api/v2/chat/config", headers=auth).json()["analysis_model"] == "gpt-4.1"
+    for provider in ("openai", "ollama"):
+        if provider == "ollama":
+            assert client.put(url, headers=auth, json={"provider": "ollama"}).is_success
+        with Session(engine()) as db:
+            token = model_context.set(model_keys.personal_settings(db, uid))
+            try:
+                assert llm.authorization(for_llm=True) == (
+                    {"Authorization": "Bearer " + other} if provider == "openai" else {}
+                )
+                assert (
+                    remote_asr.groq_request("audio/transcriptions")["headers"]["Authorization"]
+                    == "Bearer " + groq
+                )
+            finally:
+                model_context.reset(token)
+    assert client.get(url + "/usage", headers=auth).json() == []
+
+
+def test_timeline_cursor_keeps_simultaneous_goals_and_appointments_private():
+    from datetime import UTC, datetime, timedelta
+
+    from openlife.models import CalendarEvent, PersonalNote
+
+    client = TestClient(api.app)
+    auth, _ = account(client)
+    stranger, _ = account(client)
+    consent(client, auth)
+    uid = UUID(client.get("/api/v1/settings/profile", headers=auth).json()["id"])
+    instant = datetime.now(UTC)
+    with Session(engine()) as db, db.begin():
+        db.add(CalendarEvent(user_id=uid, title="Встреча", starts=instant))
+        for archived in [True, False]:
+            db.add(
+                PersonalNote(
+                    user_id=uid, kind="goal", text="Цель", topic="", updated_at=instant, archived=archived
+                )
+            )
+    url = "/api/v2/life/timeline"
+    params = {"since": instant.isoformat(), "until": (instant + timedelta(days=1)).isoformat(), "limit": 1}
+    page = client.get(url, headers=auth, params=params).json()
+    assert page["items"][0]["track"] == "goal"
+    next_page = client.get(url, headers=auth, params={**params, **page["next"]}).json()
+    assert next_page["items"][0]["track"] == "meeting" and next_page["next"] is None
+    assert client.get(url, headers=auth, params={**params, "track": "meeting"}).json() == next_page
+    assert client.get(url, headers=stranger, params=params).json()["items"] == []
+
+
+def test_personal_model_key_isolation_and_grants(monkeypatch):
+    from uuid import uuid4
+
+    from pydantic import SecretStr
+
+    from openlife import model_keys
+    from openlife.config import model_settings
+    from openlife.models import ModelKey
+
+    cfg = settings().model_copy(update={"model_vault_key": SecretStr(os.urandom(32).hex())})
+    monkeypatch.setattr(model_keys, "settings", lambda: cfg)
+    monkeypatch.setattr(model_keys, "verify", lambda *_: (["openai/gpt-oss-20b"], ["whisper-large-v3-turbo"]))
+    client = TestClient(api.app)
+    owner, _ = account(client)
+    other, _ = account(client)
+    consent(client, owner)
+    secret = "gsk_" + uuid4().hex
+    path = "/api/v2/model-key"
+    original = client.get("/api/v2/chat/config", headers=other).json()
+    result = client.put(path, headers=owner, json={"key": secret})
+    assert result.status_code == 200 and result.json()["connected"] and secret not in result.text
+    assert secret not in client.get(path, headers=owner).text
+    assert not client.get(path, headers=other).json()["connected"]
+    assert client.get("/api/v2/chat/config", headers=other).json() == original
+    assert model_settings() is settings()
+    with Session(engine()) as db:
+        uid = UUID(client.get("/api/v1/settings/profile", headers=owner).json()["id"])
+        row = db.scalar(select(ModelKey).where(ModelKey.user_id == uid))
+        assert secret.encode() not in row.encrypted
+        assert model_keys.personal_settings(db, row.user_id).llm_key.get_secret_value() == secret
+    chat = client.get("/api/v2/chat/config", headers=owner).json()
+    assert chat["models"] == ["openai/gpt-oss-20b"] and not chat["allowed"]
+    audio = client.get("/api/v2/asr/config", headers=owner).json()
+    assert audio["host"] == "api.groq.com" and not audio["enabled"]
+    for kind, scope in [("chat", chat["external_consent_scope"]), ("asr", audio["scope"])]:
+        assert client.put(
+            f"/api/v2/{kind}/consent", headers=owner, json={"accepted": True, "scope": scope}
+        ).is_success
+    assert client.get("/api/v2/chat/config", headers=owner).json()["allowed"]
+    assert client.put(path, headers=owner, json={"key": "bad"}).status_code == 422
+    assert client.get(path, headers=owner).json()["connected"]
+    assert client.delete(path, headers=other).is_success
+    assert client.get(path, headers=owner).json()["connected"]
+    assert client.delete(path, headers=owner).is_success
+    assert not client.get(path, headers=owner).json()["connected"]
+    assert client.get("/api/v2/chat/config", headers=owner).json() == original
+    assert not client.get("/api/v2/asr/config", headers=owner).json()["enabled"]
+
+
 def test_gpu_asr_requires_separate_owner_opt_in(monkeypatch, tmp_path):
     # Fictitious Tailnet-CIDR address; never a real infrastructure host.
     cfg = settings().model_copy(update={"remote_asr_url": "http://100.64.0.10:8091/v1/transcriptions"})
@@ -402,10 +582,24 @@ def test_gpu_asr_requires_separate_owner_opt_in(monkeypatch, tmp_path):
     assert client.put(grant_path, headers=owner, json=body).json()["enabled"]
     assert not client.get("/api/v2/asr/config", headers=stranger).json()["enabled"]
     binary = wav(tmp_path / "meeting.wav", 1).read_bytes()
-    from openlife import remote_asr
+    from openlife import realtime, remote_asr
 
     with monkeypatch.context() as scoped:
         scoped.setattr(remote_asr, "TailnetWhisper", lambda url, read_timeout: GPU(url))
+        scoped.setattr(realtime, "settings", lambda: cfg)
+        scoped.setattr(realtime, "TailnetWhisper", lambda url, read_timeout: GPU(url))
+
+        def preview(headers):
+            return client.post(
+                "/api/v2/realtime/preview",
+                content=binary[44:],
+                headers={**headers, "Content-Type": "application/octet-stream"},
+            )
+
+        assert preview(stranger).status_code == 403
+        rows = preview(owner).json()["segments"]
+        assert rows[1]["start"] == 0.5 and "public library" in rows[0]["text"]
+        assert all("speaker" not in row for row in rows)
 
         def dictate(headers):
             return client.post(

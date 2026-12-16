@@ -20,20 +20,23 @@ from sqlalchemy import case, delete, func, literal_column, select, update
 from .agenda import upcoming
 from .api_activity import owned_activity
 from .auth import DB, Owner
-from .config import settings
+from .config import model_settings as settings
 from .connections import directory, preparation
 from .extract import PROMISE_VERBS, promise_text
 from .llm import ProviderError, authorization, endpoint
 from .meetings.models import Meeting
 from .memory_v2 import INJECTION, hybrid, search_terms, terms
+from .model_keys import ModelOwner
 from .models import (
     Bookmark,
     ChatTurn,
     ConversationMark,
     Memory,
     Notification,
+    PersonalNote,
     Recording,
     RecordingActivity,
+    ReminderPause,
     Task,
     TranscriptSegment,
     User,
@@ -41,6 +44,7 @@ from .models import (
     now,
 )
 from .models_v2 import Insight, Speaker
+from .personal import notes
 from .privacy import can_process, lock_user
 from .themes import recurring_themes
 
@@ -189,6 +193,10 @@ def commitments(
     limit: int = Query(20, ge=1, le=50),
 ):
     """Dates refer to when the promise was spoken, never an inferred deadline."""
+    return open_promises(user, session, since, until, limit)
+
+
+def open_promises(user, session, since, until, limit, *, for_reminders=False):
     if since and until and since >= until:
         raise HTTPException(422, "invalid_time_range")
     if not can_process(session, user):
@@ -231,6 +239,16 @@ def commitments(
         query = query.where(Memory.observed_at >= since)
     if until:
         query = query.where(Memory.observed_at < until)
+    if for_reminders:
+        query = (
+            query.where(
+                Task.deadline.is_(None),
+                Task.meeting_assignee_id.is_(None),
+                seg.id.not_in(paused(user, "promise")),
+            )
+            .order_by(None)
+            .order_by(Memory.observed_at.asc(), seg.id)
+        )
     items = []
     for row in session.execute(query.execution_options(yield_per=100)):
         text = promise_text(row.text)
@@ -257,7 +275,7 @@ def commitments(
 
 @router.get("/day")
 def day(
-    user: Owner,
+    user: ModelOwner,
     session: DB,
     date_value: Annotated[date, Query(alias="date")],
     tz: str = "UTC",
@@ -367,7 +385,10 @@ def day_digest(session, user, ids):
 
 @router.post("/day/focus")
 async def day_focus(
-    user: Owner, date_value: Annotated[date, Query(alias="date")], tz: str = "UTC", period: Period = "day"
+    user: ModelOwner,
+    date_value: Annotated[date, Query(alias="date")],
+    tz: str = "UTC",
+    period: Period = "day",
 ):
     from sqlalchemy.orm import Session
 
@@ -502,8 +523,10 @@ def briefing(user: Owner, session: DB, tz: str = "UTC"):
         )
     )
     pending = commitments(user, session, until=local - timedelta(days=3), limit=3)["items"]
+    personal = notes(session, user, active=True) if can_process(session, user) else []
     return {
-        "appointments": upcoming(session, user, 3),
+        "appointments": upcoming(session, user, 3, personal),
+        "goals": [item["text"] for item in personal if item["kind"] == "goal"][:3],
         "weekly": {"end": sunday, "count": weekly},
         "pending": pending,
         "today": today,
@@ -973,6 +996,107 @@ def chat_history(user: Owner, session: DB, limit: int = Query(50, ge=1, le=200))
     ]
 
 
+def paused(user, kind):
+    return select(ReminderPause.source_id).where(
+        ReminderPause.user_id == user, ReminderPause.kind == kind, ReminderPause.until > now()
+    )
+
+
+def local_time(tz):
+    try:
+        return now().astimezone(ZoneInfo(tz))
+    except (ValueError, KeyError):
+        raise HTTPException(422, "invalid_timezone") from None
+
+
+def reminders_for(session, user, local):
+    """Resolve current sources on demand; never persist a copy in the notification feed."""
+    if not can_process(session, user):
+        return []
+    today = local.date()
+    tasks = session.execute(
+        select(Task, TranscriptSegment.recording_id, TranscriptSegment.start)
+        .join(TranscriptSegment, TranscriptSegment.id == Task.segment_id)
+        .join(Recording, Recording.id == TranscriptSegment.recording_id)
+        .where(
+            Task.user_id == user,
+            TranscriptSegment.user_id == user,
+            Recording.user_id == user,
+            Recording.status == "ready",
+            Task.status.in_(("accepted", "in_progress")),
+            Task.deadline <= today + timedelta(days=1),
+            Task.assignee.is_(None),
+            Task.meeting_assignee_id.is_(None),
+            Task.id.not_in(paused(user, "task")),
+        )
+        .order_by(Task.deadline, Task.id)
+        .limit(3)
+    )
+    items = [
+        dict(
+            kind="task",
+            id=task.id,
+            text=task.description,
+            deadline=task.deadline,
+            days=(task.deadline - today).days,
+            recording_id=rid,
+            start=start,
+        )
+        for task, rid, start in tasks
+    ]
+    promises = open_promises(user, session, None, now() - timedelta(days=3), 2, for_reminders=True)
+    for row in promises["items"]:
+        items.append(
+            dict(
+                kind="promise",
+                id=row["segment_id"],
+                text=row["text"],
+                days=(today - row["observed_at"].astimezone(local.tzinfo).date()).days,
+                recording_id=row["recording_id"],
+                start=row["start"],
+            )
+        )
+    goal = session.scalar(
+        select(PersonalNote)
+        .where(
+            PersonalNote.user_id == user,
+            PersonalNote.kind == "goal",
+            PersonalNote.archived.is_(False),
+            PersonalNote.updated_at <= now() - timedelta(days=7),
+            PersonalNote.id.not_in(paused(user, "goal")),
+        )
+        .order_by(PersonalNote.updated_at, PersonalNote.id)
+        .limit(1)
+    )
+    if goal:
+        items.append(dict(kind="goal", id=goal.id, text=goal.text))
+    return items
+
+
+@router.get("/reminders")
+def reminders(user: Owner, session: DB, tz: str = "UTC"):
+    return reminders_for(session, user, local_time(tz))
+
+
+class Snooze(BaseModel):
+    kind: Literal["task", "promise", "goal"]
+    id: UUID
+    days: Literal[1, 7]
+
+
+@router.post("/reminders/snooze")
+def snooze(body: Snooze, user: Owner, session: DB, tz: str = "UTC"):
+    local = local_time(tz)
+    lock_user(session, user)
+    items = reminders_for(session, user, local)
+    if not any(row["kind"] == body.kind and row["id"] == body.id for row in items):
+        raise HTTPException(409, "reminder_changed")
+    until = datetime.combine(local.date() + timedelta(days=body.days), time.min, local.tzinfo)
+    session.merge(ReminderPause(user_id=user, kind=body.kind, source_id=body.id, until=until))
+    session.commit()
+    return reminders_for(session, user, local)
+
+
 @router.get("/notifications")
 def notifications(user: Owner, session: DB, limit: int = Query(30, ge=1, le=100)):
     rows = session.scalars(
@@ -1280,7 +1404,7 @@ class AgentRun(BaseModel):
 
 
 @router.post("/agents/run")
-async def agent_run(body: AgentRun, user: Owner, request: Request):
+async def agent_run(body: AgentRun, user: ModelOwner, request: Request):
     if settings().deployment_mode == "cloud":
         raise HTTPException(403, "agent_not_enabled")
     from .agent import run_agent

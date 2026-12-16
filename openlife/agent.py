@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy.orm import Session
 
 from .chat import allowed
-from .config import settings
+from .config import model_settings as settings
 from .db import engine
 from .llm import ProviderError, completions
 from .memory_v2 import conversation, hybrid, insights, tasks_v2

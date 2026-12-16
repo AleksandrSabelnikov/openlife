@@ -11,7 +11,7 @@ test('global search (Ctrl+K) finds the uploaded conversation; a ready notificati
   // Ctrl+K opens global search; the transcript of this file mentions "library".
   await page.keyboard.press('Control+k')
   await expect(page.getByRole('dialog', { name: 'Глобальный поиск' })).toBeVisible()
-  await page.getByPlaceholder('Поиск по разговорам, расшифровкам').fill('library')
+  await page.getByRole('combobox', {name:'Поисковый запрос'}).fill('library')
   await expect(page.locator('.search-item').first()).toBeVisible({ timeout: 20000 })
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog', { name: 'Глобальный поиск' })).toHaveCount(0)

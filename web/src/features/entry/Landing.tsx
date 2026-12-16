@@ -186,8 +186,11 @@ export function PublicSite() {
         <main id="main">
             <section className="site-hero">
                 <div className="hero-copy">
+                <a className="site-release" href={`${repository}/releases/tag/v0.3.0`}>
+                    <strong>OpenLife 0.3.0</strong> Что нового <ChevronRight size={15}/>
+                </a>
                 <h1><span>Из разговора</span> <span>в протокол</span></h1>
-                <p>OpenLife расшифрует встречу, выделит решения и&nbsp;задачи — каждый пункт можно сверить с&nbsp;записью</p>
+                <p>Следите за расшифровкой во время встречи, а&nbsp;после — найдите решения и&nbsp;задачи по&nbsp;исходным репликам</p>
                 <div className="site-actions">
                     {example}
                     <a href="#notebook">Открыть своё аудио <AudioLines size={17}/></a>
@@ -216,6 +219,12 @@ export function PublicSite() {
             <section id="questions" className="site-questions">
                 <div><div className="site-index">05 / Справка</div><h2>Частые <em>вопросы</em></h2></div>
                 <div>
+                <details><summary>Что появилось в OpenLife 0.3.0?<ChevronDown/></summary>
+                    <p>Диктофон показывает текст по ходу разговора. Включите «Главное», чтобы видеть решения, сроки и обещания</p>
+                    <p>В хронологии можно выбрать день, неделю или месяц и вернуться к конкретной реплике. На телефоне нажмите «+» на нижней панели, чтобы открыть все разделы</p></details>
+                <details><summary>Как подключить свою модель?<ChevronDown/></summary>
+                    <p>После установки откройте «Настройки → Модели AI». Добавьте ключ Groq, OpenAI, Gemini или OpenRouter либо выберите настроенную администратором Ollama</p>
+                    <p>Для облачной расшифровки через Groq отдельно разрешите передачу аудио. Для поиска по памяти в режиме «Без AI» ключ не нужен</p></details>
                 <details><summary>Как OpenLife запоминает разговоры?<ChevronDown/></summary>
                     <p>Вы выбираете реплики для памяти и можете удалить их позже. Локальная модель на вашем сервере помогает находить похожие по смыслу фразы</p>
                     <p>Календарь напомнит о следующей встрече, а в карточке человека или проекта можно сверить прошлые решения с записью</p></details>

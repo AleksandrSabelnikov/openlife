@@ -79,6 +79,80 @@ async function fixture(page: Page) {
   return calls
 }
 
+test('хронология переключает месяц, сохраняет фильтр и открывает таймкод',async ({page})=>{
+  await fixture(page)
+  await page.setViewportSize({width:320,height:780})
+  const event={id:'a',track:'task',at:'2026-03-10T10:00:00Z',label:'Проверить бюджет',recording_id:id,segment_id:'s',start:42,status:'accepted'}
+  await page.route('**/api/v2/life/timeline?*',route=>{
+    const search=new URL(route.request().url()).searchParams
+    const items=Date.parse(search.get('since')!)>Date.parse(event.at)?[]:search.get('track')==='task'?[event]:
+      [event,{...event,id:'b',track:'memory'}]
+    return route.fulfill({json:{items,next:null}})
+  })
+  await page.goto(`${origin}/app/timeline?period=month&date=2026-03-31`)
+  await expect(page.locator('.life-entry')).toHaveCount(1)
+  await page.getByLabel('Тип события').selectOption('task')
+  await page.getByRole('button',{name:'Следующий период'}).click()
+  await expect(page.getByText(/За этот период событий нет/)).toBeVisible()
+  await expect(page.getByLabel('Дата хронологии')).toHaveValue('2026-04-01')
+  await page.getByRole('button',{name:'Предыдущий период'}).click()
+  await expect(page.getByLabel('Тип события')).toHaveValue('task')
+  await page.locator('.life-entry').click()
+  await expect(page).toHaveURL(/tab=transcript&t=42/)
+})
+
+test('напоминания откладываются отдельно от уведомлений и ведут к цели', async ({page})=>{
+  await fixture(page)
+  await page.setViewportSize({width:320,height:680})
+  const task={id:'task1',kind:'task',days:0,text:'Проверить бюджет',recording_id:id,start:42}
+  const goal={id:'goal1',kind:'goal',text:'Открыть выставку'}
+  let items=[task,goal]
+  await page.route('**/api/v2/reminders?*',route=>route.fulfill({json:items}))
+  await page.route('**/api/v2/reminders/snooze?*',route=>{
+    expect(route.request().postDataJSON()).toEqual({id:'task1',kind:'task',days:1})
+    items=[goal]
+    return route.fulfill({json:items})
+  })
+  await page.route('**/api/v2/personal',route=>route.fulfill({json:{enabled:true,items:[{...goal,archived:false,topic:''}]}}))
+  await page.goto(`${origin}/app`)
+  await page.getByRole('button',{name:/Уведомления, напоминаний: 2/}).click()
+  await expect(page.getByText('Срок сегодня · 0:42')).toBeVisible()
+  await page.locator('.bell-reminder').first().getByText('До завтра').click()
+  await expect(page.locator('.bell-reminder')).toHaveCount(1)
+  await page.getByRole('menuitem',{name:/Пересмотреть цель/i}).click()
+  await expect(page.locator('.personal-focus')).toContainText(goal.text)
+})
+
+test('личный ключ проверяется, очищается после ошибки и не включает разрешения', async ({page}) => {
+  const calls = await fixture(page)
+  await page.setViewportSize({width:320,height:680})
+  let connected=false
+  await page.route('**/api/v2/model-key', route=>{
+    const req=route.request()
+    if(req.method()==='PUT'){
+      if(req.postDataJSON().key!=='sample')return route.fulfill({status:422,json:{detail:'invalid_model_key'}})
+      connected=true
+    }
+    if(req.method()==='DELETE')connected=false
+    return route.fulfill({json:{enabled:true,connected,models:connected?['test-model']:[],speech:'whisper'}})
+  })
+  await page.goto(`${origin}/app/settings?section=models`)
+  const input=page.getByLabel('API-ключ')
+  const save=page.getByRole('button',{name:'Проверить и подключить'})
+  await input.fill('bad')
+  await save.click()
+  await expect(page.getByText(/Groq не принял ключ/)).toBeVisible()
+  await expect(input).toHaveValue('')
+  await input.fill('sample')
+  await save.click()
+  await expect(page.getByText(/Чат · test-model/)).toBeVisible()
+  await expect(input).toHaveCount(0)
+  expect(calls.filter(path=>path.endsWith('/consent'))).toEqual([])
+  page.once('dialog',d=>d.accept())
+  await page.getByRole('button',{name:'Удалить ключ'}).click()
+  await expect(input).toHaveValue('')
+})
+
 test('мой день сохраняет дату, фильтрует поручения и открывает исходную реплику', async ({page}) => {
   await fixture(page)
   await page.setViewportSize({width:320,height:680})
@@ -379,6 +453,24 @@ test('поиск с клавиатуры открывает нужную сек�
   await expect(page.locator('audio').first()).toHaveJSProperty('currentTime',3)
 })
 
+test('на телефоне дополнительные разделы доступны через плюс и закрываются по Escape', async ({page}) => {
+  await fixture(page)
+  await page.route('**/api/v2/day?*',route=>route.fulfill({json:{conversations:[],highlights:[]}}))
+  await page.setViewportSize({width:320,height:640})
+  await page.goto(origin+'/app')
+  const nav = page.getByRole('navigation',{name:'Быстрая навигация'})
+  const more = nav.getByRole('button',{name:'Все разделы'})
+  await more.click()
+  await expect(nav.getByRole('link',{name:'Мой день'})).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(more).toBeFocused()
+  await more.click()
+  await nav.getByRole('link',{name:'Мой день'}).click()
+  await expect(page).toHaveURL(/\/app\/day$/)
+  await expect(more).toHaveAttribute('aria-expanded','false')
+  await expect(page.getByRole('button',{name:'Предыдущий день'})).toBeEnabled()
+})
+
 test('задачи на телефоне: смена статуса, фильтр и переход к источнику', async ({page}) => {
   await fixture(page)
   await page.setViewportSize({width:360,height:800})
@@ -498,12 +590,16 @@ for (const width of [390, 1280]) {
     await expect(page.getByLabel('Статус: Отправить афишу в печать')).toHaveValue('in_progress')
     await inspect('tasks')
     await page.goto(origin+'/app/settings')
+    if (width <= 700) {
+      await expect(page.getByRole('navigation',{name:'Категории настроек'}).getByRole('button')).toHaveCount(6)
+      await page.getByRole('button',{name:'Аккаунт',exact:true}).click()
+      await expect(page).toHaveURL(/settings\?section=account$/)
+    }
     await expect(page.getByRole('heading',{name:'Устройства'})).toBeVisible()
     expect(calls).not.toContain('/v1/auth/sessions')
     await inspect('settings')
-    const picker = page.getByLabel('Раздел настроек')
-    if (await picker.isVisible()) await picker.selectOption('Безопасность')
-    else await page.getByRole('button',{name:'Безопасность'}).click()
+    if (width <= 700) await page.getByRole('button',{name:'Настройки',exact:true}).click()
+    await page.getByRole('button',{name:'Безопасность'}).click()
     await expect(page.getByText('Второй вход')).toBeVisible()
     await page.getByRole('button',{name:'Закрыть все сессии, кроме этой'}).click()
     await expect(page.getByText('Второй вход')).toHaveCount(0)

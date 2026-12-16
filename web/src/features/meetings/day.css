@@ -22,7 +22,8 @@
 }
 .day-switch { flex-wrap:wrap; border-bottom: 1px solid var(--line); margin-bottom: 1rem; gap: .3rem 1rem; }
 .day-switch button { padding-inline: 0; border-radius: 0; border-bottom: 2px solid transparent; color: var(--muted); }
-.day-switch [aria-pressed=true] { border-color: var(--ink); color: var(--ink); }
+.day-switch [aria-pressed=true] { color: var(--ink); }
+.day-switch .selection-line { bottom:-2px; }
 .day-switch a { margin-left: auto; font-size: .88rem; }
 .digest-actions { flex-wrap: wrap; }
 .digest-actions button { border: 1px solid var(--line); }
@@ -55,7 +56,6 @@
 .day-digest svg { flex: none; }
 .day-filters { border-bottom: 1px solid var(--line); padding-bottom: .85rem; }
 .day-filters button { min-height: 36px; border-radius: 2rem; }
-.day-filters [aria-pressed=true] { background: var(--ink); color: var(--surface); }
 .day-feed article { display: grid; grid-template-columns: 5rem minmax(0,1fr); margin: 0; }
 .day-feed time { color: var(--muted); font-variant-numeric: tabular-nums; padding-top: 1.85rem; font-size: .9rem; }
 .day-entry { position: relative; border-left: 1px solid var(--line); padding: 1.6rem 0 1.6rem 2rem; overflow-wrap: anywhere; }

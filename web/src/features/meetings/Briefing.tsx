@@ -14,6 +14,7 @@ type Briefing = {
     pending?:Commitments['items']
     weekly?:{end:string;count:number}
     appointments?:Appointment[]
+    goals?:string[]
 }
 
 export function useBriefing(token:string, version:number) {
@@ -83,6 +84,11 @@ export function Review({data}:{data:Briefing}) {
             <div className="recent-heading"><h2>{data.hour<12?'Утренний план':'Ближайшие встречи'}</h2>
                 <a href="/app/day?calendar=1">Календарь <ArrowRight size={16}/></a></div>
             <Schedule items={data.appointments}/>
+        </section>}
+        {!!data.goals?.length && <section className="home-plan">
+            <div className="recent-heading"><h2>Мои цели</h2>
+                <a href="/app/settings/memory">Память <ArrowRight size={16}/></a></div>
+            {data.goals.map((goal,i)=><div className="personal-goal" key={i}>{goal}</div>)}
         </section>}
         {!!data.pending?.length && <section className="home-plan">
             <div className="recent-heading"><h2>Проверить обещания</h2><a href="/app/day">Мой день <ArrowRight size={16}/></a></div>

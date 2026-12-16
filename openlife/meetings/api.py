@@ -15,9 +15,10 @@ from sqlalchemy import update as sql_update
 from .. import free
 from ..auth import DB, LoginSession, Owner, digest
 from ..chat import INJECTION, allowed, verify
-from ..config import settings
+from ..config import model_settings as settings
 from ..llm import ProviderError, completions
 from ..media import audio_stream, ready_record
+from ..model_keys import ModelOwner
 from ..models import ChatTurn, Login, Notification, Recording, Task, Transcript, TranscriptSegment, now
 from ..models_v2 import Speaker
 from ..privacy import lock_user
@@ -876,7 +877,7 @@ class AnalysisRequest(BaseModel):
 
 
 @router.post("/{rid}/structured-protocol")
-async def structure_meeting(rid: UUID, body: AnalysisRequest, user: Owner, session: DB):
+async def structure_meeting(rid: UUID, body: AnalysisRequest, user: ModelOwner, session: DB):
     def check(m):
         if m.version != body.version:
             raise HTTPException(409, "stale_workspace")
@@ -942,7 +943,7 @@ async def structure_meeting(rid: UUID, body: AnalysisRequest, user: Owner, sessi
 
 
 @router.post("/{rid}/analysis")
-async def model_analysis(rid: UUID, body: AnalysisRequest, user: Owner, session: DB):
+async def model_analysis(rid: UUID, body: AnalysisRequest, user: ModelOwner, session: DB):
     """Only quotes checked against the selected editorial revision may enter the draft."""
     m = owned(session, user, rid)
     if m.version != body.version:
@@ -1030,7 +1031,7 @@ async def model_analysis(rid: UUID, body: AnalysisRequest, user: Owner, session:
 
 
 @router.post("/{rid}/ask")
-async def ask(rid: UUID, body: Ask, user: Owner, session: DB):
+async def ask(rid: UUID, body: Ask, user: ModelOwner, session: DB):
     m = owned(session, user, rid)
     version = m.version
     rows = transcript(m, machine(session, m))

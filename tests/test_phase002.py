@@ -53,6 +53,43 @@ def test_external_endpoint_pins_dns(monkeypatch):
         endpoint("http://example.com/v1", "chat/completions")
 
 
+@pytest.mark.parametrize(
+    "provider,host,model",
+    [
+        ("groq", "api.groq.com", "openai/gpt-oss-20b"),
+        ("gemini", "generativelanguage.googleapis.com", "gemini-2.5-flash"),
+        ("openai", "api.openai.com", "gpt-4.1-mini"),
+        ("openrouter", "openrouter.ai", "openai/gpt-4.1-mini"),
+    ],
+)
+def test_model_catalogue_uses_only_selected_host(monkeypatch, provider, host, model):
+    from uuid import uuid4
+
+    from openlife import model_keys
+
+    secret = uuid4().hex
+    paths = []
+
+    def handle(request):
+        assert request.url.scheme == "https" and request.url.host == host
+        assert request.headers["Authorization"] == "Bearer " + secret
+        paths.append(request.url.path)
+        if request.url.path.endswith("/key"):
+            return httpx.Response(200, json={"data": {}})
+        return httpx.Response(200, json={"data": [{"id": model}, {"id": "whisper-large-v3"}]})
+
+    client = httpx.Client
+    monkeypatch.setattr(model_keys, "endpoint", lambda base, route: (httpx.URL(base + "/" + route), {}, {}))
+    monkeypatch.setattr(
+        model_keys.httpx, "Client", lambda **kw: client(transport=httpx.MockTransport(handle), **kw)
+    )
+    models, audio = model_keys.verify(secret, provider)
+    assert model in models and audio == (["whisper-large-v3"] if provider == "groq" else [])
+    assert paths[-1].endswith("/models")
+    if provider == "openrouter":
+        assert paths[0] == "/api/v1/key"
+
+
 def test_retries_stream_usage_without_following_redirects(monkeypatch):
     called = []
 
@@ -85,6 +122,8 @@ def test_retries_stream_usage_without_following_redirects(monkeypatch):
             llm_mode="external",
             llm_url="http://100.64.1.1:8000/v1",
             llm_model="test",
+            analysis_model=None,
+            llm_without_key=False,
             llm_key=SimpleNamespace(get_secret_value=lambda: "fixture-llm"),
             llm_timeout_seconds=2,
             llm_max_output_tokens=512,
@@ -183,6 +222,8 @@ def test_cancellation_closes_provider_stream(monkeypatch):
             llm_mode="external",
             llm_url="http://100.64.1.1:8000/v1",
             llm_model="test",
+            analysis_model=None,
+            llm_without_key=False,
             llm_key=None,
             llm_timeout_seconds=30,
             llm_max_output_tokens=512,

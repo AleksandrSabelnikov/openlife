@@ -25,10 +25,12 @@ function Counters({u}: { u: Usage }) {
             <small>Месячные лимиты обновятся {u.resets_at} (UTC) — место освобождается при удалении записей</small>}</>
 }
 
-export function FreeUsage({token}: { token: string }) {
-    type Consent = { provider: string; models?: string[]; allowed: boolean; auto_protocol: boolean; external_consent_scope: string | null }
+export function FreeUsage({token,modelsOnly=false}: { token: string; modelsOnly?:boolean }) {
+    type Consent = { provider: string; models?: string[]; host?:string;analysis_model?:string;allowed: boolean; auto_protocol: boolean; external_consent_scope: string | null }
     const [consent, setConsent] = useState<Consent>()
     const [privacy, setPrivacy] = useState<Privacy>()
+    type Speech={available:boolean;enabled:boolean;host:string;scope:string}
+    const [speech,setSpeech]=useState<Speech>()
     const [revision, reload] = useState(0)
     const [consentError, setConsentError] = useState('')
     const [u, set] = useState<Usage>(), [err, fail] = useState(''), [busy, wait] = useState(false)
@@ -39,15 +41,26 @@ export function FreeUsage({token}: { token: string }) {
         void Promise.all([
             v2<Consent>(token, '/chat/config', {signal: c.signal}),
             request<Privacy>('/settings/privacy', token, {signal: c.signal}),
-        ]).then(([config, policy]) => {
+            modelsOnly?v2<Speech>(token,'/asr/config',{signal:c.signal}):undefined,
+        ]).then(([config, policy, audio]) => {
             if (c.signal.aborted) return
+            setSpeech(audio)
             setConsent(config)
             setPrivacy(policy)
         }).catch(() => {
             if (!c.signal.aborted) setConsentError('Не удалось загрузить настройки AI')
         })
         return () => c.abort()
-    }, [token, revision])
+    }, [token, revision,modelsOnly])
+
+    async function toggleSpeech(){
+        if(!speech?.scope || busy || !privacy?.accepted)return
+        wait(true);setConsentError('')
+        try{
+            setSpeech(await v2<Speech>(token,'/asr/consent',json('PUT',{accepted:!speech.enabled,scope:speech.scope})))
+        }catch{setConsentError('Не удалось изменить разрешение на расшифровку')}
+        finally{wait(false)}
+    }
 
     async function allowProcessing() {
         if (!privacy || busy) return
@@ -86,12 +99,13 @@ export function FreeUsage({token}: { token: string }) {
     }
 
     useEffect(() => {
+        if(modelsOnly)return
         const c = new AbortController();
         void v2<Usage>(token, '/usage', {signal: c.signal}).then(set).catch(() => {
             if (!c.signal.aborted) fail('Не удалось получить данные')
         });
         return () => c.abort()
-    }, [token])
+    }, [token,modelsOnly])
 
     async function download() {
         wait(true);
@@ -111,12 +125,14 @@ export function FreeUsage({token}: { token: string }) {
         }
     }
 
-    return <section className="setting"><h3>Использование</h3>
-        {!u && !err && <SectionSkeleton layout="summary" count={1}/>}
+    if(modelsOnly && consent && !consent.external_consent_scope && !speech?.available)return null
+    return <section className="setting"><h3>{modelsOnly?'Разрешения':'Тариф и данные'}</h3>
+        {(!modelsOnly?!u && !err:!consent && !consentError) && <SectionSkeleton layout="summary" count={1}/>}
         {u &&
         <p>{u.mode === 'community' ? 'Community · самостоятельная установка' : 'Cloud Free · бесплатный план'}</p>}
         {u?.mode === 'cloud' && <Counters u={u}/>}
         {consent?.external_consent_scope && <>
+            {consent.host && <p>Сервис · {consent.host}<br/>Анализ и протоколы · {consent.analysis_model}</p>}
             {!!consent.models?.length && <p className="muted small">Модели для вопросов по памяти: {consent.models.join(', ')}</p>}
             <p className="muted small">При уточнении ответа модель получит до двух предыдущих вопросов из этого диалога и выбранные фрагменты подтверждённых реплик</p>
             {!privacy?.accepted ? <>
@@ -146,7 +162,13 @@ export function FreeUsage({token}: { token: string }) {
             <p role="alert">{consentError}</p>
             <button disabled={busy} onClick={() => reload(n => n + 1)}>Обновить настройки</button>
         </div>}
-        <button disabled={busy} onClick={() => void download()}>Скачать мои данные</button>
+        {modelsOnly && speech?.available && <>
+            <p className="muted">Для расшифровки аудио будет передаваться на {speech.host}</p>
+            {!privacy?.accepted && !consent?.external_consent_scope && <button disabled={busy} onClick={()=>void allowProcessing()}>Разрешить обработку записей</button>}
+            <button disabled={busy || !privacy?.accepted} onClick={()=>void toggleSpeech()}>
+                {speech.enabled?'Отключить распознавание':'Разрешить распознавание'}</button>
+        </>}
+        {!modelsOnly && <button disabled={busy} onClick={() => void download()}>Скачать мои данные</button>}
         {err && <p role="alert">{err}</p>}</section>
 }
 

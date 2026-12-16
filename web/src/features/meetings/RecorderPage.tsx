@@ -1,8 +1,10 @@
 import {ProcessingPrefs} from './ProcessingPrefs'
-import {useEffect, useRef, useState} from 'react'
+import {Selection} from '../../motion/Selection'
+import {memo, useEffect, useLayoutEffect, useRef, useState, type RefObject} from 'react'
 import {AnimatePresence, motion} from 'motion/react'
 import {fmtClock, fmtBytes} from '../../api'
 import {recorder, type RecSnapshot} from '../../recorder'
+import {signalNames} from '../../live-captions'
 import {navigate} from '../../router'
 import {Icon} from '../../icons'
 import {createVoiceWave, type VoiceWave} from '../../motion/voice-wave'
@@ -14,6 +16,55 @@ function useRecorder(): RecSnapshot {
     useEffect(() => recorder.subscribe(setSnap), [])
     return snap
 }
+
+const LiveTranscript = memo(function LiveTranscript({rows, status, review, state}: {
+    rows:RecSnapshot['captions']; status:string; review:RefObject<HTMLAudioElement|null>; state:RecSnapshot['state']
+}) {
+    const list=useRef<HTMLDivElement>(null)
+    const [follow,setFollow]=useState(true)
+    const [important,setImportant]=useState(false)
+    const highlights=rows.filter(row=>row.tags?.length)
+    const replay=state==='review'
+    useLayoutEffect(()=>{
+        const el=list.current
+        if(el && follow) el.scrollTop=el.scrollHeight
+    },[rows,follow,important])
+    function play(at:number) {
+        const audio=review.current
+        if(!audio)return
+        audio.currentTime=at
+        void audio.play().catch(()=>{})
+    }
+    return <section className="live-transcript" aria-label="Предварительная расшифровка">
+        <header><h3>Предварительная расшифровка</h3>
+            {!follow && !replay && <button onClick={()=>setFollow(true)}>К последней реплике</button>}
+        </header>
+        {!!highlights.length && <div className="live-filter pill-group" role="group" aria-label="Отбор реплик">
+            <button aria-pressed={!important} onClick={()=>setImportant(false)}>
+                <Selection group="live-filter" active={!important}>Все реплики</Selection>
+            </button>
+            <button aria-pressed={important} onClick={()=>setImportant(true)}>
+                <Selection group="live-filter" active={important}>Главное · {highlights.length}</Selection>
+            </button>
+        </div>}
+        <div ref={list} role="log" aria-label="Реплики" onScroll={e=>{
+            const el=e.currentTarget
+            setFollow(el.scrollHeight-el.scrollTop-el.clientHeight<24)
+        }}>
+            {(important?highlights:rows).map((row,i)=><div className="live-line" key={`${row.start}-${i}`}>
+                {replay ? <button aria-label={`Слушать с ${fmtClock(row.start)}`} onClick={()=>play(row.start)}>
+                    {fmtClock(row.start)}</button> : <time>{fmtClock(row.start)}</time>}
+                <div>{row.speaker && <small>Спикер {row.speaker}</small>}<p>{row.text}</p>
+                    {!!row.tags?.length && <div className="live-signals">
+                        {row.tags.map(tag=><span key={tag}>{signalNames[tag]}</span>)}
+                    </div>}
+                </div>
+            </div>)}
+        </div>
+        <small role="status">{state==='paused'?'Пауза':status || (!rows.length?'Слушаем…':
+            replay?'Нажмите на время, чтобы прослушать фразу':'Текст и спикеры уточнятся после обработки')}</small>
+    </section>
+})
 
 // The recording room: a real microphone indicator and timer on
 // top, the brand voice wave in the center (driven by the real input signal),
@@ -262,11 +313,8 @@ export function RecorderPage({token, onOpenRecorded}: { token: string; onOpenRec
 
                 {/* Mic/upload errors surface as top toasts (recorder.ts), not inline. */}
 
-                {(busy || (snap.state === 'review' && snap.text)) && <section>
-                    <h3>Предварительная расшифровка</h3>
-                    <p aria-live="polite">{snap.text || 'Здесь появится текст разговора'}</p>
-                    {busy && snap.captionStatus && <small>{snap.captionStatus}</small>}
-                </section>}
+                {((busy && permitted) || ((busy || snap.state === 'review') && snap.captions.length > 0)) &&
+                    <LiveTranscript rows={snap.captions} status={snap.captionStatus} review={review} state={snap.state}/>}
                 {snap.state === 'review' && snap.preview && (
                     <div className="recorder-state"
                          style={{flexDirection: 'column', alignItems: 'stretch', gap: '.6rem'}}>
@@ -291,7 +339,7 @@ export function RecorderPage({token, onOpenRecorded}: { token: string; onOpenRec
                 )}
 
                 <p className="rec-footnote muted">
-                    {permitted ? 'Во время записи фрагменты аудио отправляются на сервер распознавания — текст появляется по ходу разговора' : 'Можно записать звук локально — для расшифровки разрешите обработку перед началом записи'}
+                    {permitted ? 'Во время записи фрагменты аудио отправляются на сервер распознавания — текст появляется по ходу разговора, а голоса различаются локально при наличии моделей' : 'Можно записать звук локально — для расшифровки разрешите обработку перед началом записи'}
                     <br/>Протокол формируется только после отправки записи
                 </p>
             </div>

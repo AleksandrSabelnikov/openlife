@@ -49,6 +49,7 @@ test('capture links open the microphone without starting it automatically', asyn
 })
 
 test('capture retains audio across a failed upload and retry',async({page})=>{
+  await page.setViewportSize({width:320,height:740})
   await page.addInitScript(()=>localStorage.setItem('openlife.session',JSON.stringify({token:'fixture'})))
   let attempts=0
   await page.route('**/api/**',async route=>{
@@ -57,22 +58,38 @@ test('capture retains audio across a failed upload and retry',async({page})=>{
       attempts++
       return route.fulfill({status:503,json:{detail:'network'}})
     }
-    const reply=url.endsWith('/realtime/preview')?{text:'Тестовая реплика'}:url.endsWith('/settings/profile')?{id:'00000000-0000-4000-8000-000000000001'}:
+    const reply=url.endsWith('/realtime/preview')?{segments:[
+      {start:0,text:'Тестовая реплика',speaker:'a'},
+      {start:1.2,text:'Ответ участника',speaker:'b',tags:['commitment','deadline']},
+      {start:1.8,text:'Уточнение',speaker:'a'},
+    ]}:url.endsWith('/settings/profile')?{id:'00000000-0000-4000-8000-000000000001'}:
       url.endsWith('/asr/config')?{available:true,enabled:true}:url.endsWith('/settings/privacy')?{accepted:true}:[]
     return route.fulfill({json:reply})
   })
   await page.goto(origin+'/app/record')
   await page.getByRole('button',{name:'Начать запись'}).click()
   await page.getByRole('button',{name:'Пауза',exact:true}).click()
+  await page.getByRole('button',{name:'Все разделы'}).click()
+  await page.locator('.mobile-sections a[href="/app/ask"]').click()
+  await page.locator('.ask-memory a').click()
+  await expect(page).toHaveURL(origin+'/app/conversations')
+  await page.getByRole('button',{name:'Пауза · Вернуться к записи'}).click()
   await page.getByRole('button',{name:'Продолжить',exact:true}).click()
   await page.getByPlaceholder('например: договорились о сроках').fill('Срок сдачи')
   await page.getByRole('button',{name:'Отметить момент'}).click()
   await expect.poll(()=>page.evaluate(async()=>{return new Promise<number>(resolve=>{
     const req=indexedDB.open('openlife');req.onsuccess=()=>{const db=req.result;if(!db.objectStoreNames.contains('pending-recordings'))return resolve(0);const r=db.transaction('pending-recordings').objectStore('pending-recordings').count();r.onsuccess=()=>{db.close();resolve(r.result)}}
   })})).toBeGreaterThan(0)
-  await expect(page.getByText('Тестовая реплика', {exact:true})).toBeVisible({timeout:15000})
+  await expect(page.getByText('Тестовая реплика', {exact:true}).first()).toBeVisible({timeout:15000})
+  await expect(page.locator('.live-line small').nth(1)).toHaveText('Спикер 2')
+  await expect(page.locator('.live-line small').nth(2)).toHaveText('Спикер 1')
+  await page.getByRole('button',{name:/Главное ·/}).click()
+  await expect(page.getByText('Тестовая реплика',{exact:true})).toHaveCount(0)
+  await expect(page.locator('.live-signals').first()).toHaveText('ОбещаниеСрок')
+  await page.getByRole('button',{name:'Все реплики'}).click()
   await page.getByRole('button',{name:'Остановить запись'}).click()
   await expect(page.locator('audio[controls]')).toBeVisible()
+  await expect(page.getByRole('button',{name:'Слушать с 0:01'}).first()).toBeVisible()
   expect(attempts).toBe(0)
   await page.getByRole('button',{name:'Сформировать протокол'}).click()
   await expect.poll(()=>attempts).toBe(1)

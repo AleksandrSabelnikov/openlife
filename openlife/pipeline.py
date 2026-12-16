@@ -14,7 +14,8 @@ from . import free, storage
 from .activity import Attempt, Cancelled, observe
 from .audio import AudioTooLong, InvalidAudio, normalize, peaks
 from .chat import INJECTION, auto_protocol_allowed
-from .config import settings
+from .config import model_context
+from .config import model_settings as settings
 from .diarization import SherpaDiarization, diarizer, speaker_for
 from .extract import extract
 from .intelligence import analyze, fingerprint
@@ -29,6 +30,7 @@ from .meetings.domain import (
 )
 from .meetings.models import Meeting
 from .meetings.summary import build_protocol, transcript_chunks
+from .model_keys import personal_settings
 from .models import (
     Entity,
     Event,
@@ -79,7 +81,11 @@ def process_with_task_count(session: Session, record_id):
         with session.begin_nested():
             if run.cancelled_at_start:
                 raise Cancelled
-            tasks_created = derive(session, record, run) or 0
+            token = model_context.set(personal_settings(session, record.user_id))
+            try:
+                tasks_created = derive(session, record, run) or 0
+            finally:
+                model_context.reset(token)
             session.flush()
             activity = run.lock_for_outcome(session)
             if activity.cancel_requested:

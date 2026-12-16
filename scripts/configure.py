@@ -13,6 +13,7 @@ def main():
         "OPENLIFE_S3_ENDPOINT": "http://s3:9000",
         "OPENLIFE_S3_ACCESS_KEY": object_user,
         "OPENLIFE_S3_SECRET_KEY": object_password,
+        "OPENLIFE_MODEL_VAULT_KEY": secrets.token_hex(32),
     }
     try:
         fd = os.open(Path(".env"), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)

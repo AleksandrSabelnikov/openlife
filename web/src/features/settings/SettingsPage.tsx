@@ -1,7 +1,11 @@
 import {DevicesPage} from './Devices'
+import {Selection} from '../../motion/Selection'
 import {FreeUsage} from './Usage'
+import {ModelKey} from './ModelKey'
 import {VoiceProfile} from './VoiceProfile'
-import {useEffect, useState, type FormEvent} from 'react'
+import {useEffect, useLayoutEffect, useState, type FormEvent} from 'react'
+import {AudioLines, ChartNoAxesColumn, ChevronRight, ShieldCheck, Sparkles, UserRound, Webhook} from 'lucide-react'
+import {navigate} from '../../router'
 import {
     fmtBytes,
     json,
@@ -18,14 +22,26 @@ import {SectionSkeleton, ErrorState} from '../../motion/components'
 
 type Gpu = { available: boolean; enabled: boolean; scope: string | null; host: string | null; model: string | null }
 
-const categories = ['Аккаунт', 'Безопасность', 'Записи и память', 'Использование', 'Дополнительно'] as const
+const categories = [
+    {id:'account', title:'Аккаунт', icon:UserRound, hint:'Профиль и устройства'},
+    {id:'security', title:'Безопасность', icon:ShieldCheck, hint:'Пароль и активные сеансы'},
+    {id:'models', title:'Модели AI', icon:Sparkles, hint:'Подключения, ключи и расходы'},
+    {id:'voice', title:'Записи и память', icon:AudioLines, hint:'Голос, обработка и хранение'},
+    {id:'usage', title:'Использование', icon:ChartNoAxesColumn, hint:'Тариф и экспорт данных'},
+    {id:'advanced', title:'Дополнительно', icon:Webhook, hint:'Вебхуки и интеграции'},
+] as const
 
-export function SettingsPage({token, onLogout, profile, onProfile, profileFailed, retryProfile}: {
+export function SettingsPage({phone, token, onLogout, profile, onProfile, profileFailed, retryProfile}: {
+    phone: boolean
     token: string; onLogout: () => void; profile: Profile | null; onProfile: (p: Profile) => void
     profileFailed: boolean; retryProfile: () => void
 }) {
-    const [category, choose] = useState<typeof categories[number]>(
-        new URLSearchParams(location.search).get('section') === 'voice' ? 'Записи и память' : 'Аккаунт')
+    const section = new URLSearchParams(location.search).get('section')
+    const selected = categories.find(c=>c.id===section) ?? (phone ? undefined : categories[0])
+    const category = selected?.title
+    useLayoutEffect(()=>{
+        if (phone) window.scrollTo({top:0,behavior:'instant'})
+    },[phone,section])
     const [privacy, setPrivacy] = useState<Privacy>()
     const [limits, setLimits] = useState<RecordingLimits>()
     const [gpu, setGpu] = useState<Gpu>()
@@ -117,41 +133,38 @@ export function SettingsPage({token, onLogout, profile, onProfile, profileFailed
     return (
         <section className="settings-page" aria-label="Раздел «Настройки»">
             <div className="page-intro">
-                <span className="kicker">НАСТРОЙКИ</span>
-                <h1>Настройки</h1>
-                <p className="muted">Управляйте аккаунтом, записями и интеграциями</p>
+                <h1>{phone && category ? category : 'Настройки'}</h1>
             </div>
             {err && <ErrorState title={err} onRetry={() => refresh(n => n + 1)}/>}
 
             <div className="settings-stack">
-                <nav className="settings-nav" aria-label="Категории настроек">{categories.map(c => <button type="button"
-                                                                                                           key={c}
-                                                                                                           aria-pressed={category === c}
-                                                                                                           onClick={() => choose(c)}>{c}</button>)}</nav>
-                <label className="settings-category-picker">Раздел настроек
-                    <select value={category}
-                            onChange={e => choose(categories.find(c => c === e.target.value)!)}>{categories.map(c =>
-                        <option key={c}>{c}</option>)}</select>
-                </label>
-                <div className="settings-body">
+                {(!phone || !selected) && <nav className="settings-nav pill-group" aria-label="Категории настроек">
+                    {categories.map(({id,title,icon:Symbol,hint}) => <button type="button" key={id}
+                        aria-label={title} aria-pressed={phone ? undefined : category === title}
+                        onClick={() => {
+                            navigate(`/app/settings?section=${id}`)
+                            if (phone) history.replaceState({fromSettings:true}, '')
+                        }}>
+                        {phone ? <>
+                            <span className="settings-symbol"><Symbol size={20}/></span>
+                            <span>{title}<small>{hint}</small></span>
+                            <ChevronRight size={17} aria-hidden="true"/>
+                        </> : <Selection group="settings-category" active={category === title}>
+                            <Symbol size={17}/>{title}
+                        </Selection>}
+                    </button>)}
+                </nav>}
+                {selected && <div className="settings-body">
                     {category === 'Аккаунт' && <div className="settings-group">
                         {profileFailed && <ErrorState title="Не удалось загрузить профиль" onRetry={retryProfile}/>}
                         {!profile && !profileFailed ? <SectionSkeleton layout="profile" count={1}/> : <div className="setting">
                             <h3>Профиль</h3>
-                            <form onSubmit={e => void saveName(e)} className="line-actions start"
-                                  style={{display: 'grid', gap: '.5rem'}}>
-                                <label
-                                    style={{
-                                        flex: 1,
-                                        display: 'grid',
-                                        gap: '.3rem',
-                                        fontSize: '.85rem',
-                                        color: 'var(--muted)'
-                                    }}>
+                            <form onSubmit={e => void saveName(e)} className="settings-form">
+                                <label>
                                     Имя
                                     <input value={name} onChange={e => setName(e.target.value)} maxLength={80}/>
                                 </label>
-                                <button type="submit" className="solid" disabled={busy || !name.trim()}>Сохранить
+                                <button type="submit" className="solid" disabled={busy || !name.trim() || name.trim()===profile?.name}>Сохранить
                                 </button>
                             </form>
                             {profile && <small
@@ -171,9 +184,9 @@ export function SettingsPage({token, onLogout, profile, onProfile, profileFailed
                             <h3>Обработка записей</h3>
                             <p className="muted">{privacy?.accepted ? 'Разрешена: аудио сохраняется на срок хранения и обрабатывается' : 'Не разрешена: без согласия новые записи не принимаются'}</p>
                             <div className="line-actions">
-                                <button className="solid" disabled={busy || !privacy || privacy.accepted}
+                                {!privacy?.accepted && <button className="solid" disabled={busy || !privacy}
                                         onClick={() => void consent(true)}>Разрешить обработку
-                                </button>
+                                </button>}
                                 {privacy?.accepted &&
                                     <button disabled={busy} onClick={() => {
                                         if (confirm('Отозвать согласие и удалить ваши записи и память?')) void consent(false)
@@ -211,12 +224,12 @@ export function SettingsPage({token, onLogout, profile, onProfile, profileFailed
                                 запись: {fmtBytes(limits.max_upload_bytes)} и {Math.floor(limits.max_audio_seconds / 60)} мин</p>
                         </div>}
 
-                        <section className="setting"><h3>Персональная память</h3><a href="/app/settings/memory">Посмотреть
-                            источники и удалить воспоминания</a></section>
+                        <section className="setting"><h3>Персональная память</h3><a href="/app/settings/memory">Цели, привычки, предпочтения и источники воспоминаний</a></section>
                     </div>)}
+                    {category === 'Модели AI' && <ModelKey token={token}/>}
                     {category === 'Использование' && <FreeUsage token={token}/>}
                     {category === 'Дополнительно' && <Webhooks token={token}/>}
-                </div>
+                </div>}
             </div>
         </section>
     )
@@ -383,15 +396,16 @@ function Webhooks({token}: { token: string }) {
                     ))}
                 </ul>
             )}
-            <form onSubmit={e => void create(e)} className="line-actions start" style={{display: 'grid', gap: '.5rem'}}>
-                <input value={url} onChange={e => setUrl(e.target.value)} required
-                       placeholder="https://ваш-сервер/webhook" aria-label="Адрес вебхука" pattern="https?://.*"/>
-                <div className="line-actions start">
-                    <input value={events} onChange={e => setEvents(e.target.value)} style={{maxWidth: '16rem'}}
-                           aria-label="События"
+            <form onSubmit={e => void create(e)} className="settings-form webhook-form">
+                <label>Адрес вебхука
+                    <input type="url" value={url} onChange={e => setUrl(e.target.value)} required
+                           placeholder="https://ваш-сервер/webhook" pattern="https?://.*"/>
+                </label>
+                <label>События через запятую
+                    <input value={events} onChange={e => setEvents(e.target.value)}
                            title="conversation.ready, conversation.failed, tasks.proposed"/>
-                    <button type="submit" className="solid" disabled={!url}>Добавить</button>
-                </div>
+                </label>
+                <button type="submit" className="solid" disabled={!url}>Добавить</button>
             </form>
             {newSecret && <p className="reset-note" style={{marginTop: '.6rem'}}>Секрет (сохраните — он показан один
                 раз): <code>{newSecret}</code></p>}

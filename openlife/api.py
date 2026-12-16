@@ -35,7 +35,9 @@ from .models import (
     Entity,
     Event,
     Memory,
+    PersonalNote,
     Recording,
+    ReminderPause,
     RetentionPolicy,
     Task,
     Transcript,
@@ -68,7 +70,7 @@ from .schemas import (
 )
 from .technical import log
 
-app = FastAPI(title="OpenLife", version="0.2.0", docs_url=None, redoc_url=None)
+app = FastAPI(title="OpenLife", version="0.3.0", docs_url=None, redoc_url=None)
 app.add_middleware(free.OperationContext)
 api = APIRouter(prefix="/api/v1")
 PageSize = Annotated[int, Query(ge=1, le=100)]
@@ -238,6 +240,8 @@ def set_consent(body: ConsentUpdate, user: Owner, session: DB) -> Preferences:
     consent.accepted, consent.version, consent.updated_at = body.accepted, policy_version(), now()
     if not body.accepted:
         clear_calendar(session, user)
+        session.execute(delete(PersonalNote).where(PersonalNote.user_id == user))
+        session.execute(delete(ReminderPause).where(ReminderPause.user_id == user))
         session.execute(delete(ChatTurn).where(ChatTurn.user_id == user))
         session.execute(delete(VoiceProfile).where(VoiceProfile.user_id == user))
         session.execute(delete(ChatConsent).where(ChatConsent.user_id == user))

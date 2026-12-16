@@ -50,8 +50,8 @@ export function DevicesPage({token, onLogout}: { token: string; onLogout: () => 
     return (
         <section className="setting">
             <h3>Устройства</h3>
-            <p>Название относится к текущему сеансу — при отзыве доступа сеанс завершается</p>
-            <form
+            <p className="muted">Назовите это устройство, чтобы узнать его в списке и при необходимости завершить сеанс</p>
+            <form className="settings-form"
                 onSubmit={(e) => {
                     e.preventDefault()
                     if (label.trim()) void save()
@@ -70,7 +70,7 @@ export function DevicesPage({token, onLogout}: { token: string; onLogout: () => 
                 </button>
             )}
             {!rows && !error ? <SectionSkeleton layout="device" count={1}/> : rows?.length === 0 ?
-                <p>Именованных сеансов пока нет</p> : null}
+                <small className="muted">Устройств с названием пока нет</small> : null}
             {rows?.map((d) => (
                 <div className="card" key={d.id}>
                     <h2>{d.label}</h2>

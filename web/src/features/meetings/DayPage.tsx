@@ -1,4 +1,5 @@
 import {useEffect, useState} from 'react'
+import {Selection} from '../../motion/Selection'
 import {AudioLines, ChevronLeft, ChevronRight, ListChecks, Speech} from 'lucide-react'
 import {fmtClock, v2, type Conversation} from '../../api'
 import {SectionSkeleton} from '../../motion/components'
@@ -48,6 +49,49 @@ export default function DayPage({token,onDraft}: {token: string; onDraft:(text:s
     if (period === 'week') first.setDate(first.getDate() - (first.getDay()+6)%7)
     if (period === 'month') first.setDate(1)
     const span = period === 'day' ? '' : `${first.toLocaleDateString('ru-RU')} — ${selected.toLocaleDateString('ru-RU')}`
+    const view = digest ? period : 'feed'
+
+    function show(value: string) {
+        if (value >= '0001-01-01' && value <= today) navigate(`/app/day?date=${value}${digest ? `&view=digest&period=${period}` : ''}`)
+    }
+    function step(delta: number) {
+        const next = new Date(selected)
+        next.setDate(next.getDate() + delta)
+        show(localDate(next))
+    }
+    return <section className="day-feed">
+        <div className="day-heading">
+            <div className="page-intro">
+                <span className="kicker">{selected.toLocaleDateString('ru-RU', {weekday:'long'}).toUpperCase()}</span>
+                <h1>{selected.toLocaleDateString('ru-RU', {day:'numeric', month:'long',
+                    year:date.slice(0,4) === today.slice(0,4) ? undefined : 'numeric'})}</h1>
+            </div>
+            <div className="day-tools">
+                <button aria-label="Предыдущий день" disabled={date === '0001-01-01'} onClick={() => step(-1)}><ChevronLeft size={17}/></button>
+                <input aria-label="Дата разговоров" type="date" min="0001-01-01" max={today} value={date}
+                    onChange={e => show(e.target.value)}/>
+                <button aria-label="Следующий день" disabled={date === today} onClick={() => step(1)}><ChevronRight size={17}/></button>
+                {date !== today && <button onClick={() => show(today)}>Сегодня</button>}
+            </div>
+        </div>
+        <div className="day-switch">
+            {Object.entries({feed:'Лента', day:'Итоги дня', week:'Неделя', month:'Месяц'}).map(([key,label]) =>
+                <button key={key} aria-pressed={view === key} onClick={() => {
+                    const suffix = key === 'feed' ? '' : key === 'day' ? '&view=digest' : `&view=digest&period=${key}`
+                    navigate(`/app/day?date=${date}${suffix}`)
+                }}>
+                    <Selection group="day-view" active={view === key} line>{label}</Selection>
+                </button>)}
+            <a href={`/app/ask?date=${date}&period=${period}`}>Спросить</a>
+        </div>
+        <DayEntries key={location.search} {...{token,onDraft,date,today,digest,period,heading,span}}/>
+    </section>
+}
+
+function DayEntries({token,onDraft,date,today,digest,period,heading,span}: {
+    token:string; onDraft:(text:string)=>void; date:string; today:string; digest:boolean
+    period:'day'|'week'|'month'; heading:string; span:string
+}) {
     const [feed, setFeed] = useState<Day>()
     const [failed, setFailed] = useState(false)
     const [attempt, retry] = useState(0)
@@ -66,14 +110,6 @@ export default function DayPage({token,onDraft}: {token: string; onDraft:(text:s
         return () => c.abort()
     }, [token, date, tz, attempt, digest, period, today])
 
-    function show(value: string) {
-        if (value >= '0001-01-01' && value <= today) navigate(`/app/day?date=${value}${digest ? `&view=digest&period=${period}` : ''}`)
-    }
-    function step(delta: number) {
-        const next = new Date(selected)
-        next.setDate(next.getDate() + delta)
-        show(localDate(next))
-    }
     const groups = new Map<string, Point[]>()
     for (const point of feed?.highlights ?? []) {
         if (filter !== 'all' && point.kind !== filter) continue
@@ -82,28 +118,7 @@ export default function DayPage({token,onDraft}: {token: string; onDraft:(text:s
         groups.set(point.recording_id, list)
     }
     const rows = feed?.conversations.filter(c => filter === 'all' || groups.has(c.id)) ?? []
-    return <section className="day-feed">
-        <div className="day-heading">
-            <div className="page-intro">
-                <span className="kicker">{selected.toLocaleDateString('ru-RU', {weekday:'long'}).toUpperCase()}</span>
-                <h1>{selected.toLocaleDateString('ru-RU', {day:'numeric', month:'long',
-                    year:date.slice(0,4) === today.slice(0,4) ? undefined : 'numeric'})}</h1>
-            </div>
-            <div className="day-tools">
-                <button aria-label="Предыдущий день" disabled={date === '0001-01-01'} onClick={() => step(-1)}><ChevronLeft size={17}/></button>
-                <input aria-label="Дата разговоров" type="date" min="0001-01-01" max={today} value={date}
-                    onChange={e => show(e.target.value)}/>
-                <button aria-label="Следующий день" disabled={date === today} onClick={() => step(1)}><ChevronRight size={17}/></button>
-                {date !== today && <button onClick={() => show(today)}>Сегодня</button>}
-            </div>
-        </div>
-        <div className="day-switch">
-            <button aria-pressed={!digest} onClick={() => navigate(`/app/day?date=${date}`)}>Лента</button>
-            <button aria-pressed={digest && period === 'day'} onClick={() => navigate(`/app/day?date=${date}&view=digest`)}>Итоги дня</button>
-            <button aria-pressed={period === 'week'} onClick={() => navigate(`/app/day?date=${date}&view=digest&period=week`)}>Неделя</button>
-            <button aria-pressed={period === 'month'} onClick={() => navigate(`/app/day?date=${date}&view=digest&period=month`)}>Месяц</button>
-            <a href={`/app/ask?date=${date}&period=${period}`}>Спросить</a>
-        </div>
+    return <>
         {!digest && date===today && <Agenda token={token}/>}
         {span && <h2>{heading} · {span}</h2>}
         {!digest && date === today && !!feed?.plan?.items.length &&
@@ -128,9 +143,11 @@ export default function DayPage({token,onDraft}: {token: string; onDraft:(text:s
                 {digest ? <DayDigest key={`${date}-${period}`} token={token} date={date} tz={tz} items={feed.digest ?? []}
                     period={period} heading={heading} span={span}
                     conversations={feed.conversations} truncated={feed.truncated} aiAllowed={feed.ai_allowed}/> : <>
-                <div className="day-filters">
+                <div className="day-filters pill-group">
                     {(Object.keys(filters) as (keyof typeof filters)[]).map(key =>
-                        <button key={key} aria-pressed={filter === key} onClick={() => setFilter(key)}>{filters[key]}</button>)}
+                        <button key={key} aria-pressed={filter === key} onClick={() => setFilter(key)}>
+                            <Selection group="day-filter" active={filter === key}>{filters[key]}</Selection>
+                        </button>)}
                 </div>
                 {!rows.length && <p className="muted">{filter === 'task' ? 'Поручений за этот день нет' : 'Решений за этот день нет'}</p>}
                 {rows.map(c => {
@@ -158,5 +175,5 @@ export default function DayPage({token,onDraft}: {token: string; onDraft:(text:s
                 })}
                 </>}
             </>}
-    </section>
+    </>
 }

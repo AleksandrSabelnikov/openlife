@@ -1,11 +1,12 @@
 import { PageSkeleton } from './motion/Skeleton'
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { motion } from 'motion/react'
-import { AudioLines, Moon, Sun } from 'lucide-react'
+import { AudioLines, Moon, Plus, Sun } from 'lucide-react'
 import './workspace.css'
-import { request, v2, type NotificationItem, type Profile } from './api'
+import { fmtClock, request, v2, type NotificationItem, type Profile } from './api'
 import { clearSession, loadSession, saveSession, watchSession } from './session'
 import { match, navigate, usePath } from './router'
+import { recorder } from './recorder'
 import { Icon, type IconName } from './icons'
 import { SearchModal } from './search'
 import { LegalPage } from './features/entry/LegalPage'
@@ -13,10 +14,12 @@ import { AuthPage } from './features/entry/AuthPage'
 import { ExamplePage } from './features/entry/ExamplePage'
 import { Welcome } from './features/entry/Welcome'
 import { toast } from './toast-store'
+import {ReminderList, useReminders} from './features/meetings/Reminders'
 const HomePage = lazy(() => import('./features/meetings/HomePage').then(m => ({ default: m.HomePage })))
 const TasksPage = lazy(() => import('./features/meetings/TasksPage'))
 const Connections = lazy(() => import('./features/meetings/Connections'))
 const DayPage = lazy(() => import('./features/meetings/DayPage'))
+const LifeTimeline = lazy(() => import('./features/meetings/LifeTimeline'))
 const AskPage = lazy(() => import('./features/meetings/AskPage'))
 const ConversationsPage = lazy(() => import('./features/meetings/ArchivePage').then(m => ({ default: m.ConversationsPage })))
 const ConversationDetail = lazy(() => import('./features/meetings/DetailPage').then(m => ({ default: m.ConversationDetail })))
@@ -34,12 +37,19 @@ const NAV: Array<{ to: string; label: string; icon: IconName }> = [
   { to: '/app/day', label: 'Мой день', icon: 'calendar' },
   { to: '/app/conversations', label: 'Разговоры', icon: 'chat' },
   { to: '/app/tasks', label: 'Задачи', icon: 'tasks' },
+  { to: '/app/timeline', label: 'Хронология', icon: 'history' },
   { to: '/app/people', label: 'Люди', icon: 'speakers' },
   { to: '/app/projects', label: 'Проекты', icon: 'archive' },
   { to: '/app/ask', label: 'Спросить OpenLife', icon: 'spark' },
   { to: '/app/favorites', label: 'Избранное', icon: 'bookmark' },
 ]
-const MOBILE_NAV = [...NAV.slice(0, 2), {to: '/app/record', label: 'Запись', icon: 'mic'} as const, ...NAV.slice(2, 4)]
+const recordTab = {to:'/app/record', label:'Запись', icon:'mic'} as const
+const MOBILE_NAV = [NAV[0], recordTab, NAV[2], NAV[3]]
+const MOBILE_SECTIONS = [
+  NAV[0], NAV[1], recordTab, ...NAV.slice(2),
+  {to:'/app/settings/memory', label:'Память', icon:'memory'},
+  {to:'/app/settings', label:'Настройки', icon:'settings'},
+] as const
 export function App() {
   const [picked, setPicked] = useState<File[]>([])
   const [draft, setDraft] = useState('')
@@ -62,12 +72,21 @@ export function App() {
   // The sidebar collapse preference persists across refreshes.
   useEffect(() => { localStorage.setItem('openlife.sidebar', collapsed ? 'collapsed' : 'expanded') }, [collapsed])
 
-  // The rail only applies on desktop; on mobile the sidebar is a drawer.
+  const [phone, setPhone] = useState(() => matchMedia('(max-width: 700px)').matches)
   useEffect(() => {
     const mq = matchMedia('(min-width: 901px)')
-    const onChange = () => setIsDesktop(mq.matches)
+    const narrow = matchMedia('(max-width: 700px)')
+    const onChange = () => {
+      setNavOpen(false)
+      setIsDesktop(mq.matches)
+      setPhone(narrow.matches)
+    }
     mq.addEventListener('change', onChange)
-    return () => mq.removeEventListener('change', onChange)
+    narrow.addEventListener('change', onChange)
+    return () => {
+      mq.removeEventListener('change', onChange)
+      narrow.removeEventListener('change', onChange)
+    }
   }, [])
 
   const enter = (value: string) => {
@@ -76,6 +95,7 @@ export function App() {
   }
 
   const leave = useCallback((expired: boolean) => {
+    recorder.endSession()
     setToken('')
     setProfile(null)
     setSearchOpen(false)
@@ -126,27 +146,32 @@ export function App() {
 
   useEffect(() => {
     if (token && cleanPath === '/app/live') navigate('/app/record', true)
-    else if (token && cleanPath === '/app/devices') navigate('/app/settings', true)
+    else if (token && cleanPath === '/app/devices') navigate(phone ? '/app/settings?section=account' : '/app/settings', true)
     else if (token && ['/', '/onboarding', '/login', '/register', '/forgot-password'].includes(cleanPath)) navigate('/app', true)
-  }, [token, cleanPath])
+  }, [token, cleanPath, phone])
 
-  // The mobile drawer closes on route change and on Escape.
-  useEffect(() => { setNavOpen(false) }, [cleanPath])
-  useEffect(() => { if (isDesktop) setNavOpen(false) }, [isDesktop])
+  useEffect(() => { setNavOpen(false) }, [cleanPath, searchOpen])
+  useLayoutEffect(() => {
+    window.scrollTo({top:0, behavior:'instant'})
+    document.querySelector('.app-main .content')?.scrollTo({top:0, behavior:'instant'})
+  }, [cleanPath])
   useEffect(() => {
     if (!navOpen) return
-    const drawer = document.getElementById('app-sidebar')
-    drawer?.querySelector<HTMLButtonElement>('.sidebar-close')?.focus()
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setNavOpen(false) }
+    if (!phone) document.querySelector<HTMLButtonElement>('.sidebar-close')?.focus()
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      setNavOpen(false)
+      if (phone) document.querySelector<HTMLButtonElement>('.mobile-more')?.focus({preventScroll:true})
+    }
     window.addEventListener('keydown', onKey)
     const prev = document.body.style.overflow
     document.body.style.overflow = 'hidden'
     return () => {
       window.removeEventListener('keydown', onKey)
       document.body.style.overflow = prev
-      document.querySelector<HTMLButtonElement>('.topbar-menu')?.focus()
+      if (!phone) document.querySelector<HTMLButtonElement>('.topbar-menu')?.focus({preventScroll:true})
     }
-  }, [navOpen])
+  }, [navOpen, phone])
 
   let page: React.ReactNode
   if (cleanPath === '/welcome') return <Welcome done={() => navigate(token ? '/app' : '/', true)} />
@@ -165,7 +190,7 @@ export function App() {
     cleanPath === '/' || cleanPath === '/app' ? <HomePage key={token} name={profile?.name} onFiles={startUpload} token={token} />
     : cleanPath === '/app/conversations' ? <ConversationsPage token={token} />
     : cleanPath === '/app/tasks' ? <TasksPage token={token} />
-    : cleanPath === '/app/day' ? <DayPage key={path} token={token} onDraft={setDraft} />
+    : cleanPath === '/app/day' ? <DayPage token={token} onDraft={setDraft} />
     : cleanPath === '/app/people' || cleanPath === '/app/projects' ? <Connections key={token+cleanPath} token={token} kind={cleanPath === '/app/people' ? 'people' : 'projects'}/>
     : cleanPath === '/app/ask' ? <AskPage key={token+path} token={token} draft={draft} />
     : cleanPath === '/app/favorites' ? <ConversationsPage key="favorites" token={token} favorites />
@@ -174,8 +199,8 @@ export function App() {
     )
     : cleanPath === '/app/upload' ? <UploadPage initialFiles={picked} token={token} />
     : cleanPath === '/app/record' ? <RecorderPage token={token} onOpenRecorded={openRecorded} />
-    : cleanPath === '/app/timeline' ? <ConversationsPage token={token} />
-    : cleanPath === '/app/settings' ? <SettingsPage token={token} onLogout={logout} profile={profile} onProfile={setProfile}
+    : cleanPath === '/app/timeline' ? <LifeTimeline token={token}/>
+    : cleanPath === '/app/settings' ? <SettingsPage phone={phone} token={token} onLogout={logout} profile={profile} onProfile={setProfile}
         profileFailed={profileFailed} retryProfile={() => refreshProfile(v => v + 1)} />
     : cleanPath === '/app/settings/memory' ? <MemoryPage token={token}/>
     : cleanPath === '/admin' ? <AdminPage token={token} />
@@ -186,40 +211,43 @@ export function App() {
 
   return (
     <>
-      <div className={'app-shell' + (navOpen ? ' sidebar-open' : '')}>
-        <Sidebar
+      <div className={'app-shell' + (navOpen && !phone ? ' sidebar-open' : '')}>
+        {!phone && <Sidebar
           path={cleanPath} profile={profile} navOpen={navOpen}
           collapsed={collapsed} isDesktop={isDesktop}
           onToggle={() => setCollapsed(v => !v)}
           onNavigate={() => setNavOpen(false)}
           onSearch={() => {setNavOpen(false); setSearchOpen(true)}}
-          onLogout={() => void logout()} />
+          onLogout={() => void logout()} />}
         <div className="app-main" inert={navOpen}>
-          <TopBar token={token} path={cleanPath} onSearch={() => setSearchOpen(true)} onMenu={() => setNavOpen(v => !v)} navOpen={navOpen} />
-          <main key={cleanPath} className={workspace ? 'content workspace-content' : 'content'}>
+          <TopBar key={token} token={token} path={cleanPath} onSearch={() => setSearchOpen(true)} onMenu={() => setNavOpen(v => !v)} navOpen={navOpen}
+            searchOpen={searchOpen}
+            settingsBack={phone && cleanPath==='/app/settings' && !!new URLSearchParams(location.search).get('section')}
+            account={phone ? <PhoneAccount profile={profile} path={cleanPath} onLogout={logout}/> : null}/>
+          <main key={cleanPath} className={workspace ? 'content workspace-content' : 'content'} onClick={followWorkspaceLink}>
             <div className={workspace || cleanPath === '/app/ask' ? 'wide' : undefined}>
               <div key={cleanPath} className="route-view"><Suspense fallback={<PageSkeleton path={cleanPath}/>}>{page}</Suspense></div>
             </div>
           </main>
         </div>
       </div>
-      <nav className="mobile-nav" aria-label="Быстрая навигация" inert={navOpen}>
-        {MOBILE_NAV.map(({to, label, icon}) => {
-          const active = cleanPath === to || (to === '/app/conversations' && cleanPath.startsWith(to + '/'))
-          return <a key={to} href={to} aria-current={active ? 'page' : undefined}
-            onClick={e => {
-              if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
-              e.preventDefault()
-              navigate(to)
-            }}><Icon name={icon} size={19}/><span>{label}</span></a>
-        })}
-      </nav>
+      {phone && <MobileNav path={cleanPath} open={navOpen} setOpen={setNavOpen}/>}
       <SearchModal token={token} open={searchOpen} onClose={() => setSearchOpen(false)} />
       {cleanPath === '/app' && profile?.onboarding === 0 && <Welcome token={token} done={() => {
         setProfile(p => p && {...p, onboarding: 4})
       }}/>}
     </>
   )
+}
+
+// A document reload would stop the microphone and discard in-memory drafts.
+function followWorkspaceLink(e:React.MouseEvent<HTMLElement>) {
+  if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+  const link = (e.target as Element).closest<HTMLAnchorElement>('a[href]')
+  if (!link || link.target || link.hasAttribute('download') || link.hash ||
+      link.origin !== location.origin || !/^\/app(?:\/|$)/.test(link.pathname)) return
+  e.preventDefault()
+  navigate(link.pathname + link.search)
 }
 
 function NotFound() {
@@ -232,7 +260,22 @@ function NotFound() {
   )
 }
 
-function TopBar({ token, path, onSearch, onMenu, navOpen }: {
+function RecordingReturn() {
+  const [snap, setSnap] = useState(recorder.snapshot)
+  useEffect(() => recorder.subscribe(setSnap), [])
+  if (snap.state !== 'recording' && snap.state !== 'paused') return null
+  const paused = snap.state === 'paused'
+  return <button className="rec-bar recording-return" onClick={()=>navigate('/app/record')}
+    aria-label={paused ? 'Пауза · Вернуться к записи' : 'Запись идёт · Вернуться к записи'}>
+    <span className={paused ? 'rec-dot paused' : 'rec-dot'}/>
+    <span>{paused ? 'Пауза' : 'Запись'}</span> {fmtClock(snap.seconds)}
+  </button>
+}
+
+function TopBar({ token, path, onSearch, onMenu, navOpen, account, settingsBack, searchOpen }: {
+  searchOpen: boolean
+  account: React.ReactNode
+  settingsBack: boolean
   token: string
   path: string
   onSearch: () => void; onMenu: () => void
@@ -241,13 +284,26 @@ function TopBar({ token, path, onSearch, onMenu, navOpen }: {
   const [notifs, setNotifs] = useState<NotificationItem[]>([])
   const [unread, setUnread] = useState(0)
   const [bellOpen, setBellOpen] = useState(false)
+  const bell = useRef<HTMLButtonElement>(null)
+  useEffect(()=>setBellOpen(false), [path, searchOpen, navOpen])
+  const reminders = useReminders(token,bellOpen)
+  const badge = unread + reminders.rows.length
   useEffect(() => {
     if (!bellOpen) return
     const close = (e: PointerEvent) => {
       if (!(e.target as Element | null)?.closest?.('[data-pop]')) setBellOpen(false)
     }
     document.addEventListener('pointerdown', close)
-    return () => document.removeEventListener('pointerdown', close)
+    const escape = (e:KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      setBellOpen(false)
+      bell.current?.focus({preventScroll:true})
+    }
+    document.addEventListener('keydown', escape)
+    return () => {
+      document.removeEventListener('pointerdown', close)
+      document.removeEventListener('keydown', escape)
+    }
   }, [bellOpen])
 
   // Notifications: poll while the app is open, refetch on focus.
@@ -288,16 +344,22 @@ function TopBar({ token, path, onSearch, onMenu, navOpen }: {
     <header className="topbar">
       <div className="topbar-grid">
         <div className="topbar-left">
-          <button className="icon-btn topbar-menu" onClick={onMenu} aria-label="Меню разделов" aria-expanded={navOpen} aria-controls="app-sidebar">
+          {!account && <button className="icon-btn topbar-menu" onClick={onMenu} aria-label="Меню разделов" aria-expanded={navOpen} aria-controls="app-sidebar">
             <Icon name="menu" size={20} />
-          </button>
-          <div className="topbar-title">
+          </button>}
+          {path !== '/app/record' && <RecordingReturn/>}
+          {settingsBack ? <button className="settings-back" onClick={()=>{
+            if (history.state?.fromSettings) history.back()
+            else navigate('/app/settings',true)
+          }}>
+            <Icon name="left" size={19}/> Настройки
+          </button> : <div className="topbar-title">
             <span className="topbar-h1">{sectionTitle(path)}</span>
             <span className="topbar-date">{new Date().toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', weekday: 'long' })}</span>
-          </div>
+          </div>}
         </div>
         <div className="topbar-right">
-          {path !== '/app' && path !== '/app/ask' && path !== '/app/favorites' && path !== '/app/upload' && path !== '/app/record' && !path.startsWith('/app/conversations') && <button className="solid add-new" aria-label="Прикрепить файл" onClick={() => navigate('/app/upload')}>
+          {path !== '/app' && path !== '/app/ask' && path !== '/app/favorites' && path !== '/app/upload' && path !== '/app/record' && !path.startsWith('/app/conversations') && !path.startsWith('/app/settings') && <button className="solid add-new" aria-label="Прикрепить файл" onClick={() => navigate('/app/upload')}>
             <Icon name="upload" size={15} />
             <span className="add-new-label">Прикрепить файл</span>
           </button>}
@@ -305,30 +367,34 @@ function TopBar({ token, path, onSearch, onMenu, navOpen }: {
             <Icon name="search" size={19} />
           </button>
           <div data-pop style={{ position: 'relative' }}>
-            <button className="icon-btn" aria-label={`Уведомления${unread ? `, непрочитанных: ${unread}` : ''}`}
-              onClick={() => setBellOpen(v => !v)}>
+            <button className="icon-btn" aria-expanded={bellOpen} aria-label={`Уведомления${unread ? `, непрочитанных: ${unread}` : ''}${reminders.rows.length ? `, напоминаний: ${reminders.rows.length}` : ''}`}
+              ref={bell} onClick={() => setBellOpen(v => !v)}>
               <Icon name="bell" size={19} />
-              {unread > 0 && <span className="dot-badge">{unread > 9 ? '9+' : unread}</span>}
+              {badge > 0 && <span key={Math.min(badge,10)} className="dot-badge">{badge > 9 ? '9+' : badge}</span>}
             </button>
             {bellOpen && (
-              <div className="popover right" role="menu" aria-label="Уведомления">
-                <header>УВЕДОМЛЕНИЯ</header>
-                {notifs.length === 0 && <p className="muted" style={{ padding: '.6rem .7rem', fontSize: '.88rem' }}>Пока пусто</p>}
-                {notifs.map(n => (
-                  <button key={n.id} role="menuitem" className={'pop-item notif-item' + (n.read ? ' read' : '')} onClick={() => { markAllRead(); setBellOpen(false); if(n.kind==='calendar.upcoming') navigate('/app/day?calendar=1') }}>
-                    <span className="notif-dot" />
-                    <span style={{ minWidth: 0 }}>
-                      <span style={{ display: 'block' }}>{notifText(n)}</span>
-                      <span className="pop-meta">{new Date(n.created_at).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span>
-                    </span>
-                  </button>
-                ))}
-                {!notifs.every(n => n.read) && (
-                  <><div className="pop-sep" /><button role="menuitem" className="pop-item" onClick={() => void markAllRead()}>Прочитать все</button></>
-                )}
-              </div>
+              <motion.div layoutScroll className="popover right bell-panel" role="menu" aria-label="Уведомления">
+                <ReminderList state={reminders} close={()=>setBellOpen(false)}/>
+                <motion.div layout="position" layoutDependency={reminders.rows.length} transition={{duration:.2, ease:'easeOut'}}>
+                  {!!notifs.length && <header>УВЕДОМЛЕНИЯ</header>}
+                  {!notifs.length && !reminders.rows.length && <p className="muted" style={{ padding: '.6rem .7rem', fontSize: '.88rem' }}>Пока пусто</p>}
+                  {notifs.map(n => (
+                    <button key={n.id} role="menuitem" className={'pop-item notif-item' + (n.read ? ' read' : '')} onClick={() => { markAllRead(); setBellOpen(false); if(n.kind==='calendar.upcoming') navigate('/app/day?calendar=1') }}>
+                      <span className="notif-dot" />
+                      <span style={{ minWidth: 0 }}>
+                        <span style={{ display: 'block' }}>{notifText(n)}</span>
+                        <span className="pop-meta">{new Date(n.created_at).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span>
+                      </span>
+                    </button>
+                  ))}
+                  {!notifs.every(n => n.read) && (
+                    <><div className="pop-sep" /><button role="menuitem" className="pop-item" onClick={() => void markAllRead()}>Прочитать все</button></>
+                  )}
+                </motion.div>
+              </motion.div>
             )}
           </div>
+          {account}
         </div>
       </div>
     </header>
@@ -430,30 +496,108 @@ function Sidebar({ path, profile, collapsed, isDesktop, navOpen, onToggle, onNav
         {menuOpen && (
           <div data-pop className="popover account-menu" role="menu" aria-label="Меню аккаунта">
             <p className="pop-meta" style={{ padding: '.5rem .7rem .2rem' }}>{profile?.email || displayName}</p>
-            {profile?.is_admin && <button role="menuitem" className="pop-item" onClick={() => { setMenuOpen(false); navigate('/admin'); onNavigate() }}>
-              <Icon name="panel" size={17} /> Администрирование
-            </button>}
-            <button role="menuitem" className="pop-item" onClick={() => { setMenuOpen(false); navigate('/app/settings'); onNavigate() }}>
-              <Icon name="user" size={17} /> Профиль и настройки
-            </button>
-            <button role="menuitem" className="pop-item" onClick={() => {
-              const dark = document.documentElement.dataset.workspace !== 'dark'
-              document.documentElement.dataset.workspace = dark ? 'dark' : 'light'
-              localStorage.setItem('openlife.theme', dark ? 'dark' : 'light')
-              setMenuOpen(false)
-            }}>
-              {document.documentElement.dataset.workspace === 'dark' ? <><Sun size={17}/> Светлая тема</> : <><Moon size={17}/> Тёмная тема</>}
-            </button>
-            <div className="pop-sep" />
-            <button role="menuitem" className="pop-item" onClick={() => { setMenuOpen(false); onLogout() }}>
-              <Icon name="close" size={17} /> Выйти
-            </button>
+            <AccountActions profile={profile} close={()=>setMenuOpen(false)} onNavigate={onNavigate} onLogout={onLogout}/>
           </div>
         )}
         </div>
       </div>
     </aside>
   )
+}
+
+function MobileNav({path,open,setOpen}: {path:string; open:boolean; setOpen:(open:boolean)=>void}) {
+  const active = path.startsWith('/app/conversations/') ? '/app/conversations'
+    : path === '/app/upload' ? '/app/record' : path
+  const index = MOBILE_NAV.findIndex(tab=>tab.to===active)
+  const go = (to:string) => (e:React.MouseEvent) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+    e.preventDefault()
+    setOpen(false)
+    navigate(to)
+  }
+  return <>
+    <div className="mobile-shade" aria-hidden="true" data-open={open} onClick={()=>setOpen(false)}/>
+    <nav className="mobile-nav" aria-label="Быстрая навигация" data-open={open} data-secondary={index < 0}>
+      <div className="mobile-panel">
+        <div className="mobile-tabs" inert={open}>
+          {index >= 0 && <span className="mobile-active-pill" aria-hidden="true"
+            style={{transform:`translateX(${index * 100}%)`}}/>}
+          {MOBILE_NAV.map(({to,label,icon})=>
+            <a key={to} href={to} aria-label={label} title={label} aria-current={active===to?'page':undefined} onClick={go(to)}>
+              <Icon name={icon} size={24}/>
+            </a>)}
+        </div>
+        <div className="mobile-sections" id="mobile-sections" inert={!open}>
+          {MOBILE_SECTIONS.map(({to,label,icon})=>
+            <a key={to} href={to} aria-current={active===to?'page':undefined} onClick={go(to)} aria-label={label}>
+              <Icon name={icon} size={21}/>{to==='/app/ask'?'Спросить':label}
+            </a>)}
+        </div>
+      </div>
+      <button className="mobile-more" aria-label={open?'Закрыть разделы':'Все разделы'}
+        aria-description={index < 0 ? sectionTitle(path) : undefined}
+        aria-expanded={open} aria-controls="mobile-sections" onClick={()=>setOpen(!open)}>
+        <Plus size={26} aria-hidden="true"/>
+      </button>
+    </nav>
+  </>
+}
+
+function PhoneAccount({profile,path,onLogout}: {profile:Profile|null; path:string; onLogout:()=>void}) {
+  const sheet = useRef<HTMLDialogElement>(null)
+  const name = profile?.name?.trim() || profile?.email || 'Пользователь'
+  const close = () => sheet.current?.close()
+  useEffect(() => { sheet.current?.close() }, [path])
+  return <>
+    <button className="phone-avatar" aria-label="Меню аккаунта" aria-haspopup="dialog" onClick={()=>sheet.current?.showModal()}>
+      <span className="su-avatar">{name[0].toUpperCase()}</span>
+    </button>
+    <dialog ref={sheet} className="popover phone-sheet" aria-label="Аккаунт"
+      onClick={e=>{ if(e.target === e.currentTarget) close() }}>
+      <div>
+        <div className="phone-sheet-head"><strong>{name}</strong>
+          <button className="icon-btn" aria-label="Закрыть меню" onClick={close}><Icon name="close" size={18}/></button>
+        </div>
+        <div className="pop-sep"/>
+        <div role="menu" aria-label="Меню аккаунта">
+          <AccountActions profile={profile} close={close} onLogout={onLogout}/>
+        </div>
+      </div>
+    </dialog>
+  </>
+}
+
+function AccountActions({profile,close,onNavigate,onLogout}: {
+  profile:Profile|null; close:()=>void; onNavigate?:()=>void; onLogout:()=>void
+}) {
+  function go(path:string) {
+    close()
+    navigate(path)
+    onNavigate?.()
+  }
+  return <>
+    {profile?.is_admin && <button role="menuitem" className="pop-item" onClick={() => go('/admin')}>
+      <Icon name="panel" size={17} /> Администрирование
+    </button>}
+    <button role="menuitem" className="pop-item" onClick={() => go('/app/settings/memory')}>
+      <Icon name="memory" size={17} /> Персональная память
+    </button>
+    <button role="menuitem" className="pop-item" onClick={() => go('/app/settings')}>
+      <Icon name="user" size={17} /> Профиль и настройки
+    </button>
+    <button role="menuitem" className="pop-item" onClick={() => {
+      const theme = document.documentElement.dataset.workspace === 'dark' ? 'light' : 'dark'
+      document.documentElement.dataset.workspace = theme
+      localStorage.setItem('openlife.theme', theme)
+      close()
+    }}>
+      {document.documentElement.dataset.workspace === 'dark' ? <><Sun size={17}/> Светлая тема</> : <><Moon size={17}/> Тёмная тема</>}
+    </button>
+    <div className="pop-sep" />
+    <button role="menuitem" className="pop-item" onClick={() => { close(); onLogout() }}>
+      <Icon name="close" size={17} /> Выйти
+    </button>
+  </>
 }
 
 // Section context shown in the compact header (name + date on the left).
@@ -467,7 +611,7 @@ function sectionTitle(path: string): string {
   if (path === '/app/day') return 'Мой день'
   if (path === '/app/ask') return 'Спросить OpenLife'
   if (path === '/app/record') return 'Запись разговора'
-  if (path === '/app/timeline') return 'Разговоры'
+  if (path === '/app/timeline') return 'Хронология'
   if (path === '/app/settings/memory') return 'Персональная память'
   if (path.startsWith('/app/upload')) return 'Загрузка'
   if (path.startsWith('/app/settings')) return 'Настройки'

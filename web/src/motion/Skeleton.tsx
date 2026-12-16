@@ -6,6 +6,33 @@ import './skeleton.css'
 
 type Layout = MeetingTab | 'conversations' | 'day' | 'digest' | 'settings' | 'memory' | 'profile' | 'device' | 'summary'
 
+// Only watch a loading boundary once its delayed fade has started. Reveal its
+// replacement siblings, leaving persistent controls and previous pages alone.
+function revealAfterLoad(event: React.AnimationEvent<HTMLElement>) {
+    if (event.animationName !== 'sk-enter' || event.currentTarget !== event.target) return
+    const placeholder = event.currentTarget
+    const parent = placeholder.parentElement
+    if (!parent) return
+    const observer = new MutationObserver(records => {
+        if (placeholder.parentElement === parent) return
+        observer.disconnect()
+        if (!parent.isConnected || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+        for (const record of records) {
+            for (const node of record.addedNodes) {
+                if (!(node instanceof HTMLElement)) continue
+                // Suspense and the API can load in sequence. Continue the
+                // visible placeholder instead of restarting its entrance.
+                if (node.matches('.sk-load')) node.classList.add('sk-continued')
+                else {
+                    node.querySelectorAll('.sk-load').forEach(el => el.classList.add('sk-continued'))
+                    node.animate([{opacity: .25}, {opacity: 1}], {duration: 220, easing: 'ease-out'})
+                }
+            }
+        }
+    })
+    observer.observe(parent, {childList:true})
+}
+
 function Bar({w='100%', h=12, round=6}: {w?:string|number; h?:string|number; round?:number}) {
     return <span className="sk-bar" style={{width:w,height:h,borderRadius:round}}/>
 }
@@ -87,7 +114,6 @@ function Rows({layout,count=3}: {layout:Layout; count?:number}) {
     const rows = Array.from({length:count},(_,index) => <Row key={index} index={index} layout={layout}/>)
     if (layout === 'day' || layout === 'digest') return <>
         <div className="day-summary"><Bar w={98}/><Bar w={105}/><Bar w={160}/><Bar w={95}/></div>
-        <div className="day-switch sk-tabs"><Bar w={53}/><Bar w={84}/><Bar w={68}/></div>
         {layout === 'digest' ? <div className="day-digest"><Bar w={175} h={44} round={24}/>{rows}</div>
             : <><div className="day-filters"><Bar w={62} h={36} round={20}/><Bar w={80}/><Bar w={84}/></div>{rows}</>}
     </>
@@ -96,7 +122,7 @@ function Rows({layout,count=3}: {layout:Layout; count?:number}) {
 }
 
 export function SectionSkeleton({layout='summary',count}: {layout?:Layout; count?:number}) {
-    return <div role="status" aria-label="Загрузка раздела" className="sk-load">
+    return <div role="status" aria-label="Загрузка раздела" className="sk-load" onAnimationStart={revealAfterLoad}>
         <div aria-hidden="true"><Rows layout={layout} count={count}/></div>
     </div>
 }
@@ -112,19 +138,34 @@ function Page({path}: {path:string}) {
                 <BriefingSkeleton/>
                 <div className="recent-heading"><Bar w="41%" h={20}/><Bar w="16%"/></div>
                 <Rows layout="conversations" count={4}/></>
+        case '/app/timeline':
+            return <div className="life-feed"><Intro/><div className="life-controls"><Bar w="38%" h={42}/><Bar w="30%" h={42}/></div><Rows layout="day" count={5}/></div>
         case '/app/conversations':
         case '/app/favorites':
-        case '/app/timeline':
             return <div className="conversation-ui"><Intro/>
                 <div className="conv-tools archive-filters sk-filter"><Bar w="65%" h={44}/><Bar w="30%" h={44}/></div>
                 <Rows layout="conversations" count={6}/></div>
         case '/app/day':
             return <div className="day-feed">
                 <div className="day-heading"><div className="page-intro sk-intro"><span className="kicker"><Bar w={74}/></span><Bar w={205} h={36}/></div><Bar w={214} h={44}/></div>
+                <div className="day-switch sk-tabs"><Bar w={53}/><Bar w={84}/><Bar w={68}/><Bar w={58}/><Bar w={72}/></div>
+                {!new URLSearchParams(location.search).has('view') && <div className="agenda"><Bar w={160} h={20}/></div>}
                 <Rows layout={new URLSearchParams(location.search).get('view') === 'digest' ? 'digest' : 'day'}/>
             </div>
         case '/app/projects':
         case '/app/people':
+            if (new URLSearchParams(location.search).has('key')) {
+                return <div className="connections">
+                    <Intro compact/>
+                    <div className="agenda"><Bar w={165} h={18}/></div>
+                    <div className="prep"><Lines widths={['45%','32%','56%']}/></div>
+                    <div className="sk-block">
+                        <Bar w={200} h={22}/>
+                        <Lines widths={['58%','37%']}/>
+                        <Lines widths={['71%','41%']}/>
+                    </div>
+                </div>
+            }
             return <div className="connections"><Intro compact/><Bar h={44} round={22}/>
                 {[1,2,3].map(i=><div className="connection-row" key={i}><Bar w={40} h={40} round={20}/><Lines widths={['45%','62%']}/></div>)}</div>
         case '/app/tasks':
@@ -132,9 +173,9 @@ function Page({path}: {path:string}) {
                 <Bar w="min(100%, 24rem)" h={44} round={24}/><Bar w="min(100%, 20rem)" h={44}/>
             </div><Rows layout="tasks" count={4}/></div>
         case '/app/settings':
-            return <div className="settings-page"><Intro/><div className="settings-stack">
-                <div className="settings-nav">{Array.from({length:5},(_,i) => <Bar key={i} h={40}/>)}</div>
-                <div className="settings-category-picker"><Bar h={44}/></div><Rows layout="profile" count={1}/>
+            return <div className="settings-page"><Intro/><div className="settings-stack" data-detail={new URLSearchParams(location.search).has('section')}>
+                <div className="settings-nav">{Array.from({length:6},(_,i) => <Bar key={i} h={44}/>)}</div>
+                <div className="settings-body"><Rows layout="profile" count={1}/></div>
             </div></div>
         case '/app/settings/memory':
             return <><Intro/><Rows layout="memory"/></>
@@ -165,13 +206,13 @@ function Page({path}: {path:string}) {
 }
 
 export function PageSkeleton({path}: {path:string}) {
-    return <div role="status" aria-label="Загрузка раздела" className="sk-load">
+    return <div role="status" aria-label="Загрузка раздела" className="sk-load" onAnimationStart={revealAfterLoad}>
         <div aria-hidden="true"><Page path={path}/></div>
     </div>
 }
 
 export function BriefingSkeleton() {
-    return <div className="home-plan sk-load" role="status" aria-label="Загрузка приоритетов">
+    return <div className="home-plan sk-load" role="status" aria-label="Загрузка приоритетов" onAnimationStart={revealAfterLoad}>
         <div className="recent-heading"><Bar w="32%" h={20}/><Bar w="16%"/></div>
         <div className="home-reminder"><Bar w="5rem"/><Lines widths={['72%','43%']}/></div>
     </div>

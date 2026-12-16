@@ -143,6 +143,93 @@ def test_briefing_local_day_and_priorities(monkeypatch):
     assert [r["start"] for r in evening["reminders"]] == [5, 4, 2]
     assert client.get("/api/v2/briefing?tz=Invalid/Zone", headers=auth).status_code == 422
 
+    consent(client, auth)
+    consent(client, stranger)
+    url = "/api/v2/reminders"
+    tz = "?tz=Europe/Moscow"
+    items = client.get(url + tz, headers=auth).json()
+    assert [row["days"] for row in items] == [-1, 0, 1]
+    assert client.get(url + tz, headers=stranger).json() == []
+    snooze = {"kind": "task", "id": items[1]["id"], "days": 1}
+    assert client.post(url + "/snooze" + tz, headers=stranger, json=snooze).status_code == 409
+    result = client.post(url + "/snooze" + tz, headers=auth, json=snooze).json()
+    assert [row["days"] for row in result] == [-1, 1]
+    assert client.get(url + tz, headers=auth).json() == result
+    assert client.get(path, headers=auth).json()["reminders"] == morning["reminders"]
+    monkeypatch.setattr(api_product, "now", lambda: instant + timedelta(days=1))
+    assert [r["days"] for r in client.get(url + tz, headers=auth).json()] == [-2, -1, 0]
+
+
+def test_reminders_only_include_current_owner_confirmed_promises_and_active_goals(monkeypatch):
+    from openlife import api_product
+    from openlife.models import Memory, PersonalNote
+
+    client = TestClient(api.app)
+    auth, _ = account(client)
+    consent(client, auth)
+    uid = UUID(client.get("/api/v1/settings/profile", headers=auth).json()["id"])
+    stamp = now()
+    monkeypatch.setattr(api_product, "now", lambda: stamp)
+    rid = uuid4()
+    with Session(engine()) as db, db.begin():
+        db.add(
+            Recording(
+                id=rid,
+                user_id=uid,
+                request_key=rid.hex,
+                sha256=rid.hex * 2,
+                size_bytes=1,
+                recorded_at=stamp - timedelta(days=8),
+                status="ready",
+            )
+        )
+        db.flush()
+        db.add(Transcript(recording_id=rid, user_id=uid, language="ru", provider="fixture"))
+        db.flush()
+        for i, age in enumerate([8, 2, 4, 6]):
+            sid = uuid4()
+            text = f"Я отправлю документ {i}"
+            db.add(
+                TranscriptSegment(
+                    id=sid, user_id=uid, recording_id=rid, position=i, start=i, end=i + 1, text=text
+                )
+            )
+            db.flush()
+            if i != 3:
+                db.add(
+                    Memory(
+                        user_id=uid,
+                        segment_id=sid,
+                        observed_at=stamp - timedelta(days=age),
+                        summary=text,
+                        embedding_model="fixture",
+                    )
+                )
+            if i == 2:
+                db.add(Task(user_id=uid, segment_id=sid, status="done", description=text))
+        for archived, age in [(True, 15), (False, 6), (False, 7)]:
+            db.add(
+                PersonalNote(
+                    user_id=uid,
+                    kind="goal",
+                    text=str(age),
+                    topic="",
+                    archived=archived,
+                    updated_at=stamp - timedelta(days=age),
+                )
+            )
+    url = "/api/v2/reminders"
+    items = client.get(url, headers=auth).json()
+    assert [(r["kind"], r["text"]) for r in items] == [("promise", "Я отправлю документ 0"), ("goal", "7")]
+    assert (
+        client.post(
+            url + "/snooze", headers=auth, json={"kind": "goal", "id": items[1]["id"], "days": 7}
+        ).json()
+        == items[:1]
+    )
+    consent(client, auth, False)
+    assert client.get(url, headers=auth).json() == []
+
 
 def test_task_board_filters_and_workspace_version(monkeypatch):
     client = TestClient(api.app)

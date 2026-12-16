@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from . import free, storage
 from .db import engine
-from .models import CalendarEvent, Notification, ObjectDeletion, Recording, now
+from .models import CalendarEvent, Notification, ObjectDeletion, Recording, ReminderPause, now
 from .privacy import enforce_retention
 from .technical import log
 from .worker import health_probe, process_audio
@@ -72,6 +72,7 @@ def main():
                 if redis.set("openlife:calendar:cleanup", "1", ex=3600, nx=True):
                     with Session(engine()) as db, db.begin():
                         cutoff = now() - timedelta(days=1)
+                        db.execute(delete(ReminderPause).where(ReminderPause.until <= now()))
                         db.execute(delete(CalendarEvent).where(CalendarEvent.starts < cutoff))
                         db.execute(
                             delete(Notification).where(

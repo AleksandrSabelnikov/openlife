@@ -7,13 +7,13 @@ import { request, uploadRecording, v2 } from './api'
 import { makeId } from './activity'
 import { loadSession } from './session'
 import { toast } from './toast-store'
-import { LiveCaptions } from './live-captions'
+import { LiveCaptions, type Caption } from './live-captions'
 
 export type MarkDraft = { at: number; label: string }
 export type RecSnapshot = {
   state: 'idle' | 'recording' | 'paused' | 'review' | 'uploading'
   preview: Blob | null
-  text: string
+  captions: Caption[]
   captionStatus: string
   seconds: number
   marks: MarkDraft[]
@@ -96,7 +96,7 @@ async function ownerKeys(token:string) {
 
 class Recorder {
   snapshot: RecSnapshot = {
-    state: 'idle', seconds: 0, marks: [], preview: null, text: '', captionStatus: '',
+    state: 'idle', seconds: 0, marks: [], preview: null, captions: [], captionStatus: '',
     progress: null, uncertain: false, error: null, pendingId: null, pendingSize: 0,
   }
   private listeners = new Set<Listener>()
@@ -186,6 +186,11 @@ class Recorder {
       this.key = `${owner}.${Date.now()}.${makeId()}`
       const constraints: MediaStreamConstraints = { audio: deviceId ? { deviceId: { exact: deviceId } } : true }
       this.stream = await navigator.mediaDevices.getUserMedia(constraints)
+      if (this.captureToken !== loadSession()?.token) {
+        this.stream.getTracks().forEach(track=>track.stop())
+        this.stream=null
+        return
+      }
     } catch (e) {
       const name = e instanceof Error ? e.name : ''
       // With an insecure origin every mic error is the same one: the browser
@@ -216,16 +221,22 @@ class Recorder {
     this.startedAt = Date.now()
     this.pausedTotal = 0
     this.set({ state: 'recording', seconds: 0, marks: [], error: null, progress: null, uncertain: false,
-      preview: null, text: '', captionStatus: live ? 'Слушаем…' : 'Запись без предварительной расшифровки' })
+      preview: null, captions: [], captionStatus: live ? 'Слушаем…' : 'Запись без предварительной расшифровки' })
     this.captions?.cancel()
     if (live) {
-      this.captions = new LiveCaptions(this.captureToken, (text, captionStatus) =>
-        this.set({text: [this.snapshot.text, text].filter(Boolean).join(' '), captionStatus}))
+      this.captions = new LiveCaptions(this.captureToken, (rows, captionStatus) =>
+        this.set({captions: rows.length ? [...this.snapshot.captions,...rows] : this.snapshot.captions, captionStatus}))
       void this.captions.start(this.stream)
     }
     this.timer = window.setInterval(() => this.set({ seconds: Math.floor(this.elapsed()) }), 1000)
     void this.persistChunks()
     this.emitLifecycle('start')
+  }
+
+  endSession() {
+    this.captions?.cancel()
+    if (this.snapshot.state==='recording' || this.snapshot.state==='paused') this.stop()
+    this.set({captions:[],captionStatus:''})
   }
 
   pause() {
@@ -282,7 +293,7 @@ class Recorder {
     try { rec?.stop() } catch { /* onstop still fires */ }
     void idbDelete(key).catch(() => {})
     void idbDelete(`${key}:marks`).catch(() => {})
-    this.set({ state: 'idle', pendingId: null, pendingSize: 0, error: null, progress: null, uncertain: false })
+    this.set({ state: 'idle', captions: [], pendingId: null, pendingSize: 0, error: null, progress: null, uncertain: false })
   }
 
   private async finalize() {
@@ -354,7 +365,7 @@ class Recorder {
       this.chunks = []
       this.recorder = null
       this.captions?.cancel()
-      this.set({ state: 'idle', preview: null, text: '', progress: null, uncertain: false, pendingId: null, pendingSize: 0, error: null })
+      this.set({ state: 'idle', preview: null, captions: [], progress: null, uncertain: false, pendingId: null, pendingSize: 0, error: null })
       window.dispatchEvent(new CustomEvent('openlife:recorded', { detail: { id: record.id, reused: Boolean(record.reused) } }))
       this.emitLifecycle('done')
       toast(record.reused ? 'Запись совпала с существующей и не загружалась заново' : 'Запись отправлена на обработку', { kind: 'success' })
@@ -391,7 +402,7 @@ class Recorder {
     this.captions?.cancel()
     await Promise.all([idbDelete(key), idbDelete(`${key}:marks`)]).catch(() => {})
     this.chunks = []
-    this.set({ state: 'idle', preview: null, text: '', pendingId: null, pendingSize: 0, progress: null, uncertain: false, error: null })
+    this.set({ state: 'idle', preview: null, captions: [], pendingId: null, pendingSize: 0, progress: null, uncertain: false, error: null })
     this.restorePending()
   }
 
@@ -401,7 +412,7 @@ class Recorder {
         const token = loadSession()?.token ?? ''
         if (this.captureToken !== token && this.snapshot.state === 'review') {
           this.captions?.cancel()
-          this.set({state:'idle', preview:null, pendingId:null, pendingSize:0, text:'', marks:[]})
+          this.set({state:'idle', preview:null, pendingId:null, pendingSize:0, captions:[], marks:[]})
         }
         if (this.snapshot.state !== 'idle') return
         const keys = await ownerKeys(token)
@@ -411,7 +422,7 @@ class Recorder {
           const marks = meta ? JSON.parse(await meta.text()) : []
           if (blob?.size && token === loadSession()?.token && this.snapshot.state === 'idle') {
             this.captureToken = token
-            this.set({state:'review', preview:blob, pendingId:keys[0], pendingSize:blob.size, marks, text:''})
+            this.set({state:'review', preview:blob, pendingId:keys[0], pendingSize:blob.size, marks, captions:[]})
           }
         }
       } catch { /* no pending take */ }

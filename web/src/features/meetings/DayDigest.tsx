@@ -71,7 +71,7 @@ export function DayDigest({items, conversations, date, tz, token, truncated, aiA
         {notice && <p role="status">{notice}</p>}
         {truncated && <p>Показаны до 100 поручений и 100 решений и вопросов за выбранный период</p>}
         {visible.map(([name, points]) => <section key={name}>
-            <h2>{name} <span>{points.length}</span></h2>
+            <h2>{name}&nbsp;<span>{points.length}</span></h2>
             {points.map(p => <div key={`${p.kind}-${p.id}`}>
                 <p>{p.label}</p>
                 {p.kind === 'task' && <small>{details(p)}</small>}

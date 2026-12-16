@@ -455,7 +455,8 @@ function Sidebar({ path, profile, collapsed, isDesktop, navOpen, onToggle, onNav
 }
 
 function MobileNav({path,open,setOpen}: {path:string; open:boolean; setOpen:(open:boolean)=>void}) {
-  const active = path.startsWith('/app/conversations/') ? '/app/conversations' : path
+  const active = path.startsWith('/app/conversations/') ? '/app/conversations'
+    : path === '/app/upload' ? '/app/record' : path
   const index = MOBILE_NAV.findIndex(tab=>tab.to===active)
   const go = (to:string) => (e:React.MouseEvent) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
@@ -465,7 +466,7 @@ function MobileNav({path,open,setOpen}: {path:string; open:boolean; setOpen:(ope
   }
   return <>
     <div className="mobile-shade" aria-hidden="true" data-open={open} onClick={()=>setOpen(false)}/>
-    <nav className="mobile-nav" aria-label="Быстрая навигация" data-open={open}>
+    <nav className="mobile-nav" aria-label="Быстрая навигация" data-open={open} data-secondary={index < 0}>
       <div className="mobile-panel">
         <div className="mobile-tabs" inert={open}>
           {index >= 0 && <span className="mobile-active-pill" aria-hidden="true"
@@ -483,6 +484,7 @@ function MobileNav({path,open,setOpen}: {path:string; open:boolean; setOpen:(ope
         </div>
       </div>
       <button className="mobile-more" aria-label={open?'Закрыть разделы':'Все разделы'}
+        aria-description={index < 0 ? sectionTitle(path) : undefined}
         aria-expanded={open} aria-controls="mobile-sections" onClick={()=>setOpen(!open)}>
         <Plus size={26} aria-hidden="true"/>
       </button>

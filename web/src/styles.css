@@ -820,7 +820,13 @@ h1, h2, h3, h4, p {
 }
 
 @media (max-width: 700px) {
-    .app-main .content { padding-bottom: calc(6rem + env(safe-area-inset-bottom)); }
+    :root {
+        --mobile-tab-height:clamp(54px,14vw,62px);
+        --mobile-bottom:calc(14px + env(safe-area-inset-bottom));
+        --mobile-nav-space:calc(var(--mobile-tab-height) + var(--mobile-bottom) + 14px);
+    }
+    html:has(.mobile-nav) { scroll-padding-bottom:var(--mobile-nav-space); }
+    .app-main .content { padding-bottom:var(--mobile-nav-space); }
     .mobile-shade {
         position:fixed;
         inset:0;
@@ -831,9 +837,9 @@ h1, h2, h3, h4, p {
     }
     .mobile-shade[data-open=true] { opacity:1; pointer-events:auto; }
     .mobile-nav {
-        --size:clamp(54px,14vw,62px);
+        --size:var(--mobile-tab-height);
         --gap:clamp(10px,3vw,16px);
-        --lift:calc(14px + env(safe-area-inset-bottom));
+        --lift:var(--mobile-bottom);
         --panel:min(100dvh - var(--lift) - 16px, clamp(294px,82vw,370px));
         font-family: 'Geist Variable', Inter, sans-serif;
         position: fixed;
@@ -847,6 +853,19 @@ h1, h2, h3, h4, p {
         gap:var(--gap);
         pointer-events:none;
     }
+    .mobile-nav::before {
+        content:"";
+        position:absolute;
+        z-index:-1;
+        width:100vw;
+        left:50%;
+        transform:translateX(-50%);
+        bottom:calc(-1 * var(--lift));
+        height:var(--mobile-nav-space);
+        background:var(--surface);
+        pointer-events:auto;
+    }
+    .mobile-nav[data-open=true]::before { visibility:hidden; }
     .mobile-panel,.mobile-nav .mobile-more {
         position:relative;
         height:var(--size);
@@ -880,15 +899,35 @@ h1, h2, h3, h4, p {
     }
     .mobile-tabs a:not([aria-current]) { color:var(--muted); }
     .mobile-tabs a[aria-current] svg { stroke-width:2.1; }
-    .mobile-nav :is(a,.mobile-more):focus-visible { outline:1px solid var(--ink); outline-offset:-3px; }
+    .mobile-nav :is(a,.mobile-more):focus-visible { outline:2px solid var(--ink); outline-offset:-2px; }
     .mobile-active-pill {
         position: absolute;
         grid-area: 1 / 1 / 2 / 2;
-        inset: 5px 0;
+        inset: 4px 0;
         pointer-events: none;
         border-radius:99px;
-        background:var(--fill-hover);
     }
+    .mobile-active-pill,
+    .mobile-nav[data-secondary=true][data-open=false] .mobile-more,
+    .mobile-sections a[aria-current],
+    .pill-group .selection-pill,
+    .day-switch .selection-line,
+    .conversation-ui .tabs .selection-line,
+    .day-topics .topic-options button[aria-pressed=true],
+    .ask-page .ask-options button[aria-pressed=true] {
+        color:var(--ink);
+        background:var(--fill-hover);
+        outline:1px solid var(--ink);
+        outline-offset:-1px;
+    }
+    .pill-group button[aria-pressed],.day-topics .topic-options button { border-radius:99px; }
+    .pill-group .selection-label { color:var(--ink); mix-blend-mode:normal; }
+    .life-controls .pill-group[role=group] { background:var(--surface); outline:1px solid var(--border-subtle); }
+    .conversation-ui .tabs,.day-feed .day-switch { border-bottom:none; }
+    .conversation-ui .tabs button[role=tab],.day-feed .day-switch button { isolation:isolate; border-radius:99px; border:none; }
+    .conversation-ui .tabs .selection-line,.day-feed .day-switch .selection-line { inset:0; height:auto; z-index:-1; }
+    .day-feed .day-switch { gap:.25rem; }
+    .day-feed .day-switch button { padding-inline:clamp(.3rem,1.8vw,.8rem); font-size:clamp(.78rem,3.55vw,.9rem); }
     .mobile-sections {
         position:absolute;
         inset:0;
@@ -910,10 +949,7 @@ h1, h2, h3, h4, p {
         background:var(--fill);
         border-radius:clamp(15px,4.7vw,22px);
     }
-    .mobile-sections a[aria-current] {
-        background:var(--fill-hover);
-        font-weight:650;
-    }
+    .mobile-sections a[aria-current] { font-weight:650; }
     .mobile-nav [inert] { opacity:0; pointer-events:none; visibility:hidden; }
     .mobile-sections[inert] { transform:scale(.92); }
     .mobile-tabs[inert] { transform:scale(.94); }

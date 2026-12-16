@@ -344,9 +344,9 @@ export default function AskPage({token,draft}: {token:string; draft:string}) {
                     {Object.entries(periods).map(([id,name]) => <option key={id} value={id}>{name}</option>)}
                 </select>
                 <div className="ask-picker" ref={picker}>
-                    <button type="button" aria-expanded={open} aria-label={`Модель: ${model || 'Без AI'}`}
+                    <button type="button" aria-expanded={open} aria-label={model ? `Модель: ${model}` : 'Выбрать модель'}
                         disabled={busy||handsFree} onClick={() => setOpen(!open)}>
-                        <span>{model || 'Без AI'}</span><ChevronDown size={14}/>
+                        <span className={model ? undefined : 'ask-model-placeholder'}>{model || 'Выбрать модель'}</span><ChevronDown size={14}/>
                     </button>
                     {open && <div className="ask-options" role="group" aria-label="Выбор модели">
                         {['', ...config?.models ?? []].map(id =>

@@ -383,7 +383,7 @@ test('поиск по памяти учитывает локальный ден�
   expect(queries[0]).not.toHaveProperty('model')
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
   await page.getByLabel('Период поиска').selectOption('all')
-  await page.getByRole('button',{name:'Модель: Без AI'}).click()
+  await page.getByRole('button',{name:'Выбрать модель'}).click()
   await page.getByRole('button',{name:'second-model'}).click()
   await page.getByLabel('Вопрос по разговорам').fill('Когда отправить план?')
   await page.getByLabel('Вопрос по разговорам').press('Enter')

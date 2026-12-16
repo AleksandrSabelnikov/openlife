@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState} from 'react'
+import {motion,useReducedMotion} from 'motion/react'
 import {AudioLines,Bookmark,CalendarDays,CheckCheck,ChevronLeft,ChevronRight,Clock,Flag,ListChecks,Target} from 'lucide-react'
 import {fmtClock,v2} from '../../api'
 import {navigate} from '../../router'
@@ -24,6 +25,7 @@ function source(item:Item){
 }
 
 export default function LifeTimeline({token}:{token:string}){
+    const reduced=useReducedMotion()
     const params=new URLSearchParams(location.search)
     const requested=params.get('period')
     const period=requested==='day'||requested==='month'?requested:'week'
@@ -46,33 +48,19 @@ export default function LifeTimeline({token}:{token:string}){
     const range=new URLSearchParams({since:first.toISOString(),until:end.toISOString()})
     if(filter)range.set('track',filter)
     const url='/life/timeline?'+range
-    const [page,setPage]=useState<Page>()
-    const [busy,setBusy]=useState(false)
-    const [error,setError]=useState(false)
-    const controller=useRef<AbortController|null>(null)
-    async function load(cursor?:Page['next']){
-        controller.current?.abort()
-        const c=controller.current=new AbortController()
-        setBusy(true);setError(false)
-        try{
-            const next=await v2<Page>(token,url+(cursor?'&'+new URLSearchParams(cursor):''),{signal:c.signal})
-            if(!c.signal.aborted)setPage(old=>cursor && old?{...next,items:[...old.items,...next.items]}:next)
-        }catch{if(!c.signal.aborted)setError(true)}
-        finally{if(!c.signal.aborted)setBusy(false)}
-    }
-    useEffect(()=>{void load();return ()=>controller.current?.abort()},[token,url])
     function go(changes:Record<string,string>){
         navigate('/app/timeline?'+new URLSearchParams({period,date,track:filter,...changes}))
     }
-    const sameSource=(item:Item)=>`${item.segment_id}:${item.label.trim()}`
-    const specific=new Set(page?.items.filter(item=>item.segment_id && item.track!=='memory').map(sameSource))
-    const entries=page?.items.filter(item=>item.track!=='memory'||!specific.has(sameSource(item))) ?? []
     return <section className="life-feed">
         <div className="page-intro"><span className="kicker">СОБЫТИЯ</span><h1>Хронология</h1>
             <p className="muted">От разговоров и решений до встреч и личных целей</p></div>
         <div className="life-controls">
             <div role="group" aria-label="Период">{Object.entries(periods).map(([id,title])=>
-                <button key={id} aria-pressed={id===period} onClick={()=>go({period:id})}>{title}</button>)}</div>
+                <button key={id} aria-pressed={id===period} onClick={()=>go({period:id})}>
+                    {id===period && <motion.span className="life-pill" aria-hidden="true" layoutId="life-period" initial={false}
+                        transition={reduced?{duration:0}:{type:'spring',stiffness:480,damping:39}}/>}
+                    <span className="life-period-label">{title}</span>
+                </button>)}</div>
             <select aria-label="Тип события" value={filter} onChange={e=>go({track:e.target.value})}>
                 <option value="">Все события</option>
                 {Object.entries(tracks).map(([id,[label]])=><option key={id} value={id}>{label}</option>)}
@@ -88,7 +76,31 @@ export default function LifeTimeline({token}:{token:string}){
             </label>
             <button aria-label="Следующий период" onClick={()=>go({date:local(end)})}><ChevronRight size={17}/></button>
         </div>
-        {!page && !error && <SectionSkeleton layout="day" count={5}/>}
+        <TimelineEntries key={url} token={token} url={url} today={today}/>
+    </section>
+}
+
+function TimelineEntries({token,url,today}:{token:string;url:string;today:string}){
+    const [page,setPage]=useState<Page>()
+    const [busy,setBusy]=useState(false)
+    const [error,setError]=useState(false)
+    const controller=useRef<AbortController|null>(null)
+    async function load(cursor?:Page['next']){
+        controller.current?.abort()
+        const c=controller.current=new AbortController()
+        setBusy(true);setError(false)
+        try{
+            const next=await v2<Page>(token,url+(cursor?'&'+new URLSearchParams(cursor):''),{signal:c.signal})
+            if(!c.signal.aborted)setPage(old=>cursor && old?{...next,items:[...old.items,...next.items]}:next)
+        }catch{if(!c.signal.aborted)setError(true)}
+        finally{if(!c.signal.aborted)setBusy(false)}
+    }
+    useEffect(()=>{void load();return ()=>controller.current?.abort()},[token,url])
+    const sameSource=(item:Item)=>`${item.segment_id}:${item.label.trim()}`
+    const specific=new Set(page?.items.filter(item=>item.segment_id && item.track!=='memory').map(sameSource))
+    const entries=page?.items.filter(item=>item.track!=='memory'||!specific.has(sameSource(item))) ?? []
+    if(!page && !error)return <SectionSkeleton layout="day" count={5}/>
+    return <div className="life-results">
         {page && !page.items.length && <p className="muted">За этот период событий нет · Выберите другую дату или фильтр</p>}
         {entries.map((item,i)=>{
             const [label,Symbol]=tracks[item.track]
@@ -107,5 +119,5 @@ export default function LifeTimeline({token}:{token:string}){
         })}
         {error && <p role="alert">Не удалось загрузить события <button onClick={()=>void load(page?.next)}>Повторить</button></p>}
         {page?.next && !error && <button disabled={busy} onClick={()=>void load(page.next)}>{busy?'Загружаем…':'Показать ещё'}</button>}
-    </section>
+    </div>
 }

@@ -179,7 +179,7 @@ export function App() {
     )
     : cleanPath === '/app/upload' ? <UploadPage initialFiles={picked} token={token} />
     : cleanPath === '/app/record' ? <RecorderPage token={token} onOpenRecorded={openRecorded} />
-    : cleanPath === '/app/timeline' ? <LifeTimeline token={token} key={path}/>
+    : cleanPath === '/app/timeline' ? <LifeTimeline token={token}/>
     : cleanPath === '/app/settings' ? <SettingsPage token={token} onLogout={logout} profile={profile} onProfile={setProfile}
         profileFailed={profileFailed} retryProfile={() => refreshProfile(v => v + 1)} />
     : cleanPath === '/app/settings/memory' ? <MemoryPage token={token}/>

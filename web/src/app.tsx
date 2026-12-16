@@ -1,4 +1,4 @@
-import { SectionSkeleton } from './motion/components'
+import { PageSkeleton } from './motion/Skeleton'
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { motion } from 'motion/react'
 import { AudioLines } from 'lucide-react'
@@ -187,7 +187,7 @@ export function App() {
           <TopBar token={token} path={cleanPath} onSearch={() => setSearchOpen(true)} onMenu={() => setNavOpen(v => !v)} navOpen={navOpen} />
           <main className="content">
             <div className={wide ? 'wide' : undefined}>
-              <div key={cleanPath} className="route-view"><Suspense fallback={<SectionSkeleton />}>{page}</Suspense></div>
+              <div key={cleanPath} className="route-view"><Suspense fallback={<PageSkeleton path={cleanPath}/>}>{page}</Suspense></div>
             </div>
           </main>
         </div>

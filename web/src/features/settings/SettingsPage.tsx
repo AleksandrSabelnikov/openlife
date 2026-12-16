@@ -134,7 +134,7 @@ export function SettingsPage({token, onLogout, profile, onProfile, profileFailed
                 <div className="settings-body">
                     {category === 'Аккаунт' && <div className="settings-group">
                         {profileFailed && <ErrorState title="Не удалось загрузить профиль" onRetry={retryProfile}/>}
-                        <div className="setting">
+                        {!profile && !profileFailed ? <SectionSkeleton layout="profile" count={1}/> : <div className="setting">
                             <h3>Профиль</h3>
                             <form onSubmit={e => void saveName(e)} className="line-actions start"
                                   style={{display: 'grid', gap: '.5rem'}}>
@@ -154,7 +154,7 @@ export function SettingsPage({token, onLogout, profile, onProfile, profileFailed
                             </form>
                             {profile && <small
                                 className="muted">{profile.email}{profile.email_verified && ' · почта подтверждена'}</small>}
-                        </div>
+                        </div>}
 
                         {profile?.is_admin && <div className="setting"><a href="/admin">Администрирование</a></div>}
                         <DevicesPage token={token} onLogout={onLogout}/>
@@ -164,7 +164,7 @@ export function SettingsPage({token, onLogout, profile, onProfile, profileFailed
                         <Sessions token={token}/>
                         <DeleteAccount token={token} onLogout={onLogout}/>
                     </div>}
-                    {category === 'Записи и память' && (!privacy && !err ? <SectionSkeleton/> : <div className="settings-group">
+                    {category === 'Записи и память' && (!privacy && !err ? <SectionSkeleton layout="settings"/> : <div className="settings-group">
                         <div className="setting">
                             <h3>Обработка записей</h3>
                             <p className="muted">{privacy?.accepted ? 'Разрешена: аудио сохраняется на срок хранения и обрабатывается' : 'Не разрешена: без согласия новые записи не принимаются'}</p>
@@ -266,7 +266,7 @@ function ChangePassword({token}: { token: string }) {
 }
 
 function Sessions({token}: { token: string }) {
-    const [rows, setRows] = useState<SessionInfo[]>([])
+    const [rows, setRows] = useState<SessionInfo[]>()
     const [busy, setBusy] = useState(false)
     const [message, setMessage] = useState('')
     useEffect(() => {
@@ -280,7 +280,7 @@ function Sessions({token}: { token: string }) {
         setBusy(true)
         try {
             await request('/auth/logout-all', token, {method: 'POST'});
-            setRows(previous => previous.filter(s => s.current))
+            setRows(previous => previous?.filter(s => s.current))
             setMessage('Другие сессии закрыты — эта сессия активна')
         } catch {
             setMessage('Не удалось закрыть другие сессии — попробуйте ещё раз')
@@ -294,7 +294,8 @@ function Sessions({token}: { token: string }) {
         <div className="setting">
             <h3>Сессии</h3>
             <p className="muted">Активные входы в вашу учётную запись</p>
-            {rows.length > 0 && (
+            {!rows && !message && <SectionSkeleton layout="history" count={2}/>}
+            {rows && rows.length > 0 && (
                 <ul style={{listStyle: 'none', padding: 0, margin: '0 0 .6rem', display: 'grid', gap: '.3rem'}}>
                     {rows.map((s, i) => (
                         <li key={i} className="muted" style={{fontSize: '.85rem', display: 'flex', gap: '.6rem'}}>
@@ -360,6 +361,7 @@ function Webhooks({token}: { token: string }) {
             <h3>Вебхуки</h3>
             <p className="muted">Уведомления вашему серверу о готовых разговорах и задачах (HMAC-подпись
                 X-OpenLife-Signature)</p>
+            {!loaded && <SectionSkeleton layout="history" count={2}/>}
             {loaded && rows.length > 0 && (
                 <ul style={{listStyle: 'none', padding: 0, margin: '0 0 .6rem', display: 'grid', gap: '.3rem'}}>
                     {rows.map(w => (

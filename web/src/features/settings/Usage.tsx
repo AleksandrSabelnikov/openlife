@@ -1,4 +1,5 @@
 import {useEffect, useState} from 'react'
+import {SectionSkeleton} from '../../motion/Skeleton'
 import {v2, json, fmtBytes, type AdminUser} from '../../api'
 
 const labels: Record<string, string> = {
@@ -77,7 +78,9 @@ export function FreeUsage({token}: { token: string }) {
         }
     }
 
-    return <section className="setting"><h3>Использование</h3>{u &&
+    return <section className="setting"><h3>Использование</h3>
+        {!u && !err && <SectionSkeleton layout="summary" count={1}/>}
+        {u &&
         <p>{u.mode === 'community' ? 'Community · самостоятельная установка' : 'Cloud Free · бесплатный план'}</p>}
         {u?.mode === 'cloud' && <Counters u={u}/>}
         {consent?.external_consent_scope && <>

@@ -43,6 +43,4 @@ export function ErrorState({ title, children, onRetry, style }: {
   )
 }
 
-export function SectionSkeleton({count = 3}: {count?: number}) {
-  return <div role="status" aria-label="Загрузка раздела" className="section-skeleton">{Array.from({length: count}, (_, i) => <div key={i} aria-hidden="true" className="skel" />)}</div>
-}
+export {SectionSkeleton} from './Skeleton'

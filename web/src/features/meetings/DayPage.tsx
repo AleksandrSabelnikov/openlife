@@ -81,7 +81,7 @@ export default function DayPage({token}: {token: string}) {
             </div>
         </div>
         {failed ? <div role="alert">Не удалось загрузить разговоры <button onClick={() => retry(n => n+1)}>Повторить</button></div>
-            : !feed ? <SectionSkeleton/> : !feed.conversations.length ? <div className="empty">
+            : !feed ? <SectionSkeleton layout={digest ? 'digest' : 'day'}/> : !feed.conversations.length ? <div className="empty">
                 <AudioLines size={30}/><h2>За этот день нет записей</h2>
                 <button className="solid" onClick={() => navigate('/app/record')}>Начать запись</button>
             </div> : <>

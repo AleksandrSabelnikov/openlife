@@ -5,6 +5,7 @@ import {Icon} from '../../icons'
 import {navigate} from '../../router'
 import {ArrowRight, AudioLines, Timer} from 'lucide-react'
 import {ConversationList} from './ConversationList'
+import {StatsSkeleton} from '../../motion/Skeleton'
 import {fmtDurH} from './ConversationCard'
 import './home.css'
 
@@ -24,7 +25,7 @@ export function HomePage({token, onFiles}: {
 }) {
     const picker = useRef<HTMLInputElement>(null)
     const [drag, setDrag] = useState(false)
-    const [stats, setStats] = useState<{count: number; audio_seconds: number}>()
+    const [stats, setStats] = useState<{count: number; audio_seconds: number} | null>()
     const [version, refreshList] = useState(0)
 
     useEffect(() => {
@@ -70,7 +71,7 @@ export function HomePage({token, onFiles}: {
             const query = new URLSearchParams({since: since.toISOString(), until: now.toISOString()})
             void v2<{count: number; audio_seconds: number}>(token, `/stats/conversations?${query}`, {signal})
                 .then(data => { if (!signal.aborted) setStats(data) })
-                .catch(() => { if (!signal.aborted) setStats(undefined) })
+                .catch(() => { if (!signal.aborted) setStats(null) })
         }
         refresh()
         const recorded = () => { refresh(); refreshList(n => n + 1) }
@@ -81,7 +82,7 @@ export function HomePage({token, onFiles}: {
     return <>
         <div className="page-intro dash-intro">
             <h1>Мои разговоры</h1>
-            <p className="muted">{stats?.count ? <>Записей за последние 30 дней: {stats.count}
+            <p className="muted">{stats === undefined ? <StatsSkeleton/> : stats?.count ? <>Записей за последние 30 дней: {stats.count}
                 {stats.audio_seconds > 0 && <span className="home-duration"><Timer size={15}/>{fmtDurH(stats.audio_seconds)} аудио</span>}</>
                 : 'Сохраняйте расшифровки и возвращайтесь к решениям по таймкодам'}</p>
         </div>

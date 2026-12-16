@@ -71,7 +71,7 @@ export default function TasksPage({token}: {token: string}) {
         </div>
         {notice && <p role="status">{notice}</p>}
         {failed ? <p role="alert">Не удалось загрузить задачи <button onClick={() => refresh(n => n+1)}>Повторить</button></p>
-            : !rows ? <SectionSkeleton/> : !rows.length ? <div className="empty"><ListChecks size={32}/>
+            : !rows ? <SectionSkeleton layout="tasks" count={4}/> : !rows.length ? <div className="empty"><ListChecks size={32}/>
                 <h3>{query ? 'Совпадений нет' : scope === 'overdue' ? 'Нет просроченных задач' : 'Здесь пока нет задач'}</h3>
                 <p>{query ? 'Попробуйте другое слово' : 'Поручения из обработанных встреч появятся здесь'}</p>
             </div> : <>

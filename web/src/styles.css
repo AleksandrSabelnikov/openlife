@@ -318,33 +318,6 @@ h1, h2, h3, h4, p {
     color: var(--faint);
 }
 
-.skeleton {
-    position: relative;
-    overflow: hidden;
-    background: var(--fill);
-    border-radius: var(--radius-sm);
-    color: transparent !important;
-    pointer-events: none;
-    user-select: none;
-}
-
-.skeleton::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--ink) 6%, transparent), transparent);
-    animation: shimmer 1.4s infinite;
-}
-
-@keyframes shimmer {
-    from {
-        transform: translateX(-100%);
-    }
-    to {
-        transform: translateX(100%);
-    }
-}
-
 @keyframes fade-up {
     from {
         opacity: 0;
@@ -2061,19 +2034,6 @@ h1, h2, h3, h4, p {
     color: var(--ink);
     box-shadow: var(--shadow-1);
     font-weight: 600;
-}
-
-.skel {
-    background: linear-gradient(90deg, var(--fill) 25%, var(--fill-hover) 50%, var(--fill) 75%);
-    background-size: 200% 100%;
-    animation: skel-shimmer 1.3s infinite linear;
-    border-radius: 14px;
-}
-
-@keyframes skel-shimmer {
-    to {
-        background-position: -200% 0;
-    }
 }
 
 /* ============ Toasts: global notifications ============ */
@@ -4200,16 +4160,6 @@ h1, h2, h3, h4, p {
     .rec-bar .rec-dot, .stage-dot {
         animation: none;
     }
-}
-
-.section-skeleton {
-    display: grid;
-    gap: 1rem
-}
-
-.section-skeleton .skel {
-    height: 6rem;
-    border-radius: var(--radius-sm)
 }
 
 .speaker-review { display:grid; grid-template-columns:minmax(0,3fr) minmax(0,2fr); gap:1.2rem; align-items:start }

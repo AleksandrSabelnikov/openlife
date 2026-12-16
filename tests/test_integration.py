@@ -75,7 +75,76 @@ def upload(client, auth, media, key=None, **headers):
     )
 
 
-def test_task_board_filters_and_workspace_version():
+def test_briefing_local_day_and_priorities(monkeypatch):
+    from datetime import UTC, datetime
+
+    from openlife import api_product
+
+    instant = datetime(2026, 3, 10, 23, 30, tzinfo=UTC)
+    monkeypatch.setattr(api_product, "now", lambda: instant)
+    client = TestClient(api.app)
+    auth, _ = account(client)
+    stranger, _ = account(client)
+    uid = UUID(client.get("/api/v1/settings/profile", headers=auth).json()["id"])
+    rid = uuid4()
+    today = instant.date() + timedelta(days=1)
+    with Session(engine()) as db, db.begin():
+        rec = Recording(
+            id=rid,
+            user_id=uid,
+            request_key=rid.hex,
+            sha256=rid.hex * 2,
+            size_bytes=1,
+            recorded_at=instant - timedelta(hours=6),
+            status="ready",
+            title="Планёрка",
+        )
+        db.add(rec)
+        db.flush()
+        db.add(default_workspace(rec))
+        db.add(Transcript(recording_id=rid, user_id=uid, language="ru", provider="fixture"))
+        db.flush()
+        for i, (state, offset, priority) in enumerate(
+            [
+                ("suggested", -3, "high"),
+                ("done", -2, "high"),
+                ("accepted", None, "high"),
+                ("accepted", 1, "normal"),
+                ("in_progress", 0, "normal"),
+                ("accepted", -1, "normal"),
+            ]
+        ):
+            sid = uuid4()
+            db.add(
+                TranscriptSegment(
+                    id=sid, user_id=uid, recording_id=rid, position=i, start=i, end=i + 1, text="Текст"
+                )
+            )
+            db.flush()
+            db.add(
+                Task(
+                    user_id=uid,
+                    segment_id=sid,
+                    status=state,
+                    priority=priority,
+                    description=str(i),
+                    deadline=today + timedelta(days=offset) if offset is not None else None,
+                )
+            )
+    path = "/api/v2/briefing?tz=Europe/Moscow"
+    morning = client.get(path, headers=auth).json()
+    assert morning["today"] == "2026-03-11" and morning["day"] == "2026-03-10"
+    assert morning["conversations"] == 1 and morning["more"]
+    assert [r["start"] for r in morning["reminders"]] == [5, 4, 3]
+    other = client.get(path, headers=stranger).json()
+    assert not other["reminders"] and not other["conversations"]
+    evening = client.get("/api/v2/briefing?tz=UTC", headers=auth).json()
+    assert evening["day"] == evening["today"] == "2026-03-10"
+    assert [r["start"] for r in evening["reminders"]] == [5, 4, 2]
+    assert client.get("/api/v2/briefing?tz=Invalid/Zone", headers=auth).status_code == 422
+
+
+def test_task_board_filters_and_workspace_version(monkeypatch):
     client = TestClient(api.app)
     auth, _ = account(client)
     stranger, _ = account(client)
@@ -138,6 +207,58 @@ def test_task_board_filters_and_workspace_version():
         ("decision", "stated"),
     ]
     assert all(item["start"] == 2 and item["quote"] == "Печать" for item in feed["highlights"])
+    with Session(engine()) as session, session.begin():
+        session.add(
+            Insight(
+                user_id=owner,
+                segment_id=sid,
+                kind="open_question",
+                family="semantic",
+                observed_at=now(),
+                value="Какой тираж?",
+                polarity="stated",
+                fingerprint=uuid4().hex,
+            )
+        )
+    params = {"date": day, "digest": True}
+    assert client.get("/api/v2/day", params=params, headers=stranger).json()["digest"] == []
+    digest = client.get("/api/v2/day", params=params, headers=auth).json()
+    assert not digest["ai_allowed"]
+    items = {item["kind"]: item for item in digest["digest"]}
+    assert len(digest["digest"]) == 3
+    assert items["question"]["label"] == "Какой тираж?"
+    assert items["task"]["assignee"] == "Анна"
+    assert items["decision"]["label"] == "stated"
+    from openlife import daily_focus
+    from openlife.config import settings
+    from openlife.llm import ProviderEvent
+
+    async def rank(system, payload):
+        assert all(set(item) == {"id", "status", "text"} for item in payload["items"])
+        yield ProviderEvent(kind="delta", text='{"ids":[1,1]}')
+
+    with monkeypatch.context() as patch:
+        patch.setattr(settings(), "llm_mode", "external")
+        patch.setattr(daily_focus, "completions", rank)
+        focus = f"/api/v2/day/focus?date={day}"
+        consent(client, auth)
+        assert client.post(focus, headers=auth).status_code == 403
+        scope = client.get("/api/v2/chat/config", headers=auth).json()["external_consent_scope"]
+        client.put("/api/v2/chat/consent", headers=auth, json={"scope": scope, "accepted": True})
+        assert client.post(focus, headers=auth).json() == {"ids": [items["task"]["id"]]}
+
+        async def unknown_item(system, payload):
+            yield ProviderEvent(kind="delta", text='{"ids":[0]}')
+
+        patch.setattr(daily_focus, "completions", unknown_item)
+        assert client.post(focus, headers=auth).status_code == 502
+
+        async def revoke_during_request(system, payload):
+            client.put("/api/v2/chat/consent", headers=auth, json={"scope": scope, "accepted": False})
+            yield ProviderEvent(kind="delta", text='{"ids":[1]}')
+
+        patch.setattr(daily_focus, "completions", revoke_during_request)
+        assert client.post(focus, headers=auth).status_code == 403
     path = "/api/v2/meetings/tasks"
     assert client.get(path, headers=stranger).json() == []
     assert client.get(path, headers=auth, params={"q": "%"}).json() == []
@@ -218,6 +339,7 @@ def test_lifecycle_and_tenant_boundaries(tmp_path, monkeypatch, caplog):
     from openlife.scheduler import delete_objects
 
     monkeypatch.setattr(pipeline, "asr_provider", ASRStub)
+    monkeypatch.setattr(pipeline.settings(), "embedding_model", EmbeddingStub.name)
     monkeypatch.setattr(pipeline, "embedding_provider", EmbeddingStub)
     monkeypatch.setattr(api, "embedding_provider", EmbeddingStub)
     client = TestClient(api.app)

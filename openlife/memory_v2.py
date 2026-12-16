@@ -4,6 +4,7 @@ from uuid import UUID
 
 from sqlalchemy import and_, func, literal_column, select
 
+from .config import settings
 from .intelligence import fingerprint, opposition_key, words
 from .models import Event, Memory, Recording, Task, Transcript, TranscriptSegment
 from .models_gateway import embedding_provider, reranking_provider, vectors
@@ -21,6 +22,36 @@ STOP = set(
 
 def terms(text):
     return list(dict.fromkeys(word for word in words(text) if len(word) > 2 and word not in STOP))[:20]
+
+
+# Local concept expansion for frequent meeting vocabulary, even without embeddings.
+CONCEPTS = (
+    ("срок", "дедлайн", "deadline"),
+    ("стоимост", "цен", "бюджет", "расход", "затрат"),
+    ("платёж", "платеж", "оплат", "заплат", "перечисл"),
+    ("клиент", "заказчик"),
+    ("поставщик", "подрядчик", "исполнител"),
+    ("встреч", "созвон", "совещан", "планёрк", "планерк"),
+    ("запуск", "релиз", "выпуск", "выкат", "опубликов"),
+    ("перенос", "перенес", "перенёс", "отлож", "сдвин", "изменил", "заменил", "отменил"),
+    ("поручен", "задач", "задани"),
+    ("решили", "договорил", "согласовал", "утвердил"),
+    ("отправ", "пришл", "перешл", "вышл", "направл"),
+    ("письм", "почт", "email"),
+    ("проблем", "риск", "блокер", "препятств"),
+    ("афиш", "плакат", "постер"),
+)
+
+
+def concepts(tokens):
+    return {group for group in CONCEPTS if any(word.startswith(group) for word in tokens)}
+
+
+def search_terms(tokens):
+    expressions = [word[:5] + ":*" if re.fullmatch("[а-яё]{5,}", word) else word for word in tokens]
+    return list(
+        dict.fromkeys(expressions + [stem + ":*" for group in sorted(concepts(tokens)) for stem in group])
+    )
 
 
 def source(segment):
@@ -53,11 +84,23 @@ def period(stmt, col, since=None, until=None):
 
 
 def hybrid(
-    session, user, query, *, since=None, until=None, limit=8, original_only=False, dense=True, recording=None
+    session,
+    user,
+    query,
+    *,
+    since=None,
+    until=None,
+    limit=8,
+    original_only=False,
+    dense=True,
+    recording=None,
+    scope=None,
 ):
     if since and until and since >= until:
         raise ValueError("invalid_time_range")
     base = period(joined(Memory, user), Memory.observed_at, since, until)
+    if scope is not None:
+        base = base.where(TranscriptSegment.recording_id.in_(scope))
     if recording is not None:
         base = base.where(TranscriptSegment.recording_id == recording)
     if original_only:
@@ -66,6 +109,7 @@ def hybrid(
         return []
     candidates = {}
     scores = {}
+    semantic = set()
 
     def rank(rows):
         for index, (memory, segment) in enumerate(rows, 1):
@@ -82,7 +126,9 @@ def hybrid(
             if original_only
             else func.to_tsvector(cfg, func.concat(Memory.summary, " ", TranscriptSegment.text))
         )
-        search = func.to_tsquery(cfg, " | ".join(tokens))
+        # Match Russian inflections in confirmed excerpts even without an embedding provider.
+        expressions = search_terms(tokens) if original_only else tokens
+        search = func.to_tsquery(cfg, " | ".join(expressions))
         rank(
             session.execute(
                 base.where(document.bool_op("@@")(search))
@@ -90,7 +136,8 @@ def hybrid(
                 .limit(limit * 5)
             )
         )
-    if dense and can_process(session, user):
+    local = settings().embedding_provider == "local"
+    if (dense or local) and can_process(session, user):
         try:
             provider = embedding_provider()
             query_vector = vectors(provider, [query])[0]
@@ -98,13 +145,14 @@ def hybrid(
             pass
         else:
             distance = Memory.embedding.cosine_distance(query_vector)
-            rank(
-                session.execute(
-                    base.where(Memory.embedding_model == provider.name, distance <= 0.70)
-                    .order_by(distance, Memory.id)
-                    .limit(limit * 5)
-                )
-            )
+            neighbours = session.execute(
+                base.add_columns(distance)
+                .where(Memory.embedding_model == provider.name, distance <= 0.70)
+                .order_by(distance, Memory.id)
+                .limit(limit * 5)
+            ).all()
+            semantic.update(m.id for m, _, d in neighbours if d <= (0.42 if local else 0.25))
+            rank((m, s) for m, s, _ in neighbours)
     seen = set()
     found = []
     for key in sorted(scores, key=lambda key: (-scores[key], str(key))):
@@ -121,9 +169,10 @@ def hybrid(
                 "observed_at": memory.observed_at,
                 "source": source(segment),
                 "rank_score": scores[key],
+                **({"semantic": True} if original_only and key in semantic else {}),
             }
         )
-    if len(found) > 1:
+    if dense and len(found) > 1:
         reranker = reranking_provider()
         if reranker is not None:
             try:
@@ -181,7 +230,7 @@ def conversation(session, user, record_id: UUID, *, max_segments=500):
     if not rec or not item:
         return None
     names = {
-        row.label: row.display_name
+        row.label: row.display_name or ("Возможно, вы" if row.owner_hint else None)
         for row in session.scalars(
             select(Speaker).where(Speaker.recording_id == record_id, Speaker.user_id == user)
         )

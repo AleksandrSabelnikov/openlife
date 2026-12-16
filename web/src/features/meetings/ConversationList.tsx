@@ -67,7 +67,7 @@ function Results({token, title, date, favorites, preview, empty}: Props) {
                 if (row.id !== c.id) return [row]
                 return favorites && !bookmarked ? [] : [{...row, bookmarked}]
             }))}/>)}
-        {loading && <SectionSkeleton/>}
+        {loading && <SectionSkeleton layout="conversations" count={cursor ? 2 : preview ? 4 : 6}/>}
         {failed && <ErrorState title="Не удалось открыть разговоры" onRetry={() => retry(n => n + 1)}/>}
         {!failed && !loading && rows && (more
             ? <button className="conversation-next" onClick={() => {

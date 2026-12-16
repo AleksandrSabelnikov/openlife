@@ -1,5 +1,6 @@
 import {useEffect, useState} from 'react'
-import {v2, json, fmtBytes, type AdminUser} from '../../api'
+import {SectionSkeleton} from '../../motion/Skeleton'
+import {v2, json, request, fmtBytes, type AdminUser, type Privacy} from '../../api'
 
 const labels: Record<string, string> = {
     transcription_seconds_monthly: 'Распознавание', protocol_generations_monthly: 'Протоколы',
@@ -25,18 +26,47 @@ function Counters({u}: { u: Usage }) {
 }
 
 export function FreeUsage({token}: { token: string }) {
-    type Consent = { provider: string; allowed: boolean; auto_protocol: boolean; external_consent_scope: string | null }
+    type Consent = { provider: string; models?: string[]; allowed: boolean; auto_protocol: boolean; external_consent_scope: string | null }
     const [consent, setConsent] = useState<Consent>()
+    const [privacy, setPrivacy] = useState<Privacy>()
+    const [revision, reload] = useState(0)
+    const [consentError, setConsentError] = useState('')
     const [u, set] = useState<Usage>(), [err, fail] = useState(''), [busy, wait] = useState(false)
     useEffect(() => {
         const c = new AbortController();
-        void v2<Consent>(token, '/chat/config', {signal: c.signal}).then(setConsent).catch(() => {
-        });
+        setConsent(undefined)
+        setConsentError('')
+        void Promise.all([
+            v2<Consent>(token, '/chat/config', {signal: c.signal}),
+            request<Privacy>('/settings/privacy', token, {signal: c.signal}),
+        ]).then(([config, policy]) => {
+            if (c.signal.aborted) return
+            setConsent(config)
+            setPrivacy(policy)
+        }).catch(() => {
+            if (!c.signal.aborted) setConsentError('Не удалось загрузить настройки AI')
+        })
         return () => c.abort()
-    }, [token])
+    }, [token, revision])
+
+    async function allowProcessing() {
+        if (!privacy || busy) return
+        wait(true)
+        setConsentError('')
+        try {
+            setPrivacy(await request<Privacy>('/settings/consent', token, json('PUT', {
+                accepted: true, policy_version: privacy.policy_version,
+            })))
+        } catch {
+            setConsentError('Не удалось разрешить обработку записей — обновите настройки')
+        } finally {
+            wait(false)
+        }
+    }
 
     async function changeConsent(autoProtocol?: boolean) {
-        if (!consent?.external_consent_scope) return;
+        if (!consent?.external_consent_scope || busy || !privacy?.accepted) return;
+        setConsentError('')
         wait(true);
         try {
             setConsent(await v2<Consent>(token, '/chat/consent', json('PUT', {
@@ -44,8 +74,12 @@ export function FreeUsage({token}: { token: string }) {
                 scope: consent.external_consent_scope,
                 auto_protocol: autoProtocol
             })))
-        } catch {
-            fail('Не удалось изменить согласие на обработку AI')
+        } catch (error) {
+            const reason = error instanceof Error ? error.message : ''
+            if (reason === 'processing_consent_required' || reason === 'consent_version_mismatch') {
+                setConsent(undefined)
+                setConsentError('Настройки обработки изменились — обновите их и подтвердите выбор заново')
+            } else setConsentError('Не удалось сохранить настройки AI — попробуйте ещё раз')
         } finally {
             wait(false)
         }
@@ -77,14 +111,27 @@ export function FreeUsage({token}: { token: string }) {
         }
     }
 
-    return <section className="setting"><h3>Использование</h3>{u &&
+    return <section className="setting"><h3>Использование</h3>
+        {!u && !err && <SectionSkeleton layout="summary" count={1}/>}
+        {u &&
         <p>{u.mode === 'community' ? 'Community · самостоятельная установка' : 'Cloud Free · бесплатный план'}</p>}
         {u?.mode === 'cloud' && <Counters u={u}/>}
         {consent?.external_consent_scope && <>
+            {!!consent.models?.length && <p className="muted small">Модели для вопросов по памяти: {consent.models.join(', ')}</p>}
+            <p className="muted small">При уточнении ответа модель получит до двух предыдущих вопросов из этого диалога и выбранные фрагменты подтверждённых реплик</p>
+            {!privacy?.accepted ? <>
+                <p>Сначала разрешите обработку записей в OpenLife</p>
+                <p className="muted small">Сервер будет обрабатывать и хранить аудио в течение {privacy?.retention_days} дней
+                    {' '}— передачу фрагментов модели AI вы разрешите отдельно</p>
+                <button className="solid" disabled={busy} onClick={() => void allowProcessing()}>
+                    Разрешить обработку записей
+                </button>
+            </> : <>
             <p>
                 <button disabled={busy}
                         onClick={() => void changeConsent()}>{consent.allowed ? 'Отозвать согласие на использование AI' : 'Разрешить передачу выбранных фрагментов модели AI'}</button>
             </p>
+            {consent.allowed && <>
             <label className="consent-check">
                 <input type="checkbox" checked={consent.auto_protocol} disabled={busy}
                        onChange={e => void changeConsent(e.target.checked)}/>
@@ -92,7 +139,13 @@ export function FreeUsage({token}: { token: string }) {
             </label>
             <p className="muted small">Согласие на передачу стенограмм новых записей настроенной модели AI — можно
                 отключить в любой момент</p>
+            </>}
+            </>}
         </>}
+        {consentError && <div>
+            <p role="alert">{consentError}</p>
+            <button disabled={busy} onClick={() => reload(n => n + 1)}>Обновить настройки</button>
+        </div>}
         <button disabled={busy} onClick={() => void download()}>Скачать мои данные</button>
         {err && <p role="alert">{err}</p>}</section>
 }

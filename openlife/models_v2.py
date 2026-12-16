@@ -10,6 +10,7 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     Index,
     Integer,
+    LargeBinary,
     String,
     Text,
     UniqueConstraint,
@@ -39,6 +40,14 @@ def recording_fk():
     )
 
 
+class VoiceProfile(Base):
+    __tablename__ = "voice_profiles"
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    model: Mapped[str] = mapped_column(String(64))
+    signature: Mapped[bytes] = mapped_column(LargeBinary)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
 class Speaker(Base):
     __tablename__ = "speakers"
     __table_args__ = (recording_fk(),)
@@ -46,6 +55,7 @@ class Speaker(Base):
     user_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
     label: Mapped[str] = mapped_column(String(80), primary_key=True)
     display_name: Mapped[str | None] = mapped_column(String(80))
+    owner_hint: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
 
 
 class SpeakerTurn(Base):

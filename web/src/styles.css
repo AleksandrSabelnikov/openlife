@@ -318,33 +318,6 @@ h1, h2, h3, h4, p {
     color: var(--faint);
 }
 
-.skeleton {
-    position: relative;
-    overflow: hidden;
-    background: var(--fill);
-    border-radius: var(--radius-sm);
-    color: transparent !important;
-    pointer-events: none;
-    user-select: none;
-}
-
-.skeleton::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--ink) 6%, transparent), transparent);
-    animation: shimmer 1.4s infinite;
-}
-
-@keyframes shimmer {
-    from {
-        transform: translateX(-100%);
-    }
-    to {
-        transform: translateX(100%);
-    }
-}
-
 @keyframes fade-up {
     from {
         opacity: 0;
@@ -895,9 +868,7 @@ h1, h2, h3, h4, p {
     }
 
     .app-main .topbar {
-        background: color-mix(in srgb, var(--bg) 70%, transparent);
-        backdrop-filter: blur(18px);
-        -webkit-backdrop-filter: blur(18px);
+        background: var(--bg);
         border-bottom: 1px solid transparent;
     }
 
@@ -1391,6 +1362,40 @@ h1, h2, h3, h4, p {
     max-width: 1160px;
 }
 
+.app-main:has(.workspace-content) .topbar-grid {
+    min-height: 62px;
+}
+
+.content.workspace-content {
+    align-items: flex-start;
+    padding-inline: clamp(16px, 3vw, 48px);
+    padding-top: clamp(3rem, 6vh, 4rem);
+}
+
+.workspace-content > .wide {
+    max-width: 70rem;
+}
+
+.workspace-content .page-intro {
+    position: relative;
+    margin-top: 0;
+    text-align: left;
+}
+
+.workspace-content .page-intro > .kicker {
+    position: absolute;
+    bottom: calc(100% + .5rem);
+    left: 0;
+}
+
+.workspace-content :is(.page-intro, .conv-detail-head) h1 {
+    margin: 0 0 .6rem;
+    font-size: clamp(1.7rem, 3vw, 2.7rem);
+    line-height: 1.06;
+    letter-spacing: -.05em;
+    overflow-wrap: anywhere;
+}
+
 .page-intro {
     margin-top: clamp(1rem, 4vh, 3rem);
 }
@@ -1829,14 +1834,6 @@ h1, h2, h3, h4, p {
 }
 
 /* ============ Home and conversation archive ============ */
-.dash-intro {
-    margin-top: clamp(.8rem, 3vh, 2rem);
-}
-
-.dash-intro h1 {
-    font-size: clamp(1.6rem, 3vw, 2.1rem);
-}
-
 .stat-row {
     display: flex;
     flex-wrap: wrap;
@@ -2063,19 +2060,6 @@ h1, h2, h3, h4, p {
     font-weight: 600;
 }
 
-.skel {
-    background: linear-gradient(90deg, var(--fill) 25%, var(--fill-hover) 50%, var(--fill) 75%);
-    background-size: 200% 100%;
-    animation: skel-shimmer 1.3s infinite linear;
-    border-radius: 14px;
-}
-
-@keyframes skel-shimmer {
-    to {
-        background-position: -200% 0;
-    }
-}
-
 /* ============ Toasts: global notifications ============ */
 /* One stack, docked at the top center of the screen, above every layer
    including modals and the mobile drawer. Same 12px gutter as the content
@@ -2298,8 +2282,7 @@ h1, h2, h3, h4, p {
 }
 
 /* ============ Upload wizard (meetings intake, merged 09.12.2026) ============ */
-.meeting-wizard { width: min(100%, 34rem); margin-inline: auto; }
-.meeting-wizard .page-intro { text-align: center; }
+.meeting-wizard { width: min(100%, 34rem); }
 @media (prefers-reduced-motion: no-preference) {
     .meeting-wizard .wiz-slide { animation: wiz-slide-in .22s ease-out both; }
     @keyframes wiz-slide-in {
@@ -2307,7 +2290,6 @@ h1, h2, h3, h4, p {
         to { opacity: 1; transform: translateY(0); }
     }
 }
-.meeting-wizard .wiz-steps { justify-content: center; }
 .meeting-wizard .step-number {
     display: inline-grid; place-items: center; width: 1.65rem; height: 1.65rem;
     border: 1px solid var(--border); border-radius: 50%;
@@ -2900,7 +2882,6 @@ h1, h2, h3, h4, p {
     color: var(--muted);
 }
 .player-marks time { color: var(--brand); font-family: var(--font-mono); }
-.player .moment-link { font-size: .8rem; color: var(--brand); }
 @media (max-width: 500px) {
     .player { padding: .85rem; }
     .player .speed-btn { padding-inline: .4rem; min-height: 40px; }
@@ -4202,24 +4183,13 @@ h1, h2, h3, h4, p {
     }
 }
 
-.section-skeleton {
-    display: grid;
-    gap: 1rem
-}
-
-.section-skeleton .skel {
-    height: 6rem;
-    border-radius: var(--radius-sm)
-}
-
 .speaker-review { display:grid; grid-template-columns:minmax(0,3fr) minmax(0,2fr); gap:1.2rem; align-items:start }
 .speaker-review-footer { grid-column:1/-1 }
 .speaker-line {display:grid;grid-template-columns: minmax(0,1fr) auto; align-items:center;gap:.7rem;padding:.5rem 0}
 @media (max-width:700px){.speaker-review,.speaker-line{grid-template-columns:minmax(0,1fr)}}
 
 /* Recording room */
-.record-room { max-width: 38rem; margin-inline:auto; }
-.record-room .page-intro { text-align:center; }
+.record-room { max-width: 38rem; }
 .record-room .recorder-card { padding:clamp(1rem,3vw,1.8rem); }
 .record-room .rec-top { padding-bottom:.85rem; border-bottom:1px solid var(--border); }
 .record-room .rec-stage {
@@ -4245,17 +4215,16 @@ h1, h2, h3, h4, p {
 .record-room .rec-wave-lg { height:5rem; }
 .record-room [data-state=idle] .rec-wave-lg { display:none; }
 .record-room .rec-footnote { border-top:1px solid var(--border); padding-top:1rem;text-align:center;font-size:.81rem; }
-.settings-page { max-width:62rem; margin-inline:auto; }
+.settings-page { max-width:62rem; }
 .settings-page .settings-stack { grid-template-columns:clamp(10rem,19vw,14rem) minmax(0,1fr); align-items:start; gap:clamp(1rem,3vw,2rem); }
 .settings-nav { display:grid; gap:.2rem; padding:.4rem; background:var(--fill-hover); border-radius:1rem; position:sticky; top:.5rem; }
 .settings-nav button { width:100%; text-align:start;justify-content:flex-start;min-height:40px;border:0;background:transparent;color:var(--muted);padding:.5rem .85rem;font-size:.88rem; }
 .settings-body {min-width:0;}
 .welcome-card { margin:auto; padding:0; width:min(44rem, calc(100% - 2rem)); max-height:90dvh; overflow:auto; border:0; border-radius:16px; background:#fff; color:#171717; color-scheme:light; }
 .welcome-card::backdrop { background:rgba(15,15,18,.5); backdrop-filter:blur(4px); }
-.welcome-cover { height:8rem; display:grid; align-content:center; justify-items:center; gap:.45rem; }
-.welcome-wave { width:72%; color:#000; }
+.welcome-cover { padding-top:1.55rem; display:grid; justify-items:center; gap:.4rem; }
+.welcome-wave { display:block; width:86%; height:clamp(4rem, 14vw, 6.25rem); }
 .welcome-card .welcome-close { position:absolute; top:.5rem; right:.5rem; width:32px; min-height:32px; padding:0; display:grid; place-items:center; border-radius:50%; color:#222; background:#f3f3f3; }
-.welcome-wave svg { display:block; width:100%; height:2rem; mask-image:linear-gradient(to right,transparent,#000 9%,#000 91%,transparent); }
 .welcome-cover span { font-size:1.85rem; font-weight:650; letter-spacing:-.05em; }
 .welcome-copy { padding:1.15rem clamp(1rem,4vw,1.65rem); }
 .welcome-copy h2 { font-size:1.4rem; letter-spacing:-.04em; color:#171717; }
@@ -4270,6 +4239,12 @@ h1, h2, h3, h4, p {
 }
 .settings-nav button[aria-pressed=true] { background:var(--ink);color:var(--surface); }
 .settings-group { display:grid;gap:.9rem; }
+.voice-profile { min-width:0; scroll-margin-block:5rem 1rem; }
+.voice-profile blockquote { margin:1rem 0; padding-left:1rem; border-left:2px solid var(--line); line-height:1.55; }
+.voice-profile audio { display:block; width:100%; margin:.9rem 0; }
+.voice-profile .line-actions { flex-wrap:wrap; margin-top:.85rem; }
+.voice-live { display:flex; align-items:center; gap:1rem; font-variant-numeric:tabular-nums; }
+.voice-live canvas { flex:1; min-width:0; height:76px; }
 .settings-group input:not([type=checkbox]), .settings-group select { max-width:100%; min-width:0; }
 /* Conversation controls */
 .conversation-ui { --control-edge: var(--border); }

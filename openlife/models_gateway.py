@@ -87,6 +87,10 @@ def vectors(provider: EmbeddingProvider, texts: list[str]) -> list[list[float]]:
 
 @lru_cache
 def embedding_provider() -> EmbeddingProvider:
+    if settings().embedding_provider == "local":
+        from .local_search import LocalSearch
+
+        return LocalSearch(settings().search_dir)
     return Compatible()
 
 

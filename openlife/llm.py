@@ -9,7 +9,7 @@ from typing import Literal
 import httpx
 from pydantic import BaseModel, Field, ValidationError
 
-from .config import settings
+from .config import settings, valid_provider_base
 
 
 class ProviderError(Exception):
@@ -28,14 +28,7 @@ def endpoint(base: str, route: str) -> tuple[httpx.URL, dict, dict]:
     """
     try:
         url = httpx.URL(base)
-        if (
-            not url.host
-            or url.userinfo
-            or url.query
-            or url.fragment
-            or url.path.rstrip("/") != "/v1"
-            or url.scheme not in {"http", "https"}
-        ):
+        if not valid_provider_base(url):
             raise ProviderError("invalid_provider_endpoint")
         host = url.host
         port = url.port or 443
@@ -59,7 +52,7 @@ def endpoint(base: str, route: str) -> tuple[httpx.URL, dict, dict]:
         ip = str(sorted(addresses, key=lambda addr: (addr.version, int(addr)))[0])
         authority = f"[{host}]" if ":" in host else host
         return (
-            url.copy_with(host=ip, path=f"/v1/{route}"),
+            url.copy_with(host=ip, path=f"{url.path.rstrip('/')}/{route}"),
             {"Host": authority if port == 443 else f"{authority}:{port}"},
             {"sni_hostname": host},
         )
@@ -67,11 +60,13 @@ def endpoint(base: str, route: str) -> tuple[httpx.URL, dict, dict]:
         raise ProviderError("invalid_provider_endpoint") from None
 
 
-def authorization() -> dict:
+def authorization(*, for_llm: bool = False) -> dict:
     cfg = settings()
     try:
         key = (
-            Path(cfg.compatible_key_file).read_text().strip()
+            cfg.llm_key.get_secret_value()
+            if for_llm and cfg.llm_key
+            else Path(cfg.compatible_key_file).read_text().strip()
             if cfg.compatible_key_file
             else cfg.compatible_key.get_secret_value()
             if cfg.compatible_key
@@ -138,7 +133,7 @@ async def bounded_lines(resp: httpx.Response) -> AsyncIterator[str]:
 
 
 async def completions(
-    system: str, payload: dict, *, output_budget: int | None = None
+    system: str, payload: dict, *, output_budget: int | None = None, model: str | None = None
 ) -> AsyncIterator[ProviderEvent]:
     from .free import token_counts
 
@@ -147,9 +142,11 @@ async def completions(
     cfg = settings()
     if cfg.llm_mode == "off":
         raise ProviderError("llm_disabled")
+    if model is not None and model not in cfg.available_chat_models:
+        raise ProviderError("model_unavailable")
     base = cfg.llm_url or cfg.compatible_url
     body = {
-        "model": cfg.llm_model,
+        "model": model or cfg.llm_model,
         "stream": True,
         "stream_options": {"include_usage": True},
         "temperature": 0,
@@ -161,11 +158,12 @@ async def completions(
         ],
     }
     started = False
+    last_usage = None
     try:
         async with asyncio.timeout(cfg.llm_timeout_seconds):
             for attempt in range(cfg.llm_retries + 1):
                 url, headers, extensions = await asyncio.to_thread(endpoint, base, "chat/completions")
-                headers.update(authorization())
+                headers.update(authorization(for_llm=True))
                 headers["Accept-Encoding"] = "identity"
                 async with httpx.AsyncClient(
                     timeout=httpx.Timeout(cfg.llm_timeout_seconds, connect=5),
@@ -192,6 +190,10 @@ async def completions(
                                     for event in decode_chunk(line):
                                         started = True
                                         if event.usage:
+                                            # Groq can repeat the same totals in the final usage-only chunk.
+                                            if event.usage == last_usage:
+                                                continue
+                                            last_usage = event.usage
                                             if counts is not None:
                                                 counts.update(
                                                     prompt_tokens=initial.get("prompt_tokens", 0)

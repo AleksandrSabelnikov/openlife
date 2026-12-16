@@ -4,6 +4,8 @@ OpenLife's Apache-2.0 license does not relicense third-party software, media, fo
 
 | Material | Origin and terms |
 |---|---|
+| Calendar import | [ical.js 2.2.1, original source](https://registry.npmjs.org/ical.js/-/ical.js-2.2.1.tgz), Philipp Kewisch and contributors, [Mozilla Public License 2.0](https://www.mozilla.org/MPL/2.0/). The web client bundles the parser without source modifications. |
+| Optional local search | [paraphrase-multilingual-MiniLM-L12-v2](https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2/tree/e8f8c211226b894fcb81acc59f3b34ba3efd5f42), Apache-2.0 per upstream model card. The tokenizer and quantized ONNX weights are downloaded separately by the operator. [ONNX Runtime](https://github.com/microsoft/onnxruntime) (MIT), [Tokenizers](https://github.com/huggingface/tokenizers) (Apache-2.0). |
 | GitHub mark | [Octicons](https://github.com/primer/octicons), MIT, copyright 2026 GitHub Inc. License included in `web/src/features/entry/github.svg`. |
 | Interface fonts | Inter, JetBrains Mono, Manrope, [Geist](https://github.com/vercel/geist-font) and [Oswald](https://github.com/googlefonts/OswaldFont) via Fontsource: SIL Open Font License 1.1. The license texts are in `web/public/fonts/`. |
 | Telephone video and poster | MART PRODUCTION, Pexels. Attribution, source URL, license URL and edits: `web/public/video/rotary-call-source.txt`. Not Apache-licensed footage. |

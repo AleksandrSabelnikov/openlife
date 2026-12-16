@@ -28,6 +28,13 @@ async function fixture(page: Page) {
     '/v1/auth/logout-all': {status:'logged_out'},
     '/v2/devices': [], '/v2/notifications': {items:[], unread:0},
     '/v2/stats/conversations': {count:125, audio_seconds: 98520},
+    '/v2/briefing': {
+      hour:9,day:'2026-03-09',today:'2026-03-10',tomorrow:'2026-03-11',conversations:4,decisions:2,
+      reminders:[
+        {id:'a',recording_id:id,title:'Планёрка',description:'Согласовать макеты афиши',deadline:'2026-03-10',start:42,priority:'high'},
+        {id:'b',recording_id:id,title:'Открытие выставки',description:'Передать материалы в печать',assignee:'Анна',deadline:'2026-03-11',start:81,priority:'normal'},
+      ],
+    },
     '/v2/conversations': [
       {...record, id:'exhibition', recorded_at:'2026-03-13T11:30:00Z', title:'Открытие выставки', speakers:2, tasks:3, duration_seconds:1265, bookmarked:true},
       {...record, id:'design', recorded_at:'2026-03-12T08:15:00Z', title:'Обсуждение макетов', speakers:3, tasks:2, duration_seconds:2330},
@@ -71,6 +78,254 @@ async function fixture(page: Page) {
   })
   return calls
 }
+
+test('мой день сохраняет дату, фильтрует поручения и открывает исходную реплику', async ({page}) => {
+  await fixture(page)
+  await page.setViewportSize({width:320,height:680})
+  await page.route('**/api/v2/day?*', route => {
+    const params = new URL(route.request().url()).searchParams
+    const filled = params.get('date') === '2026-03-10' && params.get('highlights') === 'true' && params.has('tz')
+    return route.fulfill({json:{
+      conversations:filled ? [record] : [], stats:{audio_seconds:8, tasks_confirmed:0, tasks_suggested:1},
+      highlights:filled ? [
+        {id:'a', recording_id:id, kind:'decision', status:'decision', start:2, label:'Срок согласован', quote},
+        {id:'b', recording_id:id, kind:'task', status:'suggested', start:2, label:'Отправить план', quote},
+      ] : [],
+    }})
+  })
+  await page.goto(origin+'/app/day?date=2026-03-10')
+  await expect(page.getByText('Срок согласован')).toBeVisible()
+  await page.getByRole('button',{name:'Предыдущий день'}).click()
+  await expect(page.getByText('За этот день нет записей')).toBeVisible()
+  await page.goBack()
+  await page.getByRole('button',{name:'Поручения',exact:true}).click()
+  await expect(page.getByText('Срок согласован')).toHaveCount(0)
+  await expect(page.getByText('Отправить план',{exact:true})).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+  await page.getByRole('link',{name:/0:02/}).click()
+  await expect(page.locator('.transcript-line.current')).toContainText(quote)
+})
+
+test('карточка участника ограничивает поиск, диалог можно продолжить или начать заново',async ({page})=>{
+  await fixture(page)
+  await page.setViewportSize({width:390,height:844})
+  const key='a'.repeat(64)
+  const thread='0e4b7dea-0b53-4a09-8875-c9e7afd3ddf2'
+  const claim={text:quote,source:{recording_id:id,segment_id:'s',start:3,quote}}
+  await page.route('**/api/v2/connections/people*',route=>route.fulfill({json:route.request().url().includes('?key=')?
+    {records:[{id,title:'План команды',date}],tasks:[],points:[{recording_id:id,text:quote,start:3,tags:['decision']}]}
+    :[{id:key,name:'Анна Иванова',count:1,latest:date}]}))
+  await page.route('**/api/v2/chat/history?*',route=>route.fulfill({json:[{
+    id:'entry',created_at:date,question:'Кто отправит план?',thread_id:thread,context:{connection:key},
+    claims:[claim],kind:'grounded',
+  }]}))
+  const bodies:Record<string,unknown>[]=[]
+  await page.route('**/api/v2/chat',route=>{
+    bodies.push(route.request().postDataJSON())
+    return route.fulfill({contentType:'text/event-stream',body:`event: answer\ndata: ${JSON.stringify({kind:'grounded',claims:[claim]})}\n\n`})
+  })
+  await page.goto(origin+'/app/people')
+  await page.getByRole('button',{name:/Анна Иванова/}).click()
+  await expect(page.getByRole('link',{name:/Решили отправить/})).toHaveAttribute('href',`/app/conversations/${id}?tab=transcript&t=3`)
+  await page.getByText('Спросить по этим разговорам').click()
+  const field=page.getByLabel('Вопрос по разговорам')
+  await field.fill('Что решили?')
+  await field.press('Enter')
+  await expect(page.locator('.ask-quote')).toContainText(quote)
+  expect(bodies[0].connection).toBe(key)
+  await page.getByRole('button',{name:'История',exact:true}).click()
+  await page.locator('.ask-history summary').click()
+  await page.getByText('Продолжить диалог').click()
+  await field.fill('А когда?')
+  await field.press('Enter')
+  await expect(page.locator('.ask-quote')).toHaveCount(2)
+  expect(bodies[1]).toMatchObject({connection:key,thread_id:thread,previous_questions:['Кто отправит план?']})
+  await page.getByText('Новый чат').click()
+  await expect(page.locator('.ask-quote')).toHaveCount(0)
+  await expect(page.getByText('Выбранные разговоры')).toHaveCount(0)
+})
+
+test('общая тема связывает цитаты и переносит в чат черновик с периодом', async ({page}) => {
+  const calls = await fixture(page)
+  await page.setViewportSize({width:320,height:740})
+  await page.route('**/api/v2/day?*',route => route.fulfill({json:{
+    conversations:[record,{...record,id:'previous',recorded_at:'2026-03-09T12:00:00Z'}],
+    stats:{audio_seconds:16,tasks_confirmed:0},digest:[],themes:[{word:'выставка',count:2}],
+    threads:{выставка:[
+      {recording_id:'previous',segment_id:'a',kind:'open_question',quote:'Когда выставка?',start:3},
+      {recording_id:id,segment_id:'b',kind:'decision',quote:'Решили открыть выставку в мае.',start:6},
+    ]},
+  }}))
+  await page.goto(origin+'/app/day?date=2026-03-10&view=digest&period=week')
+  await page.getByRole('button',{name:/выставка 2/}).click()
+  await expect(page.locator('.topic-thread a')).toHaveCount(2)
+  await expect(page.locator('.topic-thread a').first()).toContainText('Вопрос · Когда выставка?')
+  await expect(page.locator('.topic-thread a').last()).toHaveAttribute('href',`/app/conversations/${id}?tab=transcript&t=6`)
+  await page.getByRole('button',{name:'Спросить по теме'}).click()
+  await expect(page.getByLabel('Вопрос по разговорам')).toHaveValue('Что обсуждали по теме «выставка»?')
+  await expect(page.getByLabel('Период поиска')).toHaveValue('2026-03-10:week')
+  expect(calls).not.toContain('/v2/chat')
+  expect(decodeURI(page.url())).not.toContain('выставка')
+})
+
+test('итоги дня отделяют предложения от поручений и запрашивают AI только по кнопке', async ({page,context}) => {
+  await fixture(page)
+  await context.grantPermissions(['clipboard-write','clipboard-read'])
+  let requests = 0
+  await page.route('**/api/v2/day?*', route => route.fulfill({json:{
+    conversations:[record], stats:{audio_seconds:8,tasks_confirmed:1,tasks_suggested:1}, ai_allowed:true,
+    digest:[
+      {id:'a',recording_id:id,kind:'task',status:'accepted',assignee:'Анна',deadline:'2026-03-13',start:2,label:'Отправить план',quote},
+      {id:'b',recording_id:id,kind:'task',status:'suggested',start:2,label:'Обсудить сроки',quote},
+      {id:'c',recording_id:id,kind:'question',status:'open_question',start:2,label:'Какой тираж?',quote},
+    ],
+  }}))
+  await page.route('**/api/v2/day/focus?*', route => {
+    requests++
+    return route.fulfill({json:{ids:['c']}})
+  })
+  await page.goto(origin+'/app/day?date=2026-03-10')
+  await page.getByRole('button',{name:'Итоги дня'}).click()
+  await expect(page.locator('.day-digest section').filter({hasText:'На рассмотрении'})).toContainText('Обсудить сроки')
+  await expect(page.getByText('Принято · Анна · до 13.03.2026')).toBeVisible()
+  await page.getByRole('button',{name:'Скопировать итоги'}).click()
+  await expect(page.getByText('Скопировано')).toBeVisible()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('Какой тираж? · План команды · 0:02')
+  expect(requests).toBe(0)
+  await page.getByRole('button',{name:'Выделить главное с AI'}).click()
+  await expect(page.locator('.day-digest section').first()).toContainText('Какой тираж?')
+  expect(requests).toBe(1)
+})
+
+test('приветствие, обзор пятницы и новые записи не требуют совпадений в репликах', async ({page}) => {
+  const calls = await fixture(page)
+  await page.clock.setFixedTime(new Date(2026, 2, 15, 12))
+  await page.route('**/api/v2/day?*', route => {
+    expect(new URL(route.request().url()).searchParams.get('date')).toBe('2026-03-13')
+    return route.fulfill({json:{conversations:[{...record, recorded_at:'2026-03-13T10:00:00Z'}],stats:{tasks_confirmed:2}}})
+  })
+  await page.goto(origin+'/app/ask')
+  const field = page.getByLabel('Вопрос по разговорам')
+  for (const [question, answer] of [['привет','Привет!'], ['что было в пятницу','13 марта'], ['так друже что нового','Открытие выставки']]) {
+    await field.fill(question)
+    await field.press('Enter')
+    await expect(page.locator('.ask-turn').last().locator('.ask-reply')).toContainText(answer)
+  }
+  await expect(page.getByRole('link',{name:'Открыть итоги дня'})).toHaveAttribute('href','/app/day?date=2026-03-13&view=digest')
+  expect(calls).not.toContain('/v2/chat')
+})
+
+test('открытые обещания видны до первой записи дня, чат учитывает местный понедельник без AI',async ({page}) => {
+  const calls = await fixture(page)
+  await page.setViewportSize({width:320,height:680})
+  await page.clock.setFixedTime(new Date(2026,2,15,12))
+  const plan = {truncated:false,items:[{recording_id:id,segment_id:'x',task_id:'t',version:7,start:15,observed_at:date,
+    text:'Я отправлю афишу до среды.',status:'suggested',title:'Выставка',deadline:null}]}
+  let done = false
+  await page.route(`**/api/v2/meetings/${id}/changes`,route => {
+    const body = route.request().postDataJSON()
+    expect(body).toMatchObject({op:'task',version:plan.items[0].version,data:{id:'t'}})
+    if (body.data.patch.status === 'accepted') {
+      plan.items[0].status = 'accepted'
+      plan.items[0].version++
+    } else if (body.data.patch.status === 'done') done = true
+    return route.fulfill({json:{}})
+  })
+  await page.route('**/api/v2/day?*',route => {
+    expect(new URL(route.request().url()).searchParams.get('plan')).toBe('true')
+    return route.fulfill({json:{conversations:[],stats:{},plan:done ? {items:[]} : plan}})
+  })
+  await page.goto(origin+'/app/day')
+  await expect(page.getByRole('link',{name:/Я отправлю афишу/})).toHaveAttribute('href',`/app/conversations/${id}?tab=transcript&t=15`)
+  await page.getByRole('button',{name:'Принять',exact:true}).click()
+  await expect(page.getByRole('button',{name:'Выполнено'})).toBeVisible()
+  await page.route('**/api/v2/memory/commitments?*',route => {
+    const params = new URL(route.request().url()).searchParams
+    expect(params.get('since')).toBe(new Date(2026,2,9).toISOString())
+    expect(params.get('until')).toBe(new Date(2026,2,16).toISOString())
+    return route.fulfill({json:plan})
+  })
+  await page.goto(origin+'/app/ask')
+  await page.getByLabel('Вопрос по разговорам').fill('Что я обещал сделать на этой неделе?')
+  await page.getByLabel('Вопрос по разговорам').press('Enter')
+  await expect(page.locator('.ask-reply')).toContainText('Я отправлю афишу до среды')
+  expect(calls).not.toContain('/v2/chat')
+  await page.goto(origin+'/app/day')
+  await page.getByRole('button',{name:'Выполнено'}).click()
+  await expect.poll(() => done).toBe(true)
+  await expect(page.getByRole('heading',{name:'За этот день нет записей'})).toBeVisible()
+  await expect(page.locator('.day-promises')).toHaveCount(0)
+})
+
+test('история показывает цитаты и вставляет вопрос без повторного запроса к модели',async ({page}) => {
+  const calls = await fixture(page)
+  const question = 'Когда отправить план?'
+  await page.route('**/api/v2/chat/history?*',route => route.fulfill({json:[{
+    id:'h',question,created_at:date,claims:[{text:quote,source:{recording_id:id,start:2}}],
+  }]}))
+  await page.goto(origin+'/app/ask')
+  await page.getByRole('button',{name:'История',exact:true}).click()
+  const dialog = page.getByRole('dialog',{name:'История поиска по памяти'})
+  await dialog.locator('summary').click()
+  await expect(dialog.getByRole('link')).toHaveAttribute('href',`/app/conversations/${id}?tab=transcript&t=2`)
+  await dialog.getByRole('button',{name:'Вставить вопрос'}).click()
+  await expect(page.getByLabel('Вопрос по разговорам')).toHaveValue(question)
+  expect(calls).not.toContain('/v2/chat')
+})
+
+test('поиск по памяти учитывает локальный день и открывает нужную запись', async ({page}) => {
+  await fixture(page)
+  await page.setViewportSize({width:320,height:680})
+  const queries: Record<string,unknown>[] = []
+  let release!: () => void
+  const pending = new Promise<void>(resolve => { release = resolve })
+  await page.route('**/api/v2/chat/config', route => route.fulfill({json:{allowed:true,models:['primary','second-model']}}))
+  await page.route('**/api/v2/chat', async route => {
+    expect(route.request().headers().accept).toBe('text/event-stream')
+    queries.push(route.request().postDataJSON())
+    await pending
+    const claims = [
+      {text:'Обсудили план.',title:'Планёрка',recorded_at:date,source:{recording_id:'other',segment_id:'x',start:2}},
+      {text:quote,title:record.title,recorded_at:date,source:{recording_id:id,segment_id:'row',start:2}},
+    ]
+    const events = claims.map(c => `event: citation\ndata: ${JSON.stringify(c)}\n\n`)
+    const answer = route.request().postDataJSON().mode === 'llm' ? 'План отправят в пятницу' : undefined
+    events.push(`event: answer\ndata: ${JSON.stringify({kind:'grounded',claims,answer})}\n\n`)
+    return route.fulfill({contentType:'text/event-stream',body:events.join('')})
+  })
+  await page.goto(origin+'/app/ask?date=2026-03-10')
+  await page.getByLabel('Вопрос по разговорам').fill('Что решили по плану?')
+  await page.getByRole('button',{name:'Задать вопрос'}).click()
+  await expect(page.getByRole('status',{name:'Подбираем ответ'})).toBeVisible()
+  await expect(page.getByText('Что решили по плану?')).toBeVisible()
+  await expect(page.getByLabel('Вопрос по разговорам')).toHaveValue('')
+  release()
+  await expect(page.locator('.ask-quote')).toHaveCount(2)
+  await expect(page.locator('.ask-quote').last()).toContainText(quote)
+  const bounds = await page.evaluate(() => ({
+    since:new Date(2026,2,10).toISOString(), until:new Date(2026,2,11).toISOString(),
+  }))
+  expect(queries[0]).toMatchObject({mode:'extractive',...bounds})
+  expect(queries[0]).not.toHaveProperty('model')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+  await page.getByLabel('Период поиска').selectOption('all')
+  await page.getByRole('button',{name:'Модель: Без AI'}).click()
+  await page.getByRole('button',{name:'second-model'}).click()
+  await page.getByLabel('Вопрос по разговорам').fill('Когда отправить план?')
+  await page.getByLabel('Вопрос по разговорам').press('Enter')
+  await expect.poll(() => queries.length).toBe(2)
+  expect(queries[1].mode).toBe('llm')
+  expect(queries[1].model).toBe('second-model')
+  expect(queries[1]).not.toHaveProperty('since')
+  await expect(page.locator('.ask-quote')).toHaveCount(4)
+  await expect(page.locator('.ask-reply p')).toContainText('План отправят в пятницу')
+  await page.getByLabel('Вопрос по разговорам').fill('А кто именно?')
+  await page.getByLabel('Вопрос по разговорам').press('Enter')
+  await expect(page.locator('.ask-quote')).toHaveCount(6)
+  expect(queries[2].previous_questions).toEqual(['Когда отправить план?'])
+  await page.getByRole('link',{name:/План команды/}).last().click()
+  await expect(page.locator('.transcript-line.current')).toContainText(quote)
+})
 
 test('заметки к файлу работают на телефоне без API и сохраняют время в TXT', async ({page}) => {
   const requests: string[] = []
@@ -122,9 +377,6 @@ test('поиск с клавиатуры открывает нужную сек�
   await expect(page.locator('audio').first()).toHaveJSProperty('currentTime',2)
   await page.getByRole('slider',{name:'Позиция воспроизведения'}).press('ArrowRight')
   await expect(page.locator('audio').first()).toHaveJSProperty('currentTime',3)
-  await page.evaluate(() => Object.defineProperty(navigator,'clipboard',{value:undefined}))
-  await page.getByRole('button',{name:'Ссылка на момент'}).click()
-  await expect(page.getByLabel('Ссылка на момент')).toHaveValue(`${origin}/app/conversations/${id}?tab=transcript&t=3`)
 })
 
 test('задачи на телефоне: смена статуса, фильтр и переход к источнику', async ({page}) => {
@@ -195,9 +447,12 @@ for (const width of [390, 1280]) {
     await page.goto(origin+'/app')
     await expect(page.getByText('Записей за последние 30 дней: 125', {exact:false})).toBeVisible()
     expect(calls.filter(s => s === '/v2/stats/conversations')).toHaveLength(1)
-    await expect(page.getByRole('link',{name:'Открытие выставки'})).toBeVisible()
+    await expect(page.getByRole('link',{name:'Открытие выставки',exact:true})).toBeVisible()
     expect(calls.filter(s => s === '/v2/conversations')).toHaveLength(1)
     await expect(page.getByText('27 ч 22 мин аудио')).toBeVisible()
+    await expect(page.getByRole('heading',{name:'Доброе утро, Алексей'})).toBeVisible()
+    await expect(page.getByRole('link',{name:/Вчера · 4 разговора · 2 решения/})).toHaveAttribute('href','/app/day?date=2026-03-09&view=digest')
+    await expect(page.getByRole('link',{name:/Сегодня Согласовать макеты афиши/})).toHaveAttribute('href',`/app/conversations/${id}?tab=transcript&t=42`)
     await inspect('home')
     await page.getByRole('button',{name:'В избранное: План команды'}).click()
     await expect(page.getByRole('button',{name:'Убрать из избранного: План команды'})).toBeVisible()

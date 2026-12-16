@@ -1,8 +1,6 @@
 import {useEffect, useRef, useState} from 'react'
-import {ArrowRight, ArrowUpRight, AudioLines, Check, ChevronDown, ChevronLeft, ChevronRight, Download, FileText, Menu, MessagesSquare, Pause, Pencil, Play, Users, X} from 'lucide-react'
-import {navigate} from '../../router'
-import {useAccess} from './useAccess'
-import './landing.css'
+import {ArrowRight, AudioLines, Check, ChevronDown, ChevronLeft, ChevronRight, Menu, Pause, Play, X} from 'lucide-react'
+import {MeetingExample, moments, useInitialSection} from './ExamplePage'
 import {AudioNotebook} from './AudioNotebook'
 import {ProductTour, QuickStart} from './ProductTour'
 import githubMark from './github.svg'
@@ -11,95 +9,6 @@ import {destinations, drawSignal, ease} from '../../soundText'
 import './story.css'
 import '@fontsource-variable/geist'
 import '@fontsource-variable/oswald'
-
-const moments = [
-    {time: '00:12', speaker: 'Аня', quote: 'Давайте откроем выставку в субботу, 18 мая, в полдень', label: 'Решение', text: 'Открытие выставки — 18 мая в 12:00'},
-    {time: '01:24', speaker: 'Миша', quote: 'Я подготовлю афишу и отправлю её в печать до среды', label: 'Поручение', text: 'Миша отправит афишу в печать до среды'},
-    {time: '02:36', speaker: 'Аня', quote: 'А кто встретит гостей у входа? Давайте решим завтра', label: 'Открытый вопрос', text: 'Кто встретит гостей у входа?'},
-]
-
-function MeetingExample({jump}: {jump?: {index:number}}) {
-    const [transcript, setTranscript] = useState(false)
-    const [active, setActive] = useState<number>()
-    const [notes, setNotes] = useState(() => moments.map(m => m.text))
-    const [draft, setDraft] = useState<string[]>()
-    const sheet = useRef<HTMLElement>(null)
-
-    useEffect(() => {
-        if (!jump) return
-        setActive(jump.index)
-        setTranscript(true)
-        const row = sheet.current?.querySelectorAll<HTMLButtonElement>('.sample-row button')[jump.index]
-        row?.focus({preventScroll:true})
-        row?.scrollIntoView({block:'center'})
-    }, [jump])
-
-    function download() {
-        const content = moments.map((m, i) => `${m.label} · ${m.time}\n${notes[i]}\n${m.speaker}: «${m.quote}»`)
-        const file = new Blob(['\uFEFFОткрытие выставки — пример OpenLife\n\n', content.join('\n\n')], {type:'text/plain;charset=utf-8'})
-        const link = document.createElement('a')
-        link.download = 'OpenLife — Открытие выставки.txt'
-        link.href = URL.createObjectURL(file)
-        link.click()
-        setTimeout(() => URL.revokeObjectURL(link.href), 1000)
-    }
-
-    return <section ref={sheet} className="sample-sheet" id="example" aria-label="Пример встречи">
-        <div className="sample-top">
-            <div>
-                <span className="sample-tag"><span/> Пример встречи</span>
-                <h2>Открытие выставки</h2>
-            </div>
-            <span className="sample-meta"><Users size={16}/> Аня и Миша</span>
-        </div>
-        <div className="sample-switch" role="group" aria-label="Вид встречи">
-            <button aria-pressed={!transcript} onClick={() => setTranscript(false)}><FileText size={17}/>Протокол</button>
-            <button aria-pressed={transcript} onClick={() => setTranscript(true)}><MessagesSquare size={17}/>Расшифровка</button>
-        </div>
-        <div aria-live="polite">
-            {moments.map((moment, index) => <div key={moment.time}
-                className={'sample-row' + (active === index ? ' selected' : '')}>
-                <button aria-label={`${transcript ? 'Пункт протокола' : 'Исходная реплика'} ${moment.time}`}
-                    onClick={() => {setActive(index); setTranscript(!transcript)}}>{moment.time}</button>
-                <div>
-                    <strong>{transcript ? moment.speaker : moment.label}</strong>
-                    {draft && !transcript
-                        ? <textarea aria-label={moment.label} rows={2} maxLength={500} value={draft[index]}
-                            onChange={e => setDraft(draft.map((text, i) => i === index ? e.target.value : text))}/>
-                        : <p key={String(transcript)}>{transcript ? moment.quote : notes[index]}</p>}
-                </div>
-            </div>)}
-        </div>
-        <div className="sample-controls">
-            {draft ? <>
-                <button className="sample-primary" disabled={draft.some(text => !text.trim())}
-                    onClick={() => {setNotes(draft.map(text => text.trim())); setDraft(undefined); setTranscript(false)}}>
-                    <Check size={16}/>Применить
-                </button>
-                <button onClick={() => {setDraft(undefined); setTranscript(false)}}>Отменить</button>
-            </> : <>
-                <button className="sample-primary" onClick={() => {setTranscript(false); setDraft(notes)}}>
-                    <Pencil size={15}/>Изменить протокол
-                </button>
-                <button onClick={download}><Download size={16}/>Скачать TXT</button>
-            </>}
-        </div>
-        <p className="sample-hint">{draft ? 'Правки останутся в этой вкладке до перезагрузки — скачайте текст, чтобы сохранить их'
-            : `Нажмите на время, чтобы ${transcript ? 'вернуться к пункту протокола' : 'увидеть исходную реплику'}`}</p>
-    </section>
-}
-
-export function ExamplePage({signedIn}: {signedIn: boolean}) {
-    useInitialSection()
-    return <main className="public-site standalone-example">
-        <header className="site-header">
-            <a className="site-logo" href="/"><AudioLines size={30}/>OpenLife</a>
-            <a href={signedIn ? '/app' : '/'}>{signedIn ? 'В кабинет' : 'На главную'} <ArrowRight size={17}/></a>
-        </header>
-        <MeetingExample/>
-        <AudioNotebook/>
-    </main>
-}
 
 const highlights = ['Открытие — 18 мая','Афиша — до среды','Кто встретит гостей?']
 
@@ -198,7 +107,7 @@ function Scene({onJump}: {onJump:(index:number) => void}) {
                     if (location.hash !== '#example') history.pushState(null, '', '#example')
                     setPaused(true)
                     onJump(index)
-                }}><time key={index}>{moment.time}</time><ArrowUpRight size={13}/></a>
+                }}><time key={index}>{moment.time}</time></a>
             </div>
             <div className="scene-text" aria-live={autoplay ? 'off' : 'polite'}>
                 <p key={`${step}-${source}`}>{source
@@ -229,28 +138,7 @@ function Scene({onJump}: {onJump:(index:number) => void}) {
 
 const repository = 'https://github.com/NESHTAT/openlife'
 
-function useInitialSection() {
-    useEffect(() => {
-        const id = location.hash.slice(1)
-        if (!id) return
-        const section = document.getElementById(id)
-        if (!section?.closest('.public-site')) return
-        let cancelled = false
-        void document.fonts.ready.then(() => {
-            if (!cancelled && location.hash === `#${id}`) section.scrollIntoView({behavior:'instant'})
-        })
-        return () => { cancelled = true }
-    }, [])
-}
-
-export function Landing() {
-    const access = useAccess()
-    return <PublicSite access={access}/>
-}
-
-const demo = import.meta.env.MODE === 'demo'
-
-export function PublicSite({access}: {access?: ReturnType<typeof useAccess>}) {
+export function PublicSite() {
     useInitialSection()
     const site = useSiteMotion()
     const [jump, setJump] = useState<{index:number}>()
@@ -292,7 +180,6 @@ export function PublicSite({access}: {access?: ReturnType<typeof useAccess>}) {
                 <a className="mobile-repo" href={repository}><img src={githubMark} width="18" height="18" alt=""/>GitHub</a>
             </nav>
             <a href={repository}><img src={githubMark} width="18" height="18" alt=""/>GitHub</a>
-            {!demo && <button onClick={() => navigate('/login')}>Войти <ArrowRight size={17}/></button>}
             <button ref={menu} className="site-menu" aria-label="Меню сайта" aria-expanded={expanded} aria-controls="site-nav"
                 onClick={() => setExpanded(!expanded)}>{expanded ? <X size={20}/> : <Menu size={20}/>}</button>
         </header>
@@ -302,15 +189,10 @@ export function PublicSite({access}: {access?: ReturnType<typeof useAccess>}) {
                 <h1><span>Из разговора</span> <span>в протокол</span></h1>
                 <p>OpenLife расшифрует встречу, выделит решения и&nbsp;задачи — каждый пункт можно сверить с&nbsp;записью</p>
                 <div className="site-actions">
-                    {!demo && access?.registration && <button onClick={() => navigate('/register')}>Создать аккаунт <ArrowRight size={18}/></button>}
                     {example}
-                    {demo && <a href="#notebook">Открыть своё аудио <AudioLines size={17}/></a>}
-                    {!demo && access === null && <button onClick={() => location.reload()}>Повторить подключение</button>}
-                    {!demo && access?.registration === false && <a href="/contact">Как получить доступ <ArrowRight size={18}/></a>}
+                    <a href="#notebook">Открыть своё аудио <AudioLines size={17}/></a>
                 </div>
-                {demo && <small>Демо без регистрации · Аудио и заметки остаются в браузере</small>}
-                {!demo && access?.registration === false && <small>Регистрация на этом сервере закрыта</small>}
-                {!demo && access === null && <small role="status">Сервер недоступен — пример встречи работает без подключения</small>}
+                <small>Демо без регистрации · Аудио и заметки остаются в браузере</small>
                 </div>
                 <Scene onJump={index => setJump({index})}/>
             </section>
@@ -325,7 +207,7 @@ export function PublicSite({access}: {access?: ReturnType<typeof useAccess>}) {
                 <div><div className="site-index">02 / Аудиоблокнот</div>
                     <h2>Заметки <em>к записи</em></h2>
                     <p>Начните печатать заметку, и блокнот запомнит точную секунду записи</p>
-                    {demo && <p>Для автоматической расшифровки установите OpenLife на свой сервер и подключите модель</p>}
+                    <p>Для автоматической расшифровки установите OpenLife на свой сервер и подключите модель</p>
                 </div>
                 <AudioNotebook/>
             </div>
@@ -334,7 +216,10 @@ export function PublicSite({access}: {access?: ReturnType<typeof useAccess>}) {
             <section id="questions" className="site-questions">
                 <div><div className="site-index">05 / Справка</div><h2>Частые <em>вопросы</em></h2></div>
                 <div>
-                <details><summary>{demo ? 'Как получить протокол на своём сервере?' : 'Как получить первый протокол?'}<ChevronDown/></summary>
+                <details><summary>Как OpenLife запоминает разговоры?<ChevronDown/></summary>
+                    <p>Вы выбираете реплики для памяти и можете удалить их позже. Локальная модель на вашем сервере помогает находить похожие по смыслу фразы</p>
+                    <p>Календарь напомнит о следующей встрече, а в карточке человека или проекта можно сверить прошлые решения с записью</p></details>
+                <details><summary>Как получить протокол на своём сервере?<ChevronDown/></summary>
                     <p>Предупредите участников о записи, затем включите микрофон или прикрепите файл в кабинете</p>
                     <p>Выберите шаблон и разрешите обработку записи</p>
                     <p>Для автоматического протокола нужны настроенная модель и ваше согласие на передачу текста</p></details>
@@ -344,7 +229,7 @@ export function PublicSite({access}: {access?: ReturnType<typeof useAccess>}) {
                     <p>В демо запись и правки остаются в браузере</p>
                     <p>В полной версии сервер оператора хранит запись и передаёт аудио настроенному сервису распознавания</p>
                     <p>Срок хранения можно изменить в кабинете</p>
-                    {!demo && <p><a href="/privacy-policy">Подробнее об обработке данных</a></p>}</details>
+                </details>
                 <details><summary>Как установить OpenLife у себя?<ChevronDown/></summary>
                     <p>Установите OpenLife через Docker и подключите модели для расшифровки и протокола</p>
                     <p><a href={`${repository}#readme`}>Инструкция на GitHub</a></p></details>
@@ -354,14 +239,8 @@ export function PublicSite({access}: {access?: ReturnType<typeof useAccess>}) {
         <footer className="site-footer">
             <span><Check size={16}/>OpenLife · Apache 2.0</span>
             <a href="#questions">Вопросы</a>
-            {demo ? <>
-                <a href={`${repository}/blob/main/CONTRIBUTING.md`}>Разработка</a>
-                <a href={`${repository}/issues`}>Обратная связь</a>
-            </> : <>
-                <a href="/terms">Условия использования</a>
-                <a href="/privacy-policy">Конфиденциальность</a>
-                <a href="/contact">Контакты</a>
-            </>}
+            <a href={`${repository}/blob/main/CONTRIBUTING.md`}>Разработка</a>
+            <a href={`${repository}/issues`}>Обратная связь</a>
         </footer>
     </div>
 }

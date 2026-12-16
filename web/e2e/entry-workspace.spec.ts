@@ -2,8 +2,10 @@ import {test, expect} from '@playwright/test'
 import {readFile} from 'node:fs/promises'
 
 const origin = process.env.OPENLIFE_E2E_URL ?? 'http://127.0.0.1:8080'
+const publicSite = 'http://127.0.0.1:4176/'
 
 test('узкий экран показывает форму входа без загрузки фонового видео', async ({page}) => {
+  await page.route('**/api/v1/public/access', route => route.fulfill({json:{registration:true}}))
   await page.setViewportSize({width: 390, height: 844})
   const videos: string[] = []
   page.on('request', request => {
@@ -19,8 +21,7 @@ test('узкий экран показывает форму входа без з
 
 test('показ превращает реплику в решение, ставится на паузу и ведёт к точному таймкоду', async ({page}) => {
   await page.emulateMedia({reducedMotion:'no-preference'})
-  await page.route('**/api/v1/public/access', route => route.fulfill({json:{registration:true}}))
-  await page.goto(origin)
+  await page.goto(publicSite)
   const scene = page.getByRole('region',{name:'Фрагменты встречи'})
   await expect(scene).toContainText('Давайте откроем выставку')
   const clock = scene.locator('.scene-clock i')
@@ -44,8 +45,7 @@ test('показ превращает реплику в решение, став
 })
 
 test('обзор открывается по ссылке, листается клавишами и показывает команды установки', async ({page}) => {
-  await page.route('**/api/v1/public/access', route => route.fulfill({json:{registration:true}}))
-  await page.goto(origin+'/#tour')
+  await page.goto(publicSite+'#tour')
   const tour = page.getByRole('region',{name:'Обзор приложения'})
   await expect(tour.getByRole('heading')).toBeInViewport()
   await tour.getByRole('button',{name:'Итоги встречи'}).click()
@@ -72,8 +72,7 @@ test('обзор открывается по ссылке, листается к
 
 test('на телефоне можно сверить решение и открыть аудиоблокнот из меню', async ({page}) => {
   await page.setViewportSize({width:390,height:844})
-  await page.route('**/api/v1/public/access', route => route.fulfill({json:{registration:true}}))
-  await page.goto(origin)
+  await page.goto(publicSite)
   const scene = page.getByRole('region',{name:'Фрагменты встречи'})
   await scene.getByRole('button',{name:'Следующий фрагмент'}).click()
   await expect(scene).toContainText('Миша отправит афишу')
@@ -94,16 +93,16 @@ test('public example works on a narrow phone without accessing private APIs', as
     paths.push(new URL(route.request().url()).pathname)
     return route.fulfill({json: {registration: false, recovery: true, contact: 'help@example.org'}})
   })
-  await page.goto(origin)
-  await expect(page.getByText('Регистрация на этом сервере закрыта')).toBeVisible()
-  await expect(page.getByRole('button', {name:'Создать аккаунт'})).toHaveCount(0)
-  await page.getByRole('link', {name: 'Посмотреть пример'}).click()
+  await page.goto(origin+'/example')
   await page.getByRole('button', {name: 'Исходная реплика 01:24'}).click()
   await expect(page.locator('#example').getByText('Я подготовлю афишу', {exact:false})).toBeVisible()
   await page.getByRole('button', {name: 'Пункт протокола 01:24'}).click()
   await expect(page.locator('#example').getByText('Миша отправит афишу в печать до среды')).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-  expect(paths).toEqual(['/api/v1/public/access'])
+  expect(paths).toEqual([])
+  await page.goto(origin)
+  await expect(page.getByRole('heading', {name:'С возвращением!'})).toBeVisible()
+  await expect(page.getByText('Создать аккаунт')).toHaveCount(0)
   await page.getByRole('link', {name: 'Как получить доступ'}).click()
   await expect(page.getByRole('link', {name:'help@example.org'})).toHaveAttribute('href','mailto:help@example.org')
   await page.goto(origin+'/register')
@@ -112,10 +111,23 @@ test('public example works on a narrow phone without accessing private APIs', as
   await expect(page.getByRole('button', {name:'Забыли пароль?'})).toBeVisible()
 })
 
+test('после запуска сервера повторное подключение открывает локальную регистрацию', async ({page}) => {
+  let online = false
+  await page.route('**/api/v1/public/access', route => online
+    ? route.fulfill({json:{registration:true, local_accounts:true, recovery:false}})
+    : route.fulfill({status:503, json:{}}))
+  await page.goto(origin)
+  await expect(page.getByRole('alert')).toContainText('Нет связи с сервером')
+  await expect(page.locator('input')).toHaveCount(0)
+  online = true
+  await page.getByRole('button', {name:'Повторить подключение'}).click()
+  await expect(page.getByRole('heading', {name:'Создайте аккаунт'})).toBeVisible()
+  await expect(page.getByLabel('Логин', {exact:true})).toBeVisible()
+})
+
 test('the example stays usable when the API is offline', async ({page}) => {
   await page.route('**/api/**', route => route.abort())
-  await page.goto(origin)
-  await expect(page.getByRole('status')).toContainText('Сервер недоступен')
+  await page.goto(origin+'/example')
   await page.getByRole('button', {name:'Расшифровка'}).click()
   await expect(page.locator('#example').getByText('Давайте откроем выставку', {exact:false})).toBeVisible()
 })
@@ -140,6 +152,7 @@ test('example edits survive checking the transcript and export locally', async (
 test('expired session returns to login and removes the stale token', async ({page}) => {
   await page.addInitScript(() => localStorage.setItem('openlife.session', JSON.stringify({token:'expired'})))
   await page.route('**/api/**', route => route.fulfill({status:401, json:{detail:'authentication_required'}}))
+  await page.route('**/api/v1/public/access', route => route.fulfill({json:{registration:true}}))
   await page.goto(origin+'/app')
   await expect(page.getByLabel('Ваш e-mail', {exact:true})).toBeVisible()
   await expect(page).toHaveURL(origin+'/login')
@@ -156,7 +169,7 @@ test('logout in another tab closes the open workspace', async ({page, context}) 
   await other.goto(origin+'/app')
   await other.getByRole('button', {name:'Меню аккаунта'}).click()
   await other.getByRole('menuitem', {name:'Выйти'}).click()
-  await expect(page.getByRole('heading', {name:/Из разговора/})).toBeVisible()
+  await expect(page.getByRole('heading', {name:'С возвращением!'})).toBeVisible()
   await expect(page.getByRole('navigation', {name: 'Разделы'})).toHaveCount(0)
 })
 
@@ -171,10 +184,10 @@ test('Community ignores pending email recovery and registers with a username', a
     return route.fulfill({json:{access_token:'fixture'}})
   })
   await page.route('**/api/v1/settings/profile', route => route.fulfill({json:{onboarding:4}}))
-  await page.goto(origin+'/login')
+  await page.goto(origin)
+  await expect(page.getByRole('heading', {name:'Создайте аккаунт'})).toBeVisible()
   await expect(page.getByLabel('Логин', {exact:true})).toHaveValue('')
   await expect(page.getByText('Забыли пароль?')).toHaveCount(0)
-  await page.getByText('Создать аккаунт', {exact:true}).click()
   await page.getByLabel('Логин', {exact:true}).fill('local_user')
   await page.getByLabel('Пароль', {exact:true}).fill('fixture-password1')
   await page.getByRole('checkbox').check()
@@ -195,8 +208,8 @@ test('registration confirms the e-mail before opening the workspace', async ({pa
     onboarding = route.request().postDataJSON().step
     return route.fulfill({json: {onboarding}})
   })
-  await page.goto(origin)
-  await page.getByRole('button', {name: 'Создать аккаунт', exact: true}).click()
+  await page.goto(origin+'/login')
+  await page.getByText('Создать аккаунт', {exact:true}).click()
   await page.getByLabel('Ваш e-mail', {exact: true}).fill('test@example.org')
   await page.getByLabel('Пароль', {exact: true}).fill('fixture-password1')
   const signup = page.getByRole('button', {name: 'Зарегистрироваться'})
@@ -216,6 +229,7 @@ test('registration confirms the e-mail before opening the workspace', async ({pa
 })
 
 test('phone entry opens the devices workspace on the same origin and survives refresh', async ({page}) => {
+  await page.route('**/api/v1/public/access', route => route.fulfill({json:{registration:true}}))
   await page.route('**/api/v1/auth/login', route => route.fulfill({json: {access_token: 'fixture'}}))
   await page.route('**/api/v1/settings/profile', route => route.fulfill({json: {name: 'Тест', onboarding: 4}}))
   await page.goto(`${origin}/app/devices`)

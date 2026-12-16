@@ -1,7 +1,7 @@
 import {useEffect, useState} from 'react'
 import {fmtClock, fmtStamp, json, request, type Memory} from '../../api'
 import {navigate} from '../../router'
-import {EmptyState, ErrorState} from '../../motion/components'
+import {EmptyState, ErrorState, SectionSkeleton} from '../../motion/components'
 
 export function MemoryPage({token}: { token: string }) {
     const [rows, setRows] = useState<Memory[]>([])
@@ -72,6 +72,7 @@ export function MemoryPage({token}: { token: string }) {
                 <p className="muted">Наблюдения, извлечённые из ваших расшифровок — их можно поправить или удалить</p>
             </div>
             {err && <ErrorState title={err} onRetry={() => refresh(n => n + 1)}/>}
+            {!loaded && !err && <SectionSkeleton layout="memory"/>}
             {loaded && !err && (rows.length ? rows.map(m => (
                 <article key={m.id} className="mem-row">
                     <header>

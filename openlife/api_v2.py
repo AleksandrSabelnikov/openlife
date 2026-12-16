@@ -8,6 +8,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import AwareDatetime, BaseModel, Field
 from sqlalchemy import select
 
+from .agenda import router as agenda_router
 from .auth import DB, Owner
 from .avatar import TRANSITIONS, AvatarEvent, State, transition
 from .chat import ChatQuery, Result, allowed, auto_protocol_allowed, external_scope, run_chat, save_turn, sse
@@ -22,10 +23,13 @@ from .models import Bookmark, Recording, TranscriptSegment, now
 from .models_v2 import ChatConsent, Insight, InsightRevision, RemoteASRConsent, Speaker
 from .privacy import can_process, lock_user
 from .realtime import router as realtime_router
-from .remote_asr import MODEL, asr_url, consent_scope
+from .remote_asr import asr_model, asr_url, consent_scope
 from .schemas import SearchQuery
+from .voice import router as voice_router
 
 router = APIRouter(prefix="/api/v2")
+router.include_router(agenda_router)
+router.include_router(voice_router)
 router.include_router(meetings_router)
 router.include_router(devices_router)
 router.include_router(realtime_router)
@@ -60,7 +64,7 @@ def asr_config(user: Owner, session: DB):
         "enabled": bool(can_process(session, user) and grant and grant.scope == scope),
         "scope": scope,
         "host": asr_url(url).host,
-        "model": MODEL,
+        "model": asr_model(url),
     }
 
 
@@ -218,12 +222,61 @@ def search(body: SearchQuery, user: Owner, session: DB):
     return hybrid(session, user, body.query, since=body.since, until=body.until, limit=body.limit)
 
 
+@router.post("/chat/dictation")
+async def dictate(request: Request, user: Owner, session: DB):
+    """Short, explicitly requested transcription. No recording or transcript is retained."""
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+
+    import httpx
+
+    from . import free
+    from .audio import InvalidAudio, normalize
+    from .remote_asr import TailnetWhisper
+
+    scope = request.headers.get("x-dictation-scope")
+    initial = asr_config(user, session)
+    if not initial["enabled"] or not scope or scope != initial["scope"]:
+        raise HTTPException(403, "asr_consent_required")
+    session.rollback()
+    data = bytearray()
+    async for chunk in request.stream():
+        if len(data) + len(chunk) > 2_000_000:
+            raise HTTPException(413, "dictation_too_large")
+        data.extend(chunk)
+    with TemporaryDirectory() as tmp:
+        src = Path(tmp) / "source"
+        wav = Path(tmp) / "voice.wav"
+        src.write_bytes(data)
+        try:
+            await asyncio.to_thread(normalize, src, wav, 30)
+        except InvalidAudio:
+            raise HTTPException(422, "invalid_audio") from None
+        lock_user(session, user)
+        cfg = asr_config(user, session)
+        if not cfg["enabled"] or scope != cfg["scope"]:
+            raise HTTPException(403, "asr_consent_required")
+
+        def transcribe():
+            with free.ai_request(user):
+                provider = TailnetWhisper(settings().remote_asr_url, read_timeout=30)
+                _, parts = provider.transcribe(wav)
+                return " ".join(p.text.strip() for p in parts).strip()
+
+        try:
+            result = await asyncio.to_thread(transcribe)
+        except (ValueError, RuntimeError, OSError, httpx.HTTPError):
+            raise HTTPException(503, "dictation_failed") from None
+    return {"text": result[:500]}
+
+
 @router.get("/chat/config")
 def chat_config(user: Owner, session: DB):
     cfg = settings()
     scope = external_scope() if cfg.llm_mode == "external" else None
     return {
         "provider": cfg.llm_mode,
+        "models": cfg.available_chat_models,
         "external_consent_scope": scope,
         "allowed": cfg.llm_mode != "off" and allowed(session, user),
         "auto_protocol": auto_protocol_allowed(session, user),
@@ -320,6 +373,9 @@ async def chat(body: ChatQuery, user: Owner, request: Request):
                 yield sse("error", {"status": error.status_code, "detail": error.detail})
                 return
             result = task.result()
+            # Only stream citations after exact-text and ownership checks in run_chat.
+            for claim in result.claims:
+                yield sse("citation", claim)
             await asyncio.to_thread(save_turn, user, body, result)
             yield sse("answer", result)
             yield sse(

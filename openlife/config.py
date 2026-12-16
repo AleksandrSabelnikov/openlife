@@ -7,6 +7,14 @@ from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+def valid_provider_base(url: httpx.URL) -> bool:
+    if not url.host or url.userinfo or url.query or url.fragment:
+        return False
+    if url.path.rstrip("/") == "/v1":
+        return url.scheme in {"http", "https"}
+    return str(url).rstrip("/") == "https://api.groq.com/openai/v1"
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="OPENLIFE_", env_file=".env", extra="ignore", hide_input_in_errors=True
@@ -37,10 +45,12 @@ class Settings(BaseSettings):
     allow_registration: bool = True
     test_auth: bool = False  # Disposable test stacks only; never enable on a public server.
     remote_asr_url: str | None = None
+    groq_asr_key: SecretStr | None = None
     remote_asr_chunk_seconds: int = Field(90, ge=0, le=600)
     remote_asr_parallel_chunks: int = Field(2, ge=1, le=2)
     remote_asr_beam_size: int = Field(1, ge=1, le=5)
-    embedding_provider: Literal["compatible"] = "compatible"
+    embedding_provider: Literal["compatible", "local"] = "compatible"
+    search_dir: str = "/models/search"
     embedding_model: str = ""
     # Expected output dimension of the active provider. Used only to validate
     # provider vectors (openlife.models_gateway.vectors); the column is
@@ -49,7 +59,16 @@ class Settings(BaseSettings):
     embedding_dim: int = Field(384, ge=32, le=4096)
     compatible_url: str | None = None
     compatible_key: SecretStr | None = None
+    llm_key: SecretStr | None = None
     llm_model: str | None = None
+    chat_models: list[str] = Field(default_factory=list, max_length=12)
+
+    @property
+    def available_chat_models(self) -> list[str]:
+        if self.llm_mode == "off" or not self.llm_model:
+            return []
+        return list(dict.fromkeys([self.llm_model, *self.chat_models]))
+
     # Optional dedicated /v1 base for the LLM (defaults to compatible_url).
     llm_url: str | None = None
     reranking_model: str | None = None
@@ -92,19 +111,27 @@ class Settings(BaseSettings):
         if self.test_auth and httpx.URL(self.public_url).host not in {"localhost", "127.0.0.1", "::1"}:
             raise ValueError("OPENLIFE_TEST_AUTH is only for local disposable installations")
         if self.remote_asr_url:
-            from .remote_asr import asr_url
+            from .remote_asr import GROQ_URL, asr_url
 
             asr_url(self.remote_asr_url, self.private_provider_ips)
-        if self.embedding_model and not self.compatible_url:
+            if self.remote_asr_url == GROQ_URL and not self.groq_asr_key:
+                if (self.llm_url or "").rstrip("/") != "https://api.groq.com/openai/v1" or not self.llm_key:
+                    raise ValueError("Groq ASR requires a Groq key")
+        if self.embedding_provider == "local":
+            if self.embedding_model != "multilingual-minilm" or self.embedding_dim != 384:
+                raise ValueError("local search requires multilingual-minilm, dimension 384")
+        elif self.embedding_model and not self.compatible_url:
             raise ValueError("compatible embedding provider requires OPENLIFE_COMPATIBLE_URL")
         if self.llm_mode != "off" and not self.llm_model:
             raise ValueError("LLM requires a model")
+        if any(not m.strip() or m != m.strip() or len(m) > 256 for m in self.chat_models):
+            raise ValueError("Invalid chat model ID")
         if self.llm_mode == "external" and not (self.llm_url or self.compatible_url):
             raise ValueError("external LLM requires OPENLIFE_LLM_URL or OPENLIFE_COMPATIBLE_URL")
         if self.llm_url:
             url = httpx.URL(self.llm_url)
-            if url.scheme not in {"http", "https"} or url.path.rstrip("/") != "/v1":
-                raise ValueError("llm URL requires http(s) and /v1")
+            if not valid_provider_base(url):
+                raise ValueError("llm URL requires http(s) and /v1 or the Groq API base URL")
         if self.reranking_model and not self.compatible_url:
             raise ValueError("reranking requires OPENLIFE_COMPATIBLE_URL")
         if self.rerank_url:

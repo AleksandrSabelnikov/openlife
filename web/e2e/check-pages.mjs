@@ -41,6 +41,11 @@ try {
   await page.getByRole('button',{name:'Исходная реплика 01:24'}).click()
   await expect(page.locator('#example')).toContainText('Я подготовлю афишу')
   await expect(page.locator('input[type=email], input[type=password]')).toHaveCount(0)
+  for (const name of ['Люди и проекты','Спросить OpenLife']) {
+    await page.locator('#tour').getByRole('button',{name}).click()
+    await expect(page.locator('.tour-art img')).toHaveAttribute('alt',`OpenLife — ${name}`)
+    await page.locator('.tour-art img').evaluate(img=>img.decode())
+  }
 
   // One second of silent mono PCM at 8 kHz.
   const header = Buffer.from('52494646a43e000057415645666d74201000000001000100401f0000803e00000200100064617461803e0000','hex')

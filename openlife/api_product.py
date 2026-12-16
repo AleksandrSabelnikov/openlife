@@ -7,7 +7,7 @@ import secrets
 from collections import Counter
 from contextlib import suppress
 from datetime import date, datetime, time, timedelta
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
@@ -15,13 +15,17 @@ import httpx
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import AwareDatetime, BaseModel, Field
-from sqlalchemy import func, literal_column, select, update
+from sqlalchemy import case, delete, func, literal_column, select, update
 
+from .agenda import upcoming
 from .api_activity import owned_activity
 from .auth import DB, Owner
 from .config import settings
-from .llm import authorization, endpoint
-from .memory_v2 import hybrid, terms
+from .connections import directory, preparation
+from .extract import PROMISE_VERBS, promise_text
+from .llm import ProviderError, authorization, endpoint
+from .meetings.models import Meeting
+from .memory_v2 import INJECTION, hybrid, search_terms, terms
 from .models import (
     Bookmark,
     ChatTurn,
@@ -37,6 +41,8 @@ from .models import (
     now,
 )
 from .models_v2 import Insight, Speaker
+from .privacy import can_process, lock_user
+from .themes import recurring_themes
 
 router = APIRouter(prefix="/api/v2")
 IMPORTANT_KINDS = ("decision", "agreement", "deadline", "open_question")
@@ -50,6 +56,18 @@ def tz_bounds(day: date, tz_name: str) -> tuple[datetime, datetime]:
         raise HTTPException(422, "invalid_timezone") from None
     start = datetime.combine(day, time.min, tzinfo=zone)
     return start, start + timedelta(days=1)
+
+
+Period = Literal["day", "week", "month"]
+
+
+def period_bounds(day: date, tz_name: str, period: Period):
+    start, stop = tz_bounds(day, tz_name)
+    if period == "week":
+        start -= timedelta(days=start.weekday())
+    elif period == "month":
+        start = start.replace(day=1)
+    return start, stop
 
 
 def owned_record(session, user, recording_id) -> Recording:
@@ -125,7 +143,7 @@ def conversation_row(
     }
 
 
-def day_highlights(session, user, ids):
+def day_highlights(session, user, ids, *, digest=False):
     """Keep the original turn beside each claim, including turns after midnight."""
     seg = TranscriptSegment
     result = []
@@ -136,7 +154,8 @@ def day_highlights(session, user, ids):
             .where(model.user_id == user, seg.user_id == user, seg.recording_id.in_(ids))
         )
         if model is Insight:
-            rows = rows.where(Insight.kind.in_(("decision", "agreement")), Insight.polarity == "stated")
+            decisions = Insight.kind.in_(("decision", "agreement")) & (Insight.polarity == "stated")
+            rows = rows.where(decisions | (Insight.kind == "open_question") if digest else decisions)
         else:
             rows = rows.where(Task.status.in_(("accepted", "in_progress", "suggested", "done")))
         ranked = rows.with_only_columns(
@@ -147,15 +166,93 @@ def day_highlights(session, user, ids):
             func.left(label, 600).label("label"),
             func.left(seg.text, 800).label("quote"),
             (Task.status if model is Task else Insight.kind).label("status"),
+            *([Task.assignee, Task.deadline] if digest and model is Task else []),
             func.row_number()
             .over(partition_by=seg.recording_id, order_by=(seg.position, model.id))
             .label("rank"),
         ).subquery()
-        for row in session.execute(
-            select(ranked).where(ranked.c.rank <= 3).order_by(ranked.c.rank)
-        ).mappings():
-            result.append({"kind": kind, **{key: value for key, value in row.items() if key != "rank"}})
+        query = select(ranked).order_by(ranked.c.rank, ranked.c.recording_id)
+        query = query.limit(101) if digest else query.where(ranked.c.rank <= 3)
+        for row in session.execute(query).mappings():
+            item = {key: value for key, value in row.items() if key != "rank"}
+            item["kind"] = "question" if row["status"] == "open_question" else kind
+            result.append(item)
     return result
+
+
+@router.get("/memory/commitments")
+def commitments(
+    user: Owner,
+    session: DB,
+    since: AwareDatetime | None = None,
+    until: AwareDatetime | None = None,
+    limit: int = Query(20, ge=1, le=50),
+):
+    """Dates refer to when the promise was spoken, never an inferred deadline."""
+    if since and until and since >= until:
+        raise HTTPException(422, "invalid_time_range")
+    if not can_process(session, user):
+        return {"items": [], "truncated": False}
+    seg = TranscriptSegment
+    query = (
+        select(
+            seg.id,
+            seg.recording_id,
+            seg.start,
+            seg.text,
+            Memory.observed_at,
+            Recording.title,
+            Meeting.version,
+            Task.id.label("task_id"),
+            Task.description,
+            Task.assignee,
+            Task.status,
+            Task.deadline,
+        )
+        .select_from(Memory)
+        .join(seg, seg.id == Memory.segment_id)
+        .join(Recording, Recording.id == seg.recording_id)
+        .outerjoin(Meeting, (Meeting.recording_id == Recording.id) & (Meeting.user_id == user))
+        .outerjoin(Task, (Task.segment_id == seg.id) & (Task.user_id == user))
+        .where(
+            Memory.user_id == user,
+            Memory.evidence == "asr_excerpt",
+            seg.user_id == user,
+            Recording.user_id == user,
+            Recording.status == "ready",
+            seg.tsv.bool_op("@@")(
+                func.to_tsquery(literal_column("'simple'::regconfig"), " | ".join(PROMISE_VERBS))
+            ),
+            Task.status.is_(None) | Task.status.in_(("accepted", "in_progress", "suggested")),
+        )
+        .order_by(Task.deadline.asc().nulls_last(), Memory.observed_at.desc(), seg.id)
+    )
+    if since:
+        query = query.where(Memory.observed_at >= since)
+    if until:
+        query = query.where(Memory.observed_at < until)
+    items = []
+    for row in session.execute(query.execution_options(yield_per=100)):
+        text = promise_text(row.text)
+        if not text or row.assignee or INJECTION.search(row.text):
+            continue
+        if len(items) == limit:
+            return {"items": items, "truncated": True}
+        items.append(
+            {
+                "segment_id": row.id,
+                "recording_id": row.recording_id,
+                "start": row.start,
+                "title": row.title or "Разговор",
+                "observed_at": row.observed_at,
+                "version": row.version,
+                "task_id": row.task_id if row.description == text else None,
+                "text": text,
+                "status": row.status or "suggested",
+                "deadline": row.deadline,
+            }
+        )
+    return {"items": items, "truncated": False}
 
 
 @router.get("/day")
@@ -165,8 +262,11 @@ def day(
     date_value: Annotated[date, Query(alias="date")],
     tz: str = "UTC",
     highlights: bool = False,
+    digest: bool = False,
+    period: Period = "day",
+    plan: bool = False,
 ):
-    start, stop = tz_bounds(date_value, tz)
+    start, stop = period_bounds(date_value, tz, period)
     stmt = select(Recording).where(
         Recording.user_id == user, Recording.recorded_at >= start, Recording.recorded_at < stop
     )
@@ -221,6 +321,9 @@ def day(
     return {
         "date": date_value.isoformat(),
         "timezone": tz,
+        **({"plan": commitments(user, session, until=stop, limit=5)} if plan else {}),
+        **(day_digest(session, user, ids) if digest else {}),
+        **(recurring_themes(session, user, ids) if digest and period != "day" else {}),
         **({"highlights": day_highlights(session, user, ids) if ids else []} if highlights else {}),
         "stats": {
             "conversations": len(records),
@@ -241,6 +344,176 @@ def day(
             )
             for r in records
         ],
+    }
+
+
+def day_digest(session, user, ids):
+    from .chat import allowed
+
+    points = day_highlights(session, user, ids, digest=True) if ids else []
+    counts = Counter()
+    items = []
+    for point in points:
+        group = "tasks" if point["kind"] == "task" else "insights"
+        counts[group] += 1
+        if counts[group] <= 100:
+            items.append(point)
+    return {
+        "digest": items,
+        "truncated": len(points) > len(items),
+        "ai_allowed": settings().llm_mode != "off" and allowed(session, user),
+    }
+
+
+@router.post("/day/focus")
+async def day_focus(
+    user: Owner, date_value: Annotated[date, Query(alias="date")], tz: str = "UTC", period: Period = "day"
+):
+    from sqlalchemy.orm import Session
+
+    from .daily_focus import select_focus
+    from .db import engine
+
+    start, stop = period_bounds(date_value, tz, period)
+
+    def snapshot():
+        with Session(engine()) as session:
+            ids = session.scalars(
+                select(Recording.id).where(
+                    Recording.user_id == user, Recording.recorded_at >= start, Recording.recorded_at < stop
+                )
+            ).all()
+            data = day_digest(session, user, ids)
+            if not data["ai_allowed"]:
+                raise HTTPException(403, "ai_not_allowed")
+            return data["digest"]
+
+    points = await asyncio.to_thread(snapshot)
+    selected = await select_focus(user, points)
+    if points != await asyncio.to_thread(snapshot):
+        raise HTTPException(409, "day_changed")
+    return {"ids": selected}
+
+
+@router.get("/connections/{kind}")
+def connections(kind: Literal["people", "projects"], user: Owner, session: DB, key: str | None = None):
+    groups = directory(session, user)
+    if key:
+        group = groups.get(key)
+        if not group or group["kind"] != kind:
+            raise HTTPException(404, "not_found")
+        return preparation(session, user, group)
+    return sorted(
+        [
+            dict(
+                id=g["id"],
+                name=g["name"],
+                organization=g["organization"],
+                count=len(g["records"]),
+                latest=max(r["date"] for r in g["records"].values()),
+            )
+            for g in groups.values()
+            if g["kind"] == kind
+        ],
+        key=lambda g: g["latest"],
+        reverse=True,
+    )
+
+
+@router.get("/briefing")
+def briefing(user: Owner, session: DB, tz: str = "UTC"):
+    """Local calendar summary and at most three actionable reminders, without a model call."""
+    try:
+        local = now().astimezone(ZoneInfo(tz))
+    except (ValueError, KeyError):
+        raise HTTPException(422, "invalid_timezone") from None
+    today = local.date()
+    tomorrow = today + timedelta(days=1)
+    day = today - timedelta(days=1) if local.hour < 12 else today
+    start, stop = tz_bounds(day, tz)
+    scope = (
+        Recording.user_id == user,
+        Recording.status == "ready",
+        Recording.recorded_at >= start,
+        Recording.recorded_at < min(stop, local),
+    )
+    count = session.scalar(select(func.count()).select_from(Recording).where(*scope))
+    decisions = session.scalar(
+        select(func.count())
+        .select_from(Insight)
+        .join(TranscriptSegment, TranscriptSegment.id == Insight.segment_id)
+        .join(Recording, Recording.id == TranscriptSegment.recording_id)
+        .where(
+            *scope,
+            TranscriptSegment.user_id == user,
+            Insight.user_id == user,
+            Insight.kind.in_(("decision", "agreement")),
+            Insight.polarity == "stated",
+        )
+    )
+    urgent = case(
+        (Task.deadline < today, 0),
+        (Task.deadline == today, 1),
+        (Task.deadline == tomorrow, 2),
+        else_=3,
+    )
+    rows = (
+        session.execute(
+            select(
+                Task.id,
+                Task.description,
+                Task.assignee,
+                Task.deadline,
+                Task.priority,
+                Recording.id.label("recording_id"),
+                Recording.title,
+                TranscriptSegment.start,
+            )
+            .select_from(Task)
+            .join(TranscriptSegment, TranscriptSegment.id == Task.segment_id)
+            .join(Recording, Recording.id == TranscriptSegment.recording_id)
+            .join(Meeting, Meeting.recording_id == Recording.id)
+            .where(
+                Task.user_id == user,
+                TranscriptSegment.user_id == user,
+                Meeting.user_id == user,
+                Recording.user_id == user,
+                Meeting.archived.is_(False),
+                Recording.status == "ready",
+                Task.status.in_(("accepted", "in_progress")),
+                (Task.deadline <= tomorrow) | (Task.priority == "high"),
+            )
+            .order_by(urgent, (Task.priority == "high").desc(), Task.deadline.asc().nulls_last(), Task.id)
+            .limit(4)
+        )
+        .mappings()
+        .all()
+    )
+    sunday = today - timedelta(days=today.weekday() + 1)
+    week_start, week_stop = period_bounds(sunday, tz, "week")
+    weekly = session.scalar(
+        select(func.count())
+        .select_from(Recording)
+        .where(
+            Recording.user_id == user,
+            Recording.status == "ready",
+            Recording.recorded_at >= week_start,
+            Recording.recorded_at < week_stop,
+        )
+    )
+    pending = commitments(user, session, until=local - timedelta(days=3), limit=3)["items"]
+    return {
+        "appointments": upcoming(session, user, 3),
+        "weekly": {"end": sunday, "count": weekly},
+        "pending": pending,
+        "today": today,
+        "tomorrow": tomorrow,
+        "day": day,
+        "hour": local.hour,
+        "conversations": count,
+        "decisions": decisions,
+        "reminders": [dict(row) for row in rows[:3]],
+        "more": len(rows) > 3,
     }
 
 
@@ -547,6 +820,7 @@ class GlobalQuery(BaseModel):
     query: str = Field(min_length=1, max_length=500, pattern=r"\S")
     limit: int = Field(8, ge=1, le=25)
     meetings_only: bool = False
+    connections: bool = False
 
 
 @router.post("/search/global")
@@ -555,7 +829,7 @@ def search_global(body: GlobalQuery, user: Owner, session: DB):
     tokens = terms(body.query)
     tsquery = None
     if tokens:
-        tsquery = func.to_tsquery(cfg, " | ".join(tokens))
+        tsquery = func.to_tsquery(cfg, " | ".join(search_terms(tokens)))
     title = conversation_title(user)
     matches = session.execute(
         select(Recording.id, title.label("title"), Recording.recorded_at, Recording.status)
@@ -607,6 +881,13 @@ def search_global(body: GlobalQuery, user: Owner, session: DB):
                 for r in recs
             )
     if body.meetings_only:
+        if body.connections and len(body.query.strip()) >= 2:
+            needle = body.query.strip().casefold()
+            results["connections"] = [
+                {"id": g["id"], "kind": g["kind"], "name": g["name"], "organization": g["organization"]}
+                for g in directory(session, user).values()
+                if needle in (g["name"] + " " + g["organization"]).casefold()
+            ][: body.limit]
         return {k: v for k, v in results.items() if v}
     if tsquery is not None:
         tasks = session.scalars(
@@ -635,18 +916,49 @@ def search_global(body: GlobalQuery, user: Owner, session: DB):
     return {k: v for k, v in results.items() if v}
 
 
+@router.delete("/chat/history", status_code=204)
+def clear_chat_history(user: Owner, session: DB):
+    lock_user(session, user)
+    session.execute(delete(ChatTurn).where(ChatTurn.user_id == user))
+    session.commit()
+    return Response(status_code=204)
+
+
 @router.get("/chat/history")
 def chat_history(user: Owner, session: DB, limit: int = Query(50, ge=1, le=200)):
+    if not can_process(session, user):
+        return []
     rows = session.scalars(
         select(ChatTurn)
         .where(ChatTurn.user_id == user)
         .order_by(ChatTurn.created_at.desc(), ChatTurn.id)
         .limit(limit)
     ).all()
+    ids = {
+        UUID(claim["source"]["segment_id"])
+        for row in rows
+        for claim in row.claims
+        if claim["source"].get("quote")
+    }
+    current = {
+        str(sid): text
+        for sid, text in session.execute(
+            select(TranscriptSegment.id, TranscriptSegment.text)
+            .join(Memory, Memory.segment_id == TranscriptSegment.id)
+            .where(
+                TranscriptSegment.user_id == user,
+                Memory.user_id == user,
+                Memory.evidence == "asr_excerpt",
+                TranscriptSegment.id.in_(ids),
+            )
+        )
+    }
     return [
         {
             "id": row.id,
             "question": row.question,
+            "thread_id": row.thread_id or row.id,
+            "context": row.context,
             "kind": row.kind,
             "mode": row.mode,
             "claims": row.claims,
@@ -654,6 +966,10 @@ def chat_history(user: Owner, session: DB, limit: int = Query(50, ge=1, le=200))
             "created_at": row.created_at,
         }
         for row in rows
+        if all(
+            c["source"].get("quote") and current.get(c["source"]["segment_id"]) == c["source"]["quote"]
+            for c in row.claims
+        )
     ]
 
 
@@ -661,14 +977,14 @@ def chat_history(user: Owner, session: DB, limit: int = Query(50, ge=1, le=200))
 def notifications(user: Owner, session: DB, limit: int = Query(30, ge=1, le=100)):
     rows = session.scalars(
         select(Notification)
-        .where(Notification.user_id == user)
+        .where(Notification.user_id == user, Notification.created_at <= now())
         .order_by(Notification.created_at.desc())
         .limit(limit)
     ).all()
     unread = session.scalar(
         select(func.count())
         .select_from(Notification)
-        .where(Notification.user_id == user, Notification.read_at.is_(None))
+        .where(Notification.user_id == user, Notification.read_at.is_(None), Notification.created_at <= now())
     )
     return {
         "items": [
@@ -693,7 +1009,7 @@ class ReadNotification(BaseModel):
 def mark_read(body: ReadNotification, user: Owner, session: DB):
     stmt = (
         update(Notification)
-        .where(Notification.user_id == user, Notification.read_at.is_(None))
+        .where(Notification.user_id == user, Notification.read_at.is_(None), Notification.created_at <= now())
         .values(read_at=now())
     )
     if body.ids is not None:
@@ -838,17 +1154,20 @@ async def admin_models(user: Owner, session: DB):
     cfg = settings()
     probe: dict[str, dict] = {}
     if cfg.remote_asr_url:
-        from .remote_asr import MODEL, asr_url
+        from .remote_asr import GROQ_MODEL, GROQ_URL, MODEL, asr_url, groq_request
 
         try:
             async with httpx.AsyncClient(timeout=5, trust_env=False, follow_redirects=False) as client:
-                res = await client.get(asr_url(cfg.remote_asr_url).copy_with(path="/v1/models"))
-                probe["asr"] = {
-                    "available": res.status_code == 200 and {r["id"] for r in res.json()["data"]} == {MODEL}
-                }
-        except (httpx.HTTPError, KeyError, TypeError, ValueError):
+                groq = cfg.remote_asr_url == GROQ_URL
+                if groq:
+                    res = await client.get(**await asyncio.to_thread(groq_request, "models"))
+                else:
+                    res = await client.get(asr_url(cfg.remote_asr_url).copy_with(path="/v1/models"))
+                ids = {r["id"] for r in res.json()["data"]} if res.status_code == 200 else set()
+                probe["asr"] = {"available": GROQ_MODEL in ids if groq else ids == {MODEL}}
+        except (httpx.HTTPError, KeyError, TypeError, ValueError, ProviderError):
             probe["asr"] = {"available": False}
-    if cfg.embedding_provider == "compatible":
+    if cfg.embedding_provider in {"compatible", "local"}:
         try:
             from .models_gateway import embedding_provider
 
@@ -867,7 +1186,7 @@ async def admin_models(user: Owner, session: DB):
         base = cfg.llm_url or cfg.compatible_url
         try:
             url, headers, extensions = endpoint(base, "models")
-            headers.update(authorization())
+            headers.update(authorization(for_llm=True))
             async with httpx.AsyncClient(timeout=8, trust_env=False, follow_redirects=False) as client:
                 response = await client.get(url, headers=headers, extensions=extensions)
             probe["llm"] = {"available": response.status_code == 200, "status": response.status_code}

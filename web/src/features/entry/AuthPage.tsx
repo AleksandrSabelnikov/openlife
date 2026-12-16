@@ -16,13 +16,24 @@ const passwordRules = [
 ] as const
 
 export function AuthPage({done}: { done: (token: string) => void }) {
-    const access = useAccess()
-    if (access === undefined) return <EntryBackdrop/>
-    return <AuthForm access={access} done={done}/>
+    const [attempt, retry] = useState(0)
+    const access = useAccess(attempt)
+    return <main className="entryScreen">
+        <EntryBackdrop/>
+        <a className="entryBrand" href="/"><Mark/> OpenLife</a>
+        {access === null ? (
+            <section className="entryCard">
+                <h1 role="alert">Нет связи с сервером</h1>
+                <p className="entrySub">Проверьте, запущен ли OpenLife, и попробуйте снова</p>
+                <button className="primary" onClick={() => retry(n => n + 1)}>Повторить подключение</button>
+            </section>
+        ) : access && <AuthForm access={access} done={done}/>}
+        <GuideDock/>
+    </main>
 }
 
 function AuthForm({access, done}: {
-    access: ReturnType<typeof useAccess>
+    access: NonNullable<ReturnType<typeof useAccess>>
     done: (token: string) => void
 }) {
     const local = access?.local_accounts === true
@@ -30,7 +41,7 @@ function AuthForm({access, done}: {
     const [step, go] = useState<Step>(
         pending
             ? 'reset-code'
-            : location.pathname === '/register'
+            : location.pathname === '/register' || (location.pathname === '/' && access?.registration)
                 ? 'register'
                 : location.pathname === '/forgot-password' && access?.recovery
                     ? 'reset-email'
@@ -220,11 +231,7 @@ function AuthForm({access, done}: {
     )
     const controls = {submit: perform, busy}
     return (
-        <main className="entryScreen">
-            <EntryBackdrop/>
-            <a className="entryBrand" href="/">
-                <Mark/> OpenLife
-            </a>
+        <>
             <section className="entryCard">
                 {(step === 'register' || step === 'login') && <p className="mobile-entry-caption">
                     {step === 'register' ? (local ? 'Регистрация' : 'Регистрация · Шаг 1 из 2') : 'Личный кабинет'}
@@ -307,7 +314,6 @@ function AuthForm({access, done}: {
                     )}
                 </AnimatePresence>
             </section>
-            <GuideDock/>
             {error && (
                 <div className="entryToast">
                     <span role="alert">{error.replace(/\.+$/, '')}</span>
@@ -316,6 +322,6 @@ function AuthForm({access, done}: {
                     </button>
                 </div>
             )}
-        </main>
+        </>
     )
 }

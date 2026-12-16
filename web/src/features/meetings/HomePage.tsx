@@ -5,27 +5,96 @@ import {Icon} from '../../icons'
 import {navigate} from '../../router'
 import {ArrowRight, AudioLines, Timer} from 'lucide-react'
 import {ConversationList} from './ConversationList'
+import {BriefingSkeleton, StatsSkeleton} from '../../motion/Skeleton'
+import {greeting, Recap, Reminders, Review, useBriefing} from './Briefing'
 import {fmtDurH} from './ConversationCard'
 import './home.css'
 
-// Pack the dot field into three paths rather than creating thousands of DOM nodes.
-const signal = <svg className="home-wave" viewBox="0 0 460 210" preserveAspectRatio="none" aria-hidden="true">
-    {[.3,.55,.88].map((opacity,layer)=><path key={layer} opacity={opacity}
-        d={Array.from({length:760},(_,i)=>{
-            const x=(i*173.37+layer*67)%460
-            const spread=76*Math.sin(x*.022+.7)*(.78+.23*Math.cos(x*.033))
-            const y=105+spread*Math.sin(i*9.163+layer)+4*Math.cos(i*13.4)
-            return `M${x.toFixed(1)} ${y.toFixed(1)}h.1`
-        }).join('')}/>)}
-</svg>
+function PixelWave() {
+    const ref = useRef<HTMLCanvasElement>(null)
+    useEffect(() => {
+        const canvas = ref.current
+        const ctx = canvas?.getContext('2d')
+        if (!canvas || !ctx) return
+        const motion = matchMedia('(prefers-reduced-motion: reduce)')
+        let frame = 0, last = 0, t = 0, visible = false
+        let width = 0, height = 0, step = 0, size = 0
+        // Stable density per travelling cell: brightness never jumps between frames.
+        const noise = Float32Array.from({length:4096}, (_, i) => {
+            const n = Math.sin(i*73.17 + 3.19)*43758.5453
+            return n - Math.floor(n)
+        })
+        function paint() {
+            if (!ctx || !step) return
+            ctx.clearRect(0,0,width,height)
+            ctx.fillStyle = '#101012'
+            const shift = t * 9
+            const rows = Math.floor(height * .40 / step)
+            for (let col = Math.floor(shift); col <= shift + width/step + 1; col++) {
+                const x = (col - shift)*step
+                const u = x / width
+                const phase = u * 9 + t * 1.05
+                const envelope = .68 + .24*Math.sin(phase*.56 - t*.8) + .08*Math.sin(phase*1.7)
+                const amplitude = rows * envelope * Math.sin(phase)
+                const center = height/2 + height*.025*Math.sin(phase*.75 + t*.4)
+                for (let row = -rows; row <= rows; row++) {
+                    const seed = noise[(col*137 + row*53) & 4095]
+                    const distance = Math.abs(row) - Math.abs(amplitude)
+                    if (distance > 4) continue
+                    const edge = Math.exp(-Math.abs(distance)*.65)
+                    const density = Math.min(.74, Math.max(0, .5 - distance*.09))
+                    const light = (density + edge*.62 - seed*.88)*.85
+                    if (light <= .02) continue
+                    ctx.globalAlpha = Math.min(.9, light)
+                    ctx.fillRect(Math.round(x), Math.round(center + row*step - size/2), size, size)
+                }
+            }
+        }
+        function tick(now:number) {
+            if (last) t += Math.min(now-last, 64)/1000
+            last = now
+            paint()
+            frame = requestAnimationFrame(tick)
+        }
+        function sync() {
+            cancelAnimationFrame(frame)
+            last = 0
+            if (!visible || document.hidden) return
+            paint()
+            if (!motion.matches) frame = requestAnimationFrame(tick)
+        }
+        const resize = new ResizeObserver(() => {
+            const ratio = Math.min(devicePixelRatio, 2)
+            width = canvas.width = Math.round(canvas.clientWidth * ratio)
+            height = canvas.height = Math.round(canvas.clientHeight * ratio)
+            step = Math.round((canvas.clientWidth < 220 ? 4 : 6) * ratio)
+            size = Math.round(step * .63)
+            sync()
+        })
+        const observer = new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; sync() })
+        resize.observe(canvas)
+        observer.observe(canvas)
+        motion.addEventListener('change',sync)
+        document.addEventListener('visibilitychange',sync)
+        return () => {
+            cancelAnimationFrame(frame)
+            resize.disconnect()
+            observer.disconnect()
+            motion.removeEventListener('change',sync)
+            document.removeEventListener('visibilitychange',sync)
+        }
+    }, [])
+    return <canvas className="home-wave" ref={ref} aria-hidden="true"/>
+}
 
-export function HomePage({token, onFiles}: {
-    token: string; onFiles: (files: File[]) => void
+export function HomePage({token, onFiles, name}: {
+    token: string; onFiles: (files: File[]) => void; name?:string|null
 }) {
     const picker = useRef<HTMLInputElement>(null)
     const [drag, setDrag] = useState(false)
-    const [stats, setStats] = useState<{count: number; audio_seconds: number}>()
+    const [stats, setStats] = useState<{count: number; audio_seconds: number} | null>()
     const [version, refreshList] = useState(0)
+    const brief = useBriefing(token,version)
 
     useEffect(() => {
         let depth = 0
@@ -70,7 +139,7 @@ export function HomePage({token, onFiles}: {
             const query = new URLSearchParams({since: since.toISOString(), until: now.toISOString()})
             void v2<{count: number; audio_seconds: number}>(token, `/stats/conversations?${query}`, {signal})
                 .then(data => { if (!signal.aborted) setStats(data) })
-                .catch(() => { if (!signal.aborted) setStats(undefined) })
+                .catch(() => { if (!signal.aborted) setStats(null) })
         }
         refresh()
         const recorded = () => { refresh(); refreshList(n => n + 1) }
@@ -80,8 +149,10 @@ export function HomePage({token, onFiles}: {
 
     return <>
         <div className="page-intro dash-intro">
-            <h1>Мои разговоры</h1>
-            <p className="muted">{stats?.count ? <>Записей за последние 30 дней: {stats.count}
+            <h1>{brief && (brief.conversations || brief.reminders.length || stats?.count)
+                ? greeting(brief.hour,name) : 'Мои разговоры'}</h1>
+            {!!brief?.conversations && <Recap data={brief}/>}
+            <p className="muted">{stats === undefined ? <StatsSkeleton/> : stats?.count ? <>Записей за последние 30 дней: {stats.count}
                 {stats.audio_seconds > 0 && <span className="home-duration"><Timer size={15}/>{fmtDurH(stats.audio_seconds)} аудио</span>}</>
                 : 'Сохраняйте расшифровки и возвращайтесь к решениям по таймкодам'}</p>
         </div>
@@ -102,8 +173,10 @@ export function HomePage({token, onFiles}: {
                     <button onClick={() => navigate('/app/record')}><Icon name="mic" size={18}/> Записать с микрофона</button>
                 </div>
             </div>
-            {signal}
+            <PixelWave/>
         </section>
+        {brief === undefined ? <BriefingSkeleton/> : !!brief?.reminders.length && <Reminders data={brief}/>}
+        {brief && <Review data={brief}/>}
         <section className="home-recent" aria-labelledby="recent-heading">
             <div className="recent-heading">
                 <h2 id="recent-heading">Недавние разговоры</h2>

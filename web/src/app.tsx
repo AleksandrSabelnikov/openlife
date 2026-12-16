@@ -3,7 +3,7 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useSta
 import { motion } from 'motion/react'
 import { AudioLines, Moon, Plus, Sun } from 'lucide-react'
 import './workspace.css'
-import { request, v2, type NotificationItem, type Profile } from './api'
+import { fmtClock, request, v2, type NotificationItem, type Profile } from './api'
 import { clearSession, loadSession, saveSession, watchSession } from './session'
 import { match, navigate, usePath } from './router'
 import { recorder } from './recorder'
@@ -150,7 +150,11 @@ export function App() {
     else if (token && ['/', '/onboarding', '/login', '/register', '/forgot-password'].includes(cleanPath)) navigate('/app', true)
   }, [token, cleanPath, phone])
 
-  useEffect(() => { setNavOpen(false) }, [cleanPath])
+  useEffect(() => { setNavOpen(false) }, [cleanPath, searchOpen])
+  useLayoutEffect(() => {
+    window.scrollTo({top:0, behavior:'instant'})
+    document.querySelector('.app-main .content')?.scrollTo({top:0, behavior:'instant'})
+  }, [cleanPath])
   useEffect(() => {
     if (!navOpen) return
     if (!phone) document.querySelector<HTMLButtonElement>('.sidebar-close')?.focus()
@@ -217,9 +221,10 @@ export function App() {
           onLogout={() => void logout()} />}
         <div className="app-main" inert={navOpen}>
           <TopBar key={token} token={token} path={cleanPath} onSearch={() => setSearchOpen(true)} onMenu={() => setNavOpen(v => !v)} navOpen={navOpen}
+            searchOpen={searchOpen}
             settingsBack={phone && cleanPath==='/app/settings' && !!new URLSearchParams(location.search).get('section')}
             account={phone ? <PhoneAccount profile={profile} path={cleanPath} onLogout={logout}/> : null}/>
-          <main key={cleanPath} className={workspace ? 'content workspace-content' : 'content'}>
+          <main key={cleanPath} className={workspace ? 'content workspace-content' : 'content'} onClick={followWorkspaceLink}>
             <div className={workspace || cleanPath === '/app/ask' ? 'wide' : undefined}>
               <div key={cleanPath} className="route-view"><Suspense fallback={<PageSkeleton path={cleanPath}/>}>{page}</Suspense></div>
             </div>
@@ -235,6 +240,16 @@ export function App() {
   )
 }
 
+// A document reload would stop the microphone and discard in-memory drafts.
+function followWorkspaceLink(e:React.MouseEvent<HTMLElement>) {
+  if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+  const link = (e.target as Element).closest<HTMLAnchorElement>('a[href]')
+  if (!link || link.target || link.hasAttribute('download') || link.hash ||
+      link.origin !== location.origin || !/^\/app(?:\/|$)/.test(link.pathname)) return
+  e.preventDefault()
+  navigate(link.pathname + link.search)
+}
+
 function NotFound() {
   return (
     <div className="empty" style={{ maxWidth: 680 }}>
@@ -245,7 +260,20 @@ function NotFound() {
   )
 }
 
-function TopBar({ token, path, onSearch, onMenu, navOpen, account, settingsBack }: {
+function RecordingReturn() {
+  const [snap, setSnap] = useState(recorder.snapshot)
+  useEffect(() => recorder.subscribe(setSnap), [])
+  if (snap.state !== 'recording' && snap.state !== 'paused') return null
+  const paused = snap.state === 'paused'
+  return <button className="rec-bar recording-return" onClick={()=>navigate('/app/record')}
+    aria-label={paused ? 'Пауза · Вернуться к записи' : 'Запись идёт · Вернуться к записи'}>
+    <span className={paused ? 'rec-dot paused' : 'rec-dot'}/>
+    <span>{paused ? 'Пауза' : 'Запись'}</span> {fmtClock(snap.seconds)}
+  </button>
+}
+
+function TopBar({ token, path, onSearch, onMenu, navOpen, account, settingsBack, searchOpen }: {
+  searchOpen: boolean
   account: React.ReactNode
   settingsBack: boolean
   token: string
@@ -256,6 +284,8 @@ function TopBar({ token, path, onSearch, onMenu, navOpen, account, settingsBack 
   const [notifs, setNotifs] = useState<NotificationItem[]>([])
   const [unread, setUnread] = useState(0)
   const [bellOpen, setBellOpen] = useState(false)
+  const bell = useRef<HTMLButtonElement>(null)
+  useEffect(()=>setBellOpen(false), [path, searchOpen, navOpen])
   const reminders = useReminders(token,bellOpen)
   const badge = unread + reminders.rows.length
   useEffect(() => {
@@ -264,7 +294,16 @@ function TopBar({ token, path, onSearch, onMenu, navOpen, account, settingsBack 
       if (!(e.target as Element | null)?.closest?.('[data-pop]')) setBellOpen(false)
     }
     document.addEventListener('pointerdown', close)
-    return () => document.removeEventListener('pointerdown', close)
+    const escape = (e:KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      setBellOpen(false)
+      bell.current?.focus({preventScroll:true})
+    }
+    document.addEventListener('keydown', escape)
+    return () => {
+      document.removeEventListener('pointerdown', close)
+      document.removeEventListener('keydown', escape)
+    }
   }, [bellOpen])
 
   // Notifications: poll while the app is open, refetch on focus.
@@ -308,6 +347,7 @@ function TopBar({ token, path, onSearch, onMenu, navOpen, account, settingsBack 
           {!account && <button className="icon-btn topbar-menu" onClick={onMenu} aria-label="Меню разделов" aria-expanded={navOpen} aria-controls="app-sidebar">
             <Icon name="menu" size={20} />
           </button>}
+          {path !== '/app/record' && <RecordingReturn/>}
           {settingsBack ? <button className="settings-back" onClick={()=>{
             if (history.state?.fromSettings) history.back()
             else navigate('/app/settings',true)
@@ -328,7 +368,7 @@ function TopBar({ token, path, onSearch, onMenu, navOpen, account, settingsBack 
           </button>
           <div data-pop style={{ position: 'relative' }}>
             <button className="icon-btn" aria-expanded={bellOpen} aria-label={`Уведомления${unread ? `, непрочитанных: ${unread}` : ''}${reminders.rows.length ? `, напоминаний: ${reminders.rows.length}` : ''}`}
-              onClick={() => setBellOpen(v => !v)}>
+              ref={bell} onClick={() => setBellOpen(v => !v)}>
               <Icon name="bell" size={19} />
               {badge > 0 && <span key={Math.min(badge,10)} className="dot-badge">{badge > 9 ? '9+' : badge}</span>}
             </button>

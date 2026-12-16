@@ -164,7 +164,7 @@ async function overview(token:string, question:string, period:string, signal:Abo
 export default function AskPage({token,draft}: {token:string; draft:string}) {
     const raw = new URLSearchParams(location.search).get('date') ?? ''
     const day = /^\d{4}-\d\d-\d\d$/.test(raw) && new Date(`${raw}T12:00`).toLocaleDateString('sv-SE') === raw ? raw : ''
-    const periods:Record<string,string> = {all:'За всё время', '1':'Сегодня', '7':'За 7 дней', '30':'За 30 дней'}
+    const periods:Record<string,string> = {all:'Всё время', '1':'Сегодня', '7':'За 7 дней', '30':'За 30 дней'}
     if (day) periods[day] = new Date(`${day}T12:00`).toLocaleDateString('ru-RU')
     const unit = new URLSearchParams(location.search).get('period')
     const initial = day && (unit === 'week' || unit === 'month') ? `${day}:${unit}` : day
@@ -337,7 +337,7 @@ export default function AskPage({token,draft}: {token:string; draft:string}) {
                     }
                 }}/>
             <div className="ask-tools">
-                <select aria-label="Период поиска" value={period} disabled={busy||handsFree} onChange={e => setPeriod(e.target.value)}>
+                <select aria-label="Период поиска" title={periods[period]} value={period} disabled={busy||handsFree} onChange={e => setPeriod(e.target.value)}>
                     {Object.entries(periods).map(([id,name]) => <option key={id} value={id}>{name}</option>)}
                 </select>
                 <div className="ask-picker" ref={picker}>
@@ -369,6 +369,6 @@ export default function AskPage({token,draft}: {token:string; draft:string}) {
             </div>
         </form>
         {model && <small>Вопрос и фрагменты получит модель {model}</small>}
-        {!model && !turns.length && <small>В <a href="/app/conversations">расшифровке</a> нажмите «Подтвердить для памяти»</small>}
+        {!model && !turns.length && <small className="ask-memory"><a href="/app/conversations">В расшифровке нажмите «Подтвердить для памяти»</a></small>}
     </section>
 }

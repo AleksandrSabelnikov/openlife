@@ -49,6 +49,7 @@ test('capture links open the microphone without starting it automatically', asyn
 })
 
 test('capture retains audio across a failed upload and retry',async({page})=>{
+  await page.setViewportSize({width:320,height:740})
   await page.addInitScript(()=>localStorage.setItem('openlife.session',JSON.stringify({token:'fixture'})))
   let attempts=0
   await page.route('**/api/**',async route=>{
@@ -68,6 +69,11 @@ test('capture retains audio across a failed upload and retry',async({page})=>{
   await page.goto(origin+'/app/record')
   await page.getByRole('button',{name:'Начать запись'}).click()
   await page.getByRole('button',{name:'Пауза',exact:true}).click()
+  await page.getByRole('button',{name:'Все разделы'}).click()
+  await page.locator('.mobile-sections a[href="/app/ask"]').click()
+  await page.locator('.ask-memory a').click()
+  await expect(page).toHaveURL(origin+'/app/conversations')
+  await page.getByRole('button',{name:'Пауза · Вернуться к записи'}).click()
   await page.getByRole('button',{name:'Продолжить',exact:true}).click()
   await page.getByPlaceholder('например: договорились о сроках').fill('Срок сдачи')
   await page.getByRole('button',{name:'Отметить момент'}).click()

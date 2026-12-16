@@ -939,12 +939,13 @@ function TranscriptTab({
                 {shown.map(r => (
                     <div key={r.id}
                          className={'transcript-line editable' + (currentId === r.id && current >= r.start ? ' current' : '') + (sel.includes(r.id) ? ' selected' : '')}
-                         onPointerDown={() => seek(r.start)}>
-                        <input type="checkbox" className="t-check" aria-label={'Выбрать реплику ' + fmtClock(r.start)}
+                         onClick={e => {
+                             if (!(e.target as Element).closest('label,.t-actions')) seek(r.start)
+                         }}>
+                        <label className="t-select"><input type="checkbox" className="t-check" aria-label={'Выбрать реплику ' + fmtClock(r.start)}
                                checked={sel.includes(r.id)}
-                               onPointerDown={e => e.stopPropagation()}
-                               onChange={() => setSel(sel.includes(r.id) ? sel.filter(x => x !== r.id) : [...sel, r.id])}/>
-                        <span className="t-time">{fmtClock(r.start)}</span>
+                               onChange={() => setSel(sel.includes(r.id) ? sel.filter(x => x !== r.id) : [...sel, r.id])}/></label>
+                        <button className="t-time" aria-label={`Слушать с ${fmtClock(r.start)}`}>{fmtClock(r.start)}</button>
                         <span className="t-speaker">{who(r.speaker)}</span>
                         <span className="t-text">
               {r.text}
@@ -1040,8 +1041,8 @@ function LegacyTranscript({id, token, who, current, playing, audioRef, peaks, du
                 {segments?.length === 0 && <p className="muted" style={{padding: '1rem'}}>Речь не обнаружена</p>}
                 {segments?.map((s, i) => (
                     <div key={s.id} className={'transcript-line' + (i === synced && playing ? ' current' : '')}
-                         onPointerDown={() => seek(s.start)}>
-                        <span className="t-time">{fmtClock(s.start)}</span>
+                         onClick={() => seek(s.start)}>
+                        <button className="t-time" aria-label={`Слушать с ${fmtClock(s.start)}`}>{fmtClock(s.start)}</button>
                         <span className="t-speaker">{who(s.speaker)}</span>
                         <span className="t-text">{s.text}</span>
                     </div>
@@ -1352,7 +1353,7 @@ function TasksTab({ws, token, id, busy, save, seek, marks}: {
                                 onChange={e => void setStatus(t, e.target.value)}>
                             {Object.entries(TASK_STATUS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                         </select>
-                        <button style={{minHeight: 34}} onClick={() => setTaskForm(t)}>Редактировать</button>
+                        <button onClick={() => setTaskForm(t)}>Редактировать</button>
                     </div>
                 </article>
             ))}

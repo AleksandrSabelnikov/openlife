@@ -825,7 +825,7 @@ h1, h2, h3, h4, p {
         --mobile-bottom:calc(14px + env(safe-area-inset-bottom));
         --mobile-nav-space:calc(var(--mobile-tab-height) + var(--mobile-bottom) + 14px);
     }
-    html:has(.mobile-nav) { scroll-padding-bottom:var(--mobile-nav-space); }
+    html:has(.mobile-nav) { scroll-padding-block:60px var(--mobile-nav-space); }
     .app-main .content { padding-bottom:var(--mobile-nav-space); }
     .mobile-shade {
         position:fixed;
@@ -1441,6 +1441,21 @@ h1, h2, h3, h4, p {
     font-size: .84rem;
     font-weight: 620;
     font-variant-numeric: tabular-nums;
+}
+
+.rec-bar.recording-return {
+    gap:.4rem;
+    padding:0 .7rem;
+    min-height:44px;
+    font-size:.84rem;
+    font-variant-numeric:tabular-nums;
+    white-space:nowrap;
+}
+@media (max-width:900px) {
+    .recording-return ~ .topbar-title,
+    .topbar-grid:has(.recording-return) .add-new { display:none; }
+    .topbar-left:has(.settings-back) .recording-return span:last-child { display:none; }
+    .recording-return + .settings-back { margin:0; font-size:0; gap:0; width:44px; }
 }
 
 .rec-bar-main:hover {
@@ -3142,11 +3157,19 @@ h1, h2, h3, h4, p {
     background: var(--fill-hover);
 }
 
+.transcript-line .t-select {
+    display:grid;
+    place-items:center;
+    cursor:pointer;
+    flex:none;
+    width:44px;
+    height:44px;
+}
 .transcript-line .t-check {
     flex: none;
-    margin-top: .3rem;
-    width: 15px;
-    height: 15px;
+    margin:0;
+    width:18px;
+    height:18px;
     accent-color: var(--accent);
     cursor: pointer;
 }
@@ -4686,4 +4709,46 @@ h1, h2, h3, h4, p {
 .conversation-ui .transcript-line:focus-within .t-actions { display: inline-flex; }
 .conversation-ui .t-actions { flex-wrap: wrap; }
 @media (hover: none) { .conversation-ui .transcript-line.selected .t-actions { display: inline-flex; } }
+
+.transcript-line .t-time {
+    padding:0 .45rem;
+    min-height:44px;
+    align-self:flex-start;
+    color:var(--ink);
+}
+.transcript-line :is(.t-text,.t-speaker) { padding-top:.65rem; overflow-wrap:anywhere; }
+.app-shell :is(.recent-heading a,.home-recap,.board-origin,.board-meta a,.day-switch a,
+    .day-entry h2 a,.day-more,.connections .empty a,.setting > a,.life-range label) {
+    display:inline-flex;
+    align-items:center;
+    min-height:44px;
+    max-width:100%;
+}
+.app-shell .home-recap { display:flex; }
+.app-shell summary { min-height:44px; padding-block:.65rem; cursor:pointer; }
+.app-shell :is(.time-chip,.conv-bookmark,.personal-notes article button,.life-range button) {
+    min-width:44px;
+    min-height:44px;
+}
+.bell-panel .bell-reminder [role=group] button { flex:1; min-height:44px; }
+@media (max-width:700px), (pointer:coarse) {
+    .app-shell :is(.conversation-ui,.record-room,.life-controls,.day-tools) :is(button,select,input:not([type=checkbox],[type=range])) {
+        min-height:44px;
+    }
+    .app-shell .conversation-ui .time-chip { min-height:44px; }
+    .app-shell .transcript-line .t-actions button { min-height:44px; background:var(--surface); }
+}
+@media (max-width:700px) {
+    .conversation-ui .transcript-line {
+        display:grid;
+        grid-template-columns:auto minmax(0,1fr);
+        align-items:center;
+        gap:0 .5rem;
+        padding:.25rem .65rem .85rem;
+    }
+    .conversation-ui .transcript-line.editable { grid-template-columns:44px auto minmax(0,1fr); }
+    .conversation-ui .transcript-line .t-speaker { padding:0; width:auto; max-width:none; }
+    .conversation-ui .transcript-line .t-text { grid-column:1/-1; padding:.15rem .35rem; }
+    .conversation-ui .transcript-line .t-actions { width:100%; }
+}
 @media (max-width:560px) { .record-room .rec-device,.record-room .rec-device select {width:100%;margin:0;} .settings-nav button {flex-grow:0;} }

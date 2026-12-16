@@ -17,7 +17,17 @@ function Wave({playing = false}: {playing?:boolean}) {
     </svg>
 }
 
-function Quotes({claims}: {claims:Claim[]}) {
+function Words({text}: {text:string}) {
+    const words = text.match(/\S+\s*/gu) ?? []
+    const stride = Math.max(1, Math.ceil(words.length / 60))
+    const pieces = []
+    for (let j=0; j<words.length; j+=stride) {
+        pieces.push(<span key={j} className="ask-word">{words.slice(j,j+stride).join('')}</span>)
+    }
+    return <>{pieces}</>
+}
+
+function StreamedReply({claims = [], message}: {claims?:Claim[]; message?:string}) {
     const root = useRef<HTMLDivElement>(null)
     const timeline = useRef({count:0, next:0})
     useLayoutEffect(() => {
@@ -42,31 +52,27 @@ function Quotes({claims}: {claims:Claim[]}) {
             delay += 215
         }
         timeline.current = {count:el.children.length, next:now+delay}
-    }, [claims.length])
-    return <div ref={root} className="ask-reply">{claims.map(({text,source,title,recorded_at},i) => {
-        const words = `«${text}»`.match(/\S+\s*/gu) ?? []
-        const stride = Math.max(1, Math.ceil(words.length / 60))
-        const pieces = []
-        for (let j=0; j<words.length; j+=stride) {
-            pieces.push(<span key={j} className="ask-word">{words.slice(j,j+stride).join('')}</span>)
-        }
-        return <a className="ask-quote" key={`${source.segment_id}-${i}`}
+    }, [claims.length, message])
+    return <div ref={root} className="ask-reply">
+        {message && <p><Words text={message}/></p>}
+        {claims.map(({text,source,title,recorded_at},i) =>
+        <a className="ask-quote" key={`${source.segment_id}-${i}`}
             href={`/app/conversations/${source.recording_id}?tab=transcript&t=${source.start}`}>
-            <span>{pieces}</span>
+            <span><Words text={`«${text}»`}/></span>
             <small><AudioLines size={15}/>{fmtClock(source.start)} · {title || 'Разговор'}
                 {recorded_at && ` · ${new Date(recorded_at).toLocaleDateString('ru-RU')}`}</small>
         </a>
-    })}</div>
+        )}</div>
 }
 
 const Reply = memo(function Reply({turn}: {turn:Turn}) {
     const {result,error} = turn
-    if (error) return <p role="status">{error}</p>
+    if (error) return <StreamedReply key="error" message={error}/>
     if (!result) return <div role="status" aria-label="Подбираем ответ"><Wave playing/></div>
-    if (result.kind === 'unavailable') return <p>{result.reason === 'processing_consent_required'
-        ? 'Проверьте разрешения на обработку в настройках' : 'Модель недоступна — попробуйте поиск без AI'}</p>
-    if (result.kind === 'insufficient') return <p>В подтверждённых репликах нет совпадений — попробуйте другие слова или расширьте период</p>
-    return <Quotes claims={result.claims}/>
+    if (result.kind === 'unavailable') return <StreamedReply message={result.reason === 'processing_consent_required'
+        ? 'Проверьте разрешения на обработку в настройках' : 'Модель недоступна — попробуйте поиск без AI'}/>
+    if (result.kind === 'insufficient') return <StreamedReply message="В подтверждённых репликах нет совпадений — попробуйте другие слова или расширьте период"/>
+    return <StreamedReply claims={result.claims}/>
 })
 
 function range(period:string) {

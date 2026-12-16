@@ -47,6 +47,9 @@ export function Welcome({token, done}: { token?: string; done: () => void }) {
     </dialog>
 }
 
+const greetings = ['Рады вас видеть', 'Звук в текст', 'Слова в идеи', 'Идеи в планы', 'Планы в дела']
+const phraseSeconds = 5.2
+
 function WelcomeSignal() {
     const ref = useRef<HTMLCanvasElement>(null)
     useEffect(() => {
@@ -55,27 +58,31 @@ function WelcomeSignal() {
         if (!context) return
         const ctx = context
         const motion = matchMedia('(prefers-reduced-motion: reduce)')
-        const greeting = 'Рады вас видеть'
         let frame = 0, last = 0, time = 0, travel = 0
-        let pixels: {x:number; y:number; u:number; v:number; seed:number}[] = []
+        let targets: {x:number; y:number}[][] = []
+        let pixels: {u:number; v:number; seed:number}[] = []
         let size = 0
         function paint(now: number) {
             const dt = last ? Math.min(now - last, 64) / 1000 : 0
             last = now
             time += dt
-            const t = motion.matches ? 3 : time % 7
+            const elapsed = motion.matches ? 2.5 : time
+            const t = elapsed % phraseSeconds
+            const letters = targets[Math.floor(elapsed / phraseSeconds) % targets.length]
             const {width, height} = canvas
             // Stop wrapping particles at the edges while they are travelling into letters.
-            travel += dt * .12 * (1 - ease((t - .55) / .55) + ease((t - 5.3) / .65))
+            travel += dt * .16 * (1 - ease((t - .25) / .35) + ease((t - 4.7) / .4))
             ctx.clearRect(0, 0, width, height)
             ctx.fillStyle = '#101012'
-            for (const {x, y, u, v, seed} of pixels) {
+            for (let i = 0; i < pixels.length; i++) {
+                const {u, v, seed} = pixels[i]
+                const {x, y} = letters[i % letters.length]
                 const pos = (u + 1 - travel % 1) % 1
                 const phase = pos * 14 + time * 2.2
                 const amplitude = Math.sin(phase) * (.69 + .26 * Math.cos(phase * .58 - time))
                 const waveY = height * (.5 + (.12 + v * .36) * amplitude + (seed - .5) * .10)
-                const lag = x / width * .54 + seed * .34
-                const blend = ease((t - 1 - lag) / 1.15) * (1 - ease((t - 3.8 - lag) / .95))
+                const lag = x / width * .42 + seed * .24
+                const blend = ease((t - .6 - lag) / .95) * (1 - ease((t - 3.2 - lag) / .84))
                 const spread = 4 * blend * (1 - blend)
                 const px = pos * width * (1 - blend) + x * blend + (seed - .5) * width * .12 * spread
                 const py = waveY * (1 - blend) + y * blend + v * height * .32 * spread
@@ -103,24 +110,32 @@ function WelcomeSignal() {
             // Sample Geist once on a square grid, then move those same pixels on every frame.
             ctx.font = `660 ${fontSize}px "Geist Variable", sans-serif`
             ctx.textAlign = 'center'
-            const metrics = ctx.measureText(greeting)
+            const metrics = ctx.measureText(greetings[0])
             const baseline = (height + metrics.actualBoundingBoxAscent - metrics.actualBoundingBoxDescent) / 2
-            ctx.fillText(greeting, width / 2, baseline, width * .88)
-            const mask = ctx.getImageData(0, 0, width, height).data
-            pixels = []
-            for (let x = 0; x < width; x += pitch) {
-                for (let y = 0; y < height; y += pitch) {
-                    if (mask[(y * width + x) * 4 + 3] < 110) continue
-                    const i = pixels.length + 1
-                    const seed = Math.sin(i * 73.17) * 43758.5453
-                    pixels.push({x, y, u: i * .618034 % 1, v: Math.sin(i * 13.41), seed: seed - Math.floor(seed)})
+            targets = greetings.map(text => {
+                ctx.clearRect(0, 0, width, height)
+                ctx.fillText(text, width / 2, baseline, width * .88)
+                const mask = ctx.getImageData(0, 0, width, height).data
+                const points = []
+                for (let x = 0; x < width; x += pitch) {
+                    for (let y = 0; y < height; y += pitch) {
+                        if (mask[(y * width + x) * 4 + 3] >= 110) points.push({x, y})
+                    }
                 }
-            }
+                return points
+            })
+            // Keep the wave continuous even when the next phrase uses fewer pixels.
+            const length = Math.max(...targets.map(points => points.length))
+            pixels = Array.from({length}, (_, index) => {
+                const i = index + 1
+                const seed = Math.sin(i * 73.17) * 43758.5453
+                return {u: i * .618034 % 1, v: Math.sin(i * 13.41), seed: seed - Math.floor(seed)}
+            })
             sync()
         }
         const resize = new ResizeObserver(layout)
         resize.observe(canvas)
-        void document.fonts.load('660 40px "Geist Variable"', greeting).then(layout)
+        void document.fonts.load('660 40px "Geist Variable"', greetings.join('')).then(layout)
         motion.addEventListener('change', sync)
         document.addEventListener('visibilitychange', sync)
         return () => {

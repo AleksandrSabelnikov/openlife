@@ -4,6 +4,8 @@ on:
     paths:
       - .github/workflows/native.yml
       - openlife/desktop.py
+      - openlife/desktop_updates.py
+      - scripts/native.iss
       - desktop/**
       - web/src/features/desktop/**
       - web/src/features/entry/installers.json
@@ -52,6 +54,8 @@ jobs:
       - run: npm --prefix web ci
       - run: npm --prefix web run build
       - name: Build, transcribe and reopen the same recording
+        env:
+          OPENLIFE_UPDATE_PUBLIC_KEY: ${{ vars.OPENLIFE_UPDATE_PUBLIC_KEY }}
         run: uv run --locked --managed-python --python 3.12 --group desktop --extra intelligence python scripts/build_native.py
       - uses: actions/upload-artifact@v4
         with:

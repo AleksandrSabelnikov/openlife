@@ -9,11 +9,13 @@
 AI-помощник для встреч от [НЕШТАТ](https://neshtat.ru/ru/)<br>
 Работает на вашем сервере, открывается в браузере на компьютере и телефоне
 
-[**Открыть демо**](https://openlife.neshtat.ru/) · [Установить у себя](#быстрый-старт) · [Дорожная карта](https://github.com/NESHTAT/openlife/issues/13) · [Apache 2.0](LICENSE)
+[**Открыть демо**](https://openlife.neshtat.ru/) · [Скачать с GitHub](https://github.com/NESHTAT/openlife/releases) · [Установить у себя](#быстрый-старт) · [Дорожная карта](https://github.com/NESHTAT/openlife/issues/13) · [Apache 2.0](LICENSE)
 
 [![OpenLife — открыть интерактивный пример встречи](.github/assets/mini-site.png)](https://openlife.neshtat.ru/)
 
 </div>
+
+**[macOS · Windows · Linux](DESKTOP.md)** — для запуска готовых архивов требуется Docker с Compose v2. Интерфейс открывается в браузере, данные хранятся на компьютере.
 
 ## OpenLife 0.2
 

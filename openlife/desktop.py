@@ -250,11 +250,13 @@ def serve(args, state, db_url, key, model):
             if stop.wait(0.1):
                 return
         print(f"OpenLife: {url}{start}", flush=True)
-        if args.headless:
-            os.read(sys.stdin.fileno(), 1)
-            server.should_exit = True
-        else:
+        if not args.headless:
             webbrowser.open(url + start)
+        elif args.stop_file:
+            while not stop.wait(0.25):
+                if args.stop_file.is_file():
+                    shutdown()
+                    break
 
     worker.start()
     threading.Thread(target=ready, daemon=True).start()
@@ -270,6 +272,7 @@ def main():
     sys.dont_write_bytecode = True
     parser = argparse.ArgumentParser()
     parser.add_argument("--headless", action="store_true")
+    parser.add_argument("--stop-file", type=Path)
     parser.add_argument("--port", type=int, default=18083)
     parser.add_argument("--data-dir", type=Path)
     parser.add_argument("--model-dir", type=Path)

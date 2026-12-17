@@ -29,12 +29,22 @@ def tone():
 
 @contextmanager
 def launch(command, state):
+    stop_file = state / f"stop-{uuid4().hex}"
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     with subprocess.Popen(
-        [*command, "--data-dir", str(state), "--headless", "--port", str(port)],
-        stdin=subprocess.PIPE,
+        [
+            *command,
+            "--data-dir",
+            str(state),
+            "--headless",
+            "--stop-file",
+            str(stop_file),
+            "--port",
+            str(port),
+        ],
+        stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         text=True,
     ) as proc:
@@ -48,7 +58,7 @@ def launch(command, state):
                 assert c.get("/app", headers={"Origin": "https://invalid.example"}).status_code == 403
                 yield c
         finally:
-            proc.stdin.close()
+            stop_file.touch()
             if proc.wait(timeout=45):
                 raise RuntimeError("Desktop exited unsuccessfully")
 

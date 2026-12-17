@@ -9,6 +9,7 @@ from sqlalchemy import delete, select
 
 from . import free, mail, otp
 from .auth import DB, LoginSession, Owner, digest, passwords, verify
+from .config import settings
 from .models import EmailOtp, Login, PasswordReset, Recording, User, now
 from .privacy import lock_user, purge
 from .schemas import OtpRequest
@@ -185,6 +186,7 @@ def onboarding(body: OnboardingUpdate, user: Owner, session: DB):
 
 @router.delete("/auth/account", status_code=204)
 def delete_account(current: LoginSession, session: DB):
+    user_id = current.user_id
     lock_user(session, current.user_id)
     while purge(session, Recording.user_id == current.user_id):
         session.flush()
@@ -193,4 +195,8 @@ def delete_account(current: LoginSession, session: DB):
     session.execute(delete(EmailOtp).where(EmailOtp.email == row.email))
     session.delete(row)
     session.commit()
+    if settings().desktop_dir:
+        from .local_models import cancel, directory
+
+        cancel(directory(settings(), user_id), purge=True)
     return Response(status_code=204)

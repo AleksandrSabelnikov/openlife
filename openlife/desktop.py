@@ -151,13 +151,17 @@ def work(stop):
 
 
 def application(url, dist, shutdown):
+    from fastapi import HTTPException
     from fastapi.responses import FileResponse
     from fastapi.staticfiles import StaticFiles
     from starlette.middleware.trustedhost import TrustedHostMiddleware
     from starlette.responses import Response
 
+    from . import local_models
     from .api import app
     from .auth import Owner
+    from .config import model_settings
+    from .model_keys import ModelOwner
 
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1"])
 
@@ -179,6 +183,36 @@ def application(url, dist, shutdown):
     def close_desktop(user: Owner):
         shutdown()
         return {"stopping": True}
+
+    @app.get("/api/v2/desktop/whisper")
+    def whisper_models(user: ModelOwner):
+        cfg = model_settings()
+        return {
+            **local_models.catalog(local_models.directory(cfg, user)),
+            "active": None if cfg.remote_asr_url else cfg.whisper_variant,
+            "override": (local_models.directory(cfg, user) / "selected").is_file(),
+        }
+
+    @app.post("/api/v2/desktop/whisper/{name}", status_code=202)
+    def download_whisper(name: str, user: Owner):
+        try:
+            local_models.start(local_models.directory(model_settings(), user), name)
+        except ValueError as exc:
+            raise HTTPException(409 if str(exc) == "busy" else 404, str(exc)) from None
+        return {"accepted": True}
+
+    @app.delete("/api/v2/desktop/whisper/download")
+    def cancel_download(user: Owner):
+        local_models.cancel(local_models.directory(model_settings(), user))
+        return {"cancelled": True}
+
+    @app.put("/api/v2/desktop/whisper/{name}")
+    def choose_whisper(name: str, user: Owner):
+        try:
+            local_models.select(local_models.directory(model_settings(), user), name)
+        except ValueError:
+            raise HTTPException(409, "not_installed") from None
+        return {"selected": name}
 
     @app.get("/")
     @app.get("/app")

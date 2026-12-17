@@ -95,6 +95,10 @@ def personal_settings(session, user):
                 llm_mode="external",
                 llm_without_key=row.provider == "ollama",
             )
+    if cfg.desktop_dir and cfg.whisper_dir:
+        from .local_models import preference
+
+        values.update(preference(cfg, user))
     return cfg.model_copy(update=values) if values else None
 
 
@@ -172,6 +176,7 @@ def status(user: Owner, session: DB):
         enabled = False
     return {
         "enabled": enabled,
+        "desktop": bool(settings().desktop_dir and settings().whisper_dir),
         "connected": bool(row),
         "provider": row.provider if row else None,
         "ollama": bool(settings().ollama_url),

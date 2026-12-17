@@ -27,7 +27,7 @@ from .models_v2 import ChatConsent, Insight, InsightRevision, RemoteASRConsent, 
 from .personal import router as personal_router
 from .privacy import can_process, lock_user
 from .realtime import router as realtime_router
-from .remote_asr import asr_model, asr_url, consent_scope
+from .remote_asr import LOCAL_MODELS, asr_model, asr_url, consent_scope
 from .schemas import SearchQuery
 from .voice import router as voice_router
 
@@ -69,8 +69,8 @@ def asr_config(user: ModelOwner, session: DB):
         "available": True,
         "enabled": bool(can_process(session, user) and grant and grant.scope == scope),
         "scope": scope,
-        "host": "этот компьютер" if url == "local:whisper-tiny" else asr_url(url).host,
-        "local": url == "local:whisper-tiny",
+        "host": "этот компьютер" if url in LOCAL_MODELS else asr_url(url).host,
+        "local": url in LOCAL_MODELS,
         "desktop": bool(settings().desktop_dir),
         "model": asr_model(url),
     }

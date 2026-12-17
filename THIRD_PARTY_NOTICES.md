@@ -22,6 +22,8 @@ Release staging: `.venv/bin/python scripts/free-v1-notices.py /new/staging/notic
 
 The offline preview bundles [Whisper Tiny](https://github.com/openai/whisper) in the [sherpa-onnx int8 conversion](https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-tiny.tar.bz2), SHA-256 `c46116994e539aa165266d96b325252728429c12535eb9d8b6a2b10f129e66b1`. The runtime uses sherpa-onnx (Apache-2.0), PostgreSQL with pgvector via pgserver, and PyAV with FFmpeg libraries. See the accompanying notices directory for installed package licenses.
 
+Whisper Base, Small and Medium are optional multilingual int8 conversions from the same [sherpa-onnx release](https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models). They are downloaded on request. The archive sizes and SHA-256 digests are pinned in `openlife/local_models.py`.
+
 Whisper — MIT License
 
 Copyright (c) 2022 OpenAI

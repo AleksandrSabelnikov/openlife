@@ -3,6 +3,7 @@ import {Check, KeyRound} from 'lucide-react'
 import {json,v2} from '../../api'
 import {SectionSkeleton} from '../../motion/Skeleton'
 import {FreeUsage} from './Usage'
+import {LocalWhisper} from './LocalWhisper'
 
 const providers={
     groq:['Groq','https://console.groq.com/keys','gsk_…'],
@@ -13,7 +14,7 @@ const providers={
 }
 type Provider=keyof typeof providers
 type Connection={provider:Provider;models:string[];analysis:string}
-type Status={enabled:boolean;connected:boolean;models:string[];speech:string|null;provider?:Provider;ollama?:boolean;connections?:Connection[];speech_models?:string[]}
+type Status={desktop?:boolean;enabled:boolean;connected:boolean;models:string[];speech:string|null;provider?:Provider;ollama?:boolean;connections?:Connection[];speech_models?:string[]}
 type Usage={model:string|null;requests:number;input:number;output:number}
 
 function Costs({token}:{token:string}){
@@ -54,6 +55,7 @@ const messages:Record<string,string>={
 }
 
 export function ModelKey({token}:{token:string}){
+    const [speechRevision,refreshSpeech]=useState(0)
     const [status,setStatus]=useState<Status>()
     const [editing,edit]=useState(false)
     const [provider,choose]=useState<Provider>('groq')
@@ -102,6 +104,8 @@ export function ModelKey({token}:{token:string}){
         }
     }
     return <div className="settings-group">
+        {status?.desktop && !busy && <LocalWhisper token={token} groq={Boolean(status.speech)}
+            changed={()=>refreshSpeech(n=>n+1)}/>}
         <section className="setting model-key">
             <h3><KeyRound size={18}/> Подключение</h3>
             {!status && !error && <SectionSkeleton layout="summary" count={1}/>}
@@ -154,7 +158,7 @@ export function ModelKey({token}:{token:string}){
             {error && <p role="alert">{error}</p>}
             {!status && error && <button onClick={()=>{setError('');reload(n=>n+1)}}>Повторить</button>}
         </section>
-        {status && !busy && <FreeUsage token={token} modelsOnly/>}
+        {status && !busy && <FreeUsage key={speechRevision} token={token} modelsOnly/>}
         {status && <Costs token={token}/>}
     </div>
 }

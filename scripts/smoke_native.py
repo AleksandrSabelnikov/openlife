@@ -66,8 +66,15 @@ def launch(command, state):
 def check(command, state, audio, expect_speech):
     credentials = {"username": "demo", "password": secrets.token_urlsafe(24)}
     with launch(command, state) as c:
+        catalog = "/api/v2/desktop/whisper"
+        assert c.get(catalog).status_code == 401
+        assert c.post(catalog + "/base").status_code == 401
         token = c.post("/api/v1/auth/register", json=credentials).raise_for_status().json()["access_token"]
         c.headers["Authorization"] = "Bearer " + token
+        assert c.get(catalog).raise_for_status().json()["active"] == "tiny"
+        assert c.put(catalog + "/base").status_code == 409
+        assert c.post(catalog + "/unknown").status_code == 404
+        c.put(catalog + "/tiny").raise_for_status()
         privacy = c.get("/api/v1/settings/privacy").raise_for_status().json()
         c.put(
             "/api/v1/settings/consent", json={"accepted": True, "policy_version": privacy["policy_version"]}
@@ -96,6 +103,7 @@ def check(command, state, audio, expect_speech):
         assert c.get(url).status_code in (401, 403)
         token = c.post("/api/v1/auth/login", json=credentials).raise_for_status().json()["access_token"]
         c.headers["Authorization"] = "Bearer " + token
+        assert c.get(catalog).raise_for_status().json()["override"]
         transcript = c.get(f"/api/v1/recordings/{rid}/transcript").raise_for_status().json()
         assert transcript["provider"] == "local:whisper-tiny"
         if expect_speech:

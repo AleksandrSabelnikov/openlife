@@ -29,11 +29,12 @@ class Settings(BaseSettings):
     database_url: SecretStr
     desktop_dir: Path | None = None
     whisper_dir: Path | None = None
+    whisper_variant: Literal["tiny", "base", "small", "medium"] = "tiny"
 
     @property
     def speech_source(self):
         if self.whisper_dir and not self.remote_asr_url:
-            return "local:whisper-tiny"
+            return f"local:whisper-{self.whisper_variant}"
         return self.remote_asr_url
 
     deployment_mode: Literal["community", "cloud"] = "community"

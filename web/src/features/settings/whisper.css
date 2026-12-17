@@ -1,0 +1,20 @@
+.whisper-settings .whisper-row {
+    display:grid;
+    grid-template-columns:minmax(0,1fr) auto;
+    align-items:center;
+    gap:12px;
+    border-top:1px solid var(--border);
+    padding-top:14px;
+}
+.whisper-row strong {font-size:14px;font-weight:550}
+.whisper-row small {display:block;margin-top:3px}
+.whisper-row strong small {font-weight:400;margin:0;font-size:12px}
+.whisper-row :is(button,span) {
+    display:inline-flex;align-items:center;justify-content:center;gap:6px;
+    min-width:106px;min-height:42px;font-size:13px;
+}
+.whisper-row progress {display:block;width:100%;height:6px;accent-color:var(--ink);margin-top:8px}
+@media(max-width:420px) {
+    .whisper-settings .whisper-row {gap:6px}
+    .whisper-row :is(button,span) {padding:0 6px;min-width:88px}
+}

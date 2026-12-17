@@ -4,7 +4,7 @@ import threading
 import wave
 from functools import lru_cache
 
-from .config import settings
+from .config import model_settings
 from .models_gateway import Segment
 from .remote_asr import chunk_ranges
 
@@ -12,21 +12,26 @@ _lock = threading.Lock()
 
 
 @lru_cache(maxsize=1)
-def recognizer(root):
+def recognizer(root, variant):
     import sherpa_onnx
 
     return sherpa_onnx.OfflineRecognizer.from_whisper(
-        encoder=str(root / "tiny-encoder.int8.onnx"),
-        decoder=str(root / "tiny-decoder.int8.onnx"),
-        tokens=str(root / "tiny-tokens.txt"),
+        encoder=str(root / f"{variant}-encoder.int8.onnx"),
+        decoder=str(root / f"{variant}-decoder.int8.onnx"),
+        tokens=str(root / f"{variant}-tokens.txt"),
         language="",
         num_threads=2,
     )
 
 
 class LocalWhisper:
-    name = "local:whisper-tiny"
     checkpoint = None
+
+    def __init__(self):
+        cfg = model_settings()
+        self.root = cfg.whisper_dir
+        self.variant = cfg.whisper_variant
+        self.name = f"local:whisper-{self.variant}"
 
     def transcribe(self, path):
         import numpy as np
@@ -45,7 +50,7 @@ class LocalWhisper:
                 if not samples.any():
                     continue
                 with _lock:
-                    model = recognizer(settings().whisper_dir)
+                    model = recognizer(self.root, self.variant)
                     stream = model.create_stream()
                     stream.accept_waveform(rate, samples)
                     model.decode_stream(stream)

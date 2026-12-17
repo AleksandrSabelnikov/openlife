@@ -64,7 +64,7 @@ export function ProcessingPrefs({token, onReady, onLocal}: { token: string; onRe
             {!err && (!gpu || (!privacy && gpu.available)) && <SectionSkeleton layout="summary" count={1}/>}
             {privacy && gpu?.available && (!privacy.accepted || !gpu.enabled) && (
                 <div>
-                    <p className="muted">{gpu.local ? 'Whisper Tiny расшифрует запись на этом компьютере без отправки аудио в облако' : `OpenLife отправит аудио на ${gpu.host || 'сервер распознавания'} для расшифровки`}
+                    <p className="muted">{gpu.local ? `${gpu.model || 'Whisper'} расшифрует запись на этом компьютере без отправки аудио в облако` : `OpenLife отправит аудио на ${gpu.host || 'сервер распознавания'} для расшифровки`}
                         <br/>Срок хранения записи в OpenLife: {privacy.retention_days} дн</p>
                     <button type="button" disabled={busy} onClick={() => void consent()}>Разрешить обработку</button>
                 </div>

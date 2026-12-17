@@ -36,7 +36,7 @@ from .models import Login, now
 from .models_v2 import RemoteASRConsent
 from .pcm_windows import WindowClock
 from .privacy import can_process
-from .remote_asr import TailnetWhisper, consent_scope
+from .remote_asr import LOCAL_MODELS, TailnetWhisper, consent_scope
 
 router = APIRouter()
 RATE = 16000
@@ -105,7 +105,7 @@ def transcribe(url, pcm, offset):
     with TemporaryDirectory() as d:
         clip = Path(d) / "window.wav"
         wav(clip, pcm)
-        provider = LocalWhisper() if url == LocalWhisper.name else TailnetWhisper(url, read_timeout=8)
+        provider = LocalWhisper() if url in LOCAL_MODELS else TailnetWhisper(url, read_timeout=8)
         _, segments = provider.transcribe(clip)
     base = offset / (RATE * 2)
     return [{"start": base + max(0, s.start), "end": base + s.end, "text": s.text} for s in segments]

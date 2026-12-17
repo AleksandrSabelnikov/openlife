@@ -2,7 +2,7 @@ import {useEffect, useRef, useState} from 'react'
 import {ArrowRight, AudioLines, Check, ChevronDown, ChevronLeft, ChevronRight, Menu, Pause, Play, X} from 'lucide-react'
 import {MeetingExample, moments, useInitialSection} from './ExamplePage'
 import {AudioNotebook} from './AudioNotebook'
-import {ProductTour, QuickStart} from './ProductTour'
+import {desktopTag, ProductTour, QuickStart} from './ProductTour'
 import githubMark from './github.svg'
 import {useSiteMotion} from './useSiteMotion'
 import {destinations, drawSignal, ease} from '../../soundText'
@@ -176,7 +176,7 @@ export function PublicSite() {
                 <a href="#example">Пример</a>
                 <a href="#notebook">Аудиоблокнот</a>
                 <a href="#tour">Обзор</a>
-                <a href="#install">Установка</a>
+                <a href="#install">{desktopTag ? 'Скачать' : 'Установка'}</a>
                 <a className="mobile-repo" href={repository}><img src={githubMark} width="18" height="18" alt=""/>GitHub</a>
             </nav>
             <a href={repository}><img src={githubMark} width="18" height="18" alt=""/>GitHub</a>
@@ -186,8 +186,8 @@ export function PublicSite() {
         <main id="main">
             <section className="site-hero">
                 <div className="hero-copy">
-                <a className="site-release" href={`${repository}/releases/tag/v0.4.0`}>
-                    <strong>OpenLife 0.4.0</strong> Что нового <ChevronRight size={15}/>
+                <a className="site-release" href={`${repository}/releases/tag/${desktopTag || 'v0.4.0'}`}>
+                    <strong>OpenLife {desktopTag ? desktopTag.slice(1) : '0.4.0'}</strong> Что нового <ChevronRight size={15}/>
                 </a>
                 <h1><span>Из разговора</span> <span>в протокол</span></h1>
                 <p>Следите за расшифровкой во время встречи, а&nbsp;после — найдите решения и&nbsp;задачи по&nbsp;исходным репликам</p>
@@ -240,7 +240,7 @@ export function PublicSite() {
                     <p>Срок хранения можно изменить в кабинете</p>
                 </details>
                 <details><summary>Как установить OpenLife у себя?<ChevronDown/></summary>
-                    <p>Установите OpenLife через Docker и подключите модели для расшифровки и протокола</p>
+                    <p>{desktopTag ? 'Скачайте приложение для компьютера или разверните OpenLife на сервере через Docker' : 'Установите OpenLife через Docker и подключите модели для расшифровки и протокола'}</p>
                     <p><a href={`${repository}#readme`}>Инструкция на GitHub</a></p></details>
                 </div>
             </section>

@@ -1,6 +1,9 @@
 import {useRef, useState} from 'react'
 import {Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Maximize2, X} from 'lucide-react'
 import './tour.css'
+import installers from './installers.json'
+
+export const desktopTag = import.meta.env.VITE_DESKTOP_TAG || ''
 
 const screens = [
     {key:'home', label:'Кабинет', text:'Запишите разговор с микрофона или перетащите файл — последние встречи и избранное всегда под рукой'},
@@ -84,17 +87,26 @@ function Commands({code}: {code:string}) {
 export function QuickStart({repository}: {repository:string}) {
     const [server, setServer] = useState(false)
     const platform = /Android|iPhone|iPad/.test(navigator.userAgent) || navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform)
-        ? '' : /Mac/.test(navigator.platform) ? ' для Mac с Apple Silicon'
-        : /Win/.test(navigator.platform) ? ' для Windows x64'
-        : /Linux/.test(navigator.platform) ? ' для Linux x64' : ''
+        ? '' : /Mac/.test(navigator.platform) ? 'macOS Apple Silicon'
+        : /Win/.test(navigator.platform) ? 'Windows x64'
+        : /Linux/.test(navigator.platform) ? 'Linux x64' : ''
+    const downloads = Object.entries(installers).sort(([a],[b])=>Number(b===platform)-Number(a===platform))
+    const release = `${repository}/releases/download/${desktopTag}`
     const clone = `git clone ${repository}.git\ncd openlife\n`
     return <section id="install" className="site-chapter site-install" aria-label="Установка OpenLife">
         <div>
             <div className="site-index">04 / Установка</div>
             <h2>Запустите <em>у себя</em></h2>
             <p>Desktop и Mini для macOS, Windows и Linux — запись из меню и локальная расшифровка без Docker</p>
-            <a className="install-docs" href={`${repository}/actions/workflows/native.yml`}>Тестовая версия{platform}</a>
-            <p>Для скачивания тестовых сборок нужен аккаунт GitHub</p>
+            {desktopTag ? <div className="desktop-downloads">
+                {downloads.map(([os,file])=><a key={file} href={`${release}/${file}`} className={os===platform?'recommended':undefined}>
+                    Скачать для {os}
+                </a>)}
+                <a href={`${release}/SHA256SUMS`}>Контрольные суммы SHA-256</a>
+            </div> : <>
+                <a className="install-docs" href={`${repository}/actions/workflows/native.yml`}>Тестовая версия{platform && ` для ${platform}`}</a>
+                <p>Для скачивания тестовых сборок нужен аккаунт GitHub</p>
+            </>}
         </div>
         <div className="install-guide">
             <div className="tour-options" role="group" aria-label="Способ установки">

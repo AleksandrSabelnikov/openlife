@@ -30,6 +30,14 @@ try {
     return route.fulfill({path:fileURLToPath(new URL(file, root))})
   })
   await page.goto(base)
+  const tag = process.env.VITE_DESKTOP_TAG
+  const downloads = page.locator('#install a[href*="/releases/download/"]')
+  await expect(downloads).toHaveCount(tag ? 4 : 0)
+  if (tag) {
+    const files = ['OpenLife-macOS-arm64.dmg','OpenLife-Windows-x64.exe','OpenLife-Linux-x64.AppImage','SHA256SUMS']
+    expect(await downloads.evaluateAll(links=>links.map(a=>a.href).sort())).toEqual(
+      files.map(name=>`https://github.com/NESHTAT/openlife/releases/download/${tag}/${name}`).sort())
+  }
   await expect(page.locator('meta[http-equiv="Content-Security-Policy"]')).toHaveAttribute('content', /connect-src 'none'/)
   if (process.env.OPENLIFE_PAGES_URL) {
     const site = process.env.OPENLIFE_PAGES_URL.replace(/\/+$/, '') + '/'

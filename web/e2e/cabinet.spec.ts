@@ -289,6 +289,28 @@ test('приветствие, обзор пятницы и новые запис
   expect(calls).not.toContain('/v2/chat')
 })
 
+test('план дня связывает обещание с задачей и встречей без запроса к модели',async ({page})=>{
+  const calls = await fixture(page)
+  await page.setViewportSize({width:360,height:740})
+  const starts = new Date(2026,2,10,14,30).toISOString()
+  await page.route('**/api/v2/briefing/today?*',route=>route.fulfill({json:{
+    today:'2026-03-10',
+    reminders:[{id:'a',recording_id:id,start:42,description:'Отправлю макеты',deadline:'2026-03-10'}],
+    pending:[{task_id:'a',recording_id:id,start:42,text:'Отправлю макеты',recipient:'Анне',deadline:'2026-03-10'},
+      {task_id:null,recording_id:id,start:73,text:'Проверю смету',deadline:null,status:'suggested'}],
+    appointments:[{id:'demo',title:'Презентация',starts}],
+  }}))
+  await page.goto(origin+'/app/ask')
+  await page.getByRole('button',{name:'Что мне сегодня нужно сделать?'}).click()
+  const field = page.getByLabel('Вопрос по разговорам')
+  await field.press('Enter')
+  await expect(page.getByRole('link',{name:/Отправлю макеты/})).toHaveAttribute('href',`/app/conversations/${id}?tab=transcript&t=42`)
+  await expect(page.locator('.ask-reply')).toContainText('Кому: Анне')
+  await expect(page.getByRole('link',{name:/Без срока.*Проверю смету/})).toBeVisible()
+  await expect(page.getByRole('link',{name:/14:30.*Презентация/})).toHaveAttribute('href','/app/day?calendar=1&event=demo')
+  expect(calls).not.toContain('/v2/chat')
+})
+
 test('открытые обещания видны до первой записи дня, чат учитывает местный понедельник без AI',async ({page}) => {
   const calls = await fixture(page)
   await page.setViewportSize({width:320,height:680})

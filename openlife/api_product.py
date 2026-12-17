@@ -29,6 +29,7 @@ from .memory_v2 import INJECTION, hybrid, search_terms, terms
 from .model_keys import ModelOwner
 from .models import (
     Bookmark,
+    CalendarEvent,
     ChatTurn,
     ConversationMark,
     Memory,
@@ -254,6 +255,11 @@ def open_promises(
         query = query.where(Task.deadline < today, Task.status.in_(("accepted", "in_progress")))
     elif due == "today":
         query = query.where(Task.deadline == today)
+    elif due == "plan":
+        query = query.where(
+            (Task.deadline == today)
+            | ((Task.deadline < today) & Task.status.in_(("accepted", "in_progress")))
+        )
     elif due == "undated":
         query = query.where(Task.deadline.is_(None))
     if for_reminders:
@@ -494,44 +500,7 @@ def briefing(user: Owner, session: DB, tz: str = "UTC"):
             Insight.polarity == "stated",
         )
     )
-    urgent = case(
-        (Task.deadline < today, 0),
-        (Task.deadline == today, 1),
-        (Task.deadline == tomorrow, 2),
-        else_=3,
-    )
-    rows = (
-        session.execute(
-            select(
-                Task.id,
-                Task.description,
-                Task.assignee,
-                Task.deadline,
-                Task.priority,
-                Recording.id.label("recording_id"),
-                Recording.title,
-                TranscriptSegment.start,
-            )
-            .select_from(Task)
-            .join(TranscriptSegment, TranscriptSegment.id == Task.segment_id)
-            .join(Recording, Recording.id == TranscriptSegment.recording_id)
-            .join(Meeting, Meeting.recording_id == Recording.id)
-            .where(
-                Task.user_id == user,
-                TranscriptSegment.user_id == user,
-                Meeting.user_id == user,
-                Recording.user_id == user,
-                Meeting.archived.is_(False),
-                Recording.status == "ready",
-                Task.status.in_(("accepted", "in_progress")),
-                (Task.deadline <= tomorrow) | (Task.priority == "high"),
-            )
-            .order_by(urgent, (Task.priority == "high").desc(), Task.deadline.asc().nulls_last(), Task.id)
-            .limit(4)
-        )
-        .mappings()
-        .all()
-    )
+    rows = priority_tasks(session, user, today)
     sunday = today - timedelta(days=today.weekday() + 1)
     week_start, week_stop = period_bounds(sunday, tz, "week")
     weekly = session.scalar(
@@ -559,6 +528,90 @@ def briefing(user: Owner, session: DB, tz: str = "UTC"):
         "decisions": decisions,
         "reminders": [dict(row) for row in rows[:3]],
         "more": len(rows) > 3,
+    }
+
+
+def priority_tasks(session, user, today, *, plan=False):
+    tomorrow = today + timedelta(days=1)
+    relevant = (Task.deadline <= tomorrow) | (Task.priority == "high")
+    if plan:
+        relevant = (
+            Task.assignee.is_(None)
+            & Task.meeting_assignee_id.is_(None)
+            & ((Task.deadline <= today) | (Task.deadline.is_(None) & (Task.priority == "high")))
+        )
+    urgent = case(
+        (Task.deadline < today, 0),
+        (Task.deadline == today, 1),
+        (Task.deadline == tomorrow, 2),
+        else_=3,
+    )
+    return (
+        session.execute(
+            select(
+                Task.id,
+                Task.description,
+                Task.assignee,
+                Task.deadline,
+                Task.priority,
+                Recording.id.label("recording_id"),
+                Recording.title,
+                TranscriptSegment.start,
+            )
+            .select_from(Task)
+            .join(TranscriptSegment, TranscriptSegment.id == Task.segment_id)
+            .join(Recording, Recording.id == TranscriptSegment.recording_id)
+            .join(Meeting, Meeting.recording_id == Recording.id)
+            .where(
+                Task.user_id == user,
+                TranscriptSegment.user_id == user,
+                Meeting.user_id == user,
+                Recording.user_id == user,
+                Meeting.archived.is_(False),
+                Recording.status == "ready",
+                Task.status.in_(("accepted", "in_progress")),
+                relevant,
+            )
+            .order_by(urgent, (Task.priority == "high").desc(), Task.deadline.asc().nulls_last(), Task.id)
+            .limit(11 if plan else 4)
+        )
+        .mappings()
+        .all()
+    )
+
+
+@router.get("/briefing/today")
+def today_plan(user: Owner, session: DB, tz: str = "UTC"):
+    local = local_time(tz)
+    if not can_process(session, user):
+        return {"processing_required": True}
+    today = local.date()
+    _, stop = tz_bounds(today, tz)
+    tasks = priority_tasks(session, user, today, plan=True)
+    promises = open_promises(user, session, None, None, 10, due="plan", today=today)
+    stale = open_promises(user, session, None, local - timedelta(days=3), 3, for_reminders=True)
+    events = (
+        session.execute(
+            select(CalendarEvent.id, CalendarEvent.title, CalendarEvent.starts)
+            .where(
+                CalendarEvent.user_id == user,
+                CalendarEvent.starts >= local,
+                CalendarEvent.starts < stop,
+            )
+            .order_by(CalendarEvent.starts)
+            .limit(11)
+        )
+        .mappings()
+        .all()
+    )
+    return {
+        "today": today,
+        "appointments": [dict(row) for row in events[:10]],
+        "reminders": [dict(row) for row in tasks[:10]],
+        "pending": promises["items"] + stale["items"],
+        "more_tasks": len(tasks) > 10,
+        "more_events": len(events) > 10,
+        "more_promises": promises["truncated"] or stale["truncated"],
     }
 
 

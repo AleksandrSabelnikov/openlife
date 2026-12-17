@@ -79,6 +79,7 @@ def test_briefing_local_day_and_priorities(monkeypatch):
     from datetime import UTC, datetime
 
     from openlife import api_product
+    from openlife.models import CalendarEvent
 
     instant = datetime(2026, 3, 10, 23, 30, tzinfo=UTC)
     monkeypatch.setattr(api_product, "now", lambda: instant)
@@ -142,9 +143,21 @@ def test_briefing_local_day_and_priorities(monkeypatch):
     assert evening["day"] == evening["today"] == "2026-03-10"
     assert [r["start"] for r in evening["reminders"]] == [5, 4, 2]
     assert client.get("/api/v2/briefing?tz=Invalid/Zone", headers=auth).status_code == 422
+    plan = "/api/v2/briefing/today?tz=Europe/Moscow"
+    assert client.get(plan, headers=auth).json() == {"processing_required": True}
+    with Session(engine()) as db, db.begin():
+        for minutes in (-1, 60, 1290):
+            db.add(
+                CalendarEvent(user_id=uid, title=str(minutes), starts=instant + timedelta(minutes=minutes))
+            )
 
     consent(client, auth)
     consent(client, stranger)
+    summary = client.get(plan, headers=auth).json()
+    assert [row["start"] for row in summary["reminders"]] == [5, 4, 2]
+    assert [row["title"] for row in summary["appointments"]] == ["60"]
+    other_plan = client.get(plan, headers=stranger).json()
+    assert not other_plan["appointments"] and not other_plan["reminders"]
     url = "/api/v2/reminders"
     tz = "?tz=Europe/Moscow"
     items = client.get(url + tz, headers=auth).json()
@@ -158,6 +171,9 @@ def test_briefing_local_day_and_priorities(monkeypatch):
     assert client.get(path, headers=auth).json()["reminders"] == morning["reminders"]
     monkeypatch.setattr(api_product, "now", lambda: instant + timedelta(days=1))
     assert [r["days"] for r in client.get(url + tz, headers=auth).json()] == [-2, -1, 0]
+    with Session(engine()) as db, db.begin():
+        db.get(Task, UUID(morning["reminders"][0]["id"])).assignee = "Ведущий"
+    assert all(row["start"] != 5 for row in client.get(plan, headers=auth).json()["reminders"])
 
 
 def test_reminders_only_include_current_owner_confirmed_promises_and_active_goals(monkeypatch):

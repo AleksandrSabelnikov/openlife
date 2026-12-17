@@ -93,6 +93,8 @@ def database(state):
             windows_access(Path(init), directory=True)
             windows_access(state / "postgres.key", directory=False)
             temp = Path(init) / "db"
+            temp.mkdir(mode=0o700)
+            windows_access(temp, directory=True)
             run(
                 "initdb",
                 "-D",
@@ -281,7 +283,7 @@ def main():
     ):
         sys.exit("Не найдена модель Whisper Tiny")
     state.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if not args.data_dir and os.name == "nt":
+    if os.name == "nt":
         windows_access(state, directory=True)
     for k in list(os.environ):
         if k.startswith("OPENLIFE_"):

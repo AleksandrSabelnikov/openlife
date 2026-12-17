@@ -54,11 +54,16 @@ def model_files(archive, dest):
         raise ValueError("Missing Whisper weights")
 
 
-def package(work, folder, out):
+def package(work, folder, out, speech):
+    def smoke(binary):
+        run(sys.executable, "scripts/smoke_native.py", "--binary", binary, *speech, timeout=240)
+
     if sys.platform == "darwin":
         image = work / "image"
         app = image / "OpenLife.app" / "Contents"
         app.mkdir(parents=True)
+        # PyInstaller detects Contents/MacOS at runtime and loads Python from Frameworks.
+        shutil.move(folder / "_internal", app / "Frameworks")
         shutil.move(folder, app / "MacOS")
         (app / "Info.plist").write_bytes(
             plistlib.dumps(
@@ -73,14 +78,33 @@ def package(work, folder, out):
             )
         )
         (image / "Applications").symlink_to("/Applications")
+        smoke(app / "MacOS/OpenLife")
         result = out / "OpenLife-preview-macOS-arm64.dmg"
         run(
             "hdiutil", "create", "-ov", "-srcfolder", image, "-volname", "OpenLife", "-format", "UDZO", result
         )
     elif os.name == "nt":
         result = out / "OpenLife-preview-Windows-x86_64.exe"
+        # PostgreSQL drops administrator privileges. Exercise the program files under
+        # the user's Programs directory rather than the build agent's private temp tree.
+        programs = Path(os.environ["LOCALAPPDATA"]) / "Programs"
+        programs.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=programs) as installed:
+            stage = Path(installed) / "OpenLife"
+            shutil.copytree(folder, stage)
+            run(
+                "icacls",
+                stage,
+                "/grant",
+                f"{os.environ['USERNAME']}:(OI)(CI)RX",
+                "/T",
+                "/Q",
+                stdout=subprocess.DEVNULL,
+            )
+            smoke(stage / "OpenLife.exe")
         run("iscc", f"/DSourceDir={folder}", f"/O{out}", f"/F{result.stem}", "scripts/native.iss")
     else:
+        smoke(folder / "OpenLife")
         runtime = work / "runtime"
         fetch(
             runtime,
@@ -168,10 +192,8 @@ def build():
         run(sys.executable, "scripts/free-v1-notices.py", folder / "notices")
         for name in ("LICENSE", "THIRD_PARTY_NOTICES.md", "NATIVE.md"):
             shutil.copy(name, folder)
-        binary = folder / ("OpenLife.exe" if os.name == "nt" else "OpenLife")
         speech = ["--synthetic-speech", args.synthetic_speech] if args.synthetic_speech else []
-        run(sys.executable, "scripts/smoke_native.py", "--binary", binary, *speech, timeout=240)
-        package(work, folder, out)
+        package(work, folder, out, speech)
 
 
 if __name__ == "__main__":

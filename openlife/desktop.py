@@ -3,7 +3,6 @@
 import argparse
 import os
 import secrets
-import shutil
 import socket
 import subprocess
 import sys
@@ -12,6 +11,7 @@ import time
 import webbrowser
 from contextlib import contextmanager
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import fasteners
 import uvicorn
@@ -57,39 +57,42 @@ def database(state):
     if sys.platform.startswith("linux"):
         env.pop("LD_LIBRARY_PATH", None)
 
-    def run(tool, *args):
+    def run(tool, *args, check=True):
         exe = tools / (tool + (".exe" if os.name == "nt" else ""))
-        subprocess.run(
+        return subprocess.run(
             [str(exe), *args],
             env=env,
-            check=True,
+            check=check,
             stdout=subprocess.DEVNULL,
             creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
         )
 
+    ctl = ["-D", str(data), "-w", "-t", "60"]
     if not data.exists():
-        temp = state / "initializing"
-        if temp.exists():
-            shutil.rmtree(temp)
-        run(
-            "initdb",
-            "-D",
-            str(temp),
-            "-U",
-            "openlife",
-            "--auth=scram-sha-256",
-            "--encoding=UTF8",
-            "--locale=C",
-            f"--pwfile={state / 'postgres.key'}",
-        )
-        temp.rename(data)
+        with TemporaryDirectory(dir=state) as init:
+            temp = Path(init) / "db"
+            run(
+                "initdb",
+                "-D",
+                str(temp),
+                "-U",
+                "openlife",
+                "--auth=scram-sha-256",
+                "--encoding=UTF8",
+                "--locale=C",
+                f"--pwfile={state / 'postgres.key'}",
+            )
+            temp.rename(data)
+    elif (data / "postmaster.pid").exists():
+        # The profile lock is held. A previous launcher may have been forcibly closed.
+        if run("pg_ctl", "-D", str(data), "status", check=False).returncode == 0:
+            run("pg_ctl", *ctl, "-m", "fast", "stop")
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
     with (data / "postgresql.auto.conf").open("w", encoding="ascii") as cfg:
         cfg.write(f"listen_addresses='127.0.0.1'\nport={port}\nunix_socket_directories=''\n")
         cfg.write("log_min_error_statement=panic\nlog_parameter_max_length_on_error=0\n")
-    ctl = ["-D", str(data), "-w", "-t", "60"]
     run("pg_ctl", *ctl, "-l", os.devnull, "start")
     try:
         yield f"postgresql+psycopg://openlife:{password}@127.0.0.1:{port}/postgres"
@@ -157,6 +160,9 @@ def application(url, dist, shutdown):
     @app.get("/app/{path:path}")
     @app.get("/login")
     @app.get("/register")
+    @app.get("/terms")
+    @app.get("/privacy-policy")
+    @app.get("/forgot-password")
     def index():
         return FileResponse(dist / "index.html")
 
@@ -188,6 +194,12 @@ def serve(args, state, db_url, key, model):
     conf.set_main_option("script_location", str(resources() / "migrations").replace("%", "%%"))
     command.upgrade(conf, "head")
     ensure_bucket()
+    from sqlalchemy import select
+
+    from .models import User
+
+    with engine().connect() as conn:
+        start = "/app" if conn.scalar(select(User.id).limit(1)) else "/register"
 
     def shutdown():
         server.should_exit = True
@@ -213,12 +225,12 @@ def serve(args, state, db_url, key, model):
         while not server.started:
             if stop.wait(0.1):
                 return
-        print(f"OpenLife: {url}/app", flush=True)
+        print(f"OpenLife: {url}{start}", flush=True)
         if args.headless:
-            sys.stdin.readline()
+            os.read(sys.stdin.fileno(), 1)
             server.should_exit = True
         else:
-            webbrowser.open(url + "/app")
+            webbrowser.open(url + start)
 
     worker.start()
     threading.Thread(target=ready, daemon=True).start()

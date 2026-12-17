@@ -81,6 +81,7 @@ def check(command, state, audio, expect_speech):
         assert row["status"] == "ready", (row["status"], row.get("error_code"))
     with launch(command, state) as c:
         url = f"/api/v2/media/{rid}/audio"
+        assert c.post("/api/v2/desktop/stop").status_code == 401
         assert c.get(url).status_code in (401, 403)
         token = c.post("/api/v1/auth/login", json=credentials).raise_for_status().json()["access_token"]
         c.headers["Authorization"] = "Bearer " + token
@@ -94,6 +95,7 @@ def check(command, state, audio, expect_speech):
         playback = c.post(f"/api/v2/meetings/{rid}/playback").raise_for_status().json()
         del c.headers["Authorization"]
         assert c.get(playback["url"], headers={"Range": "bytes=-100"}).content == audio[-100:]
+        c.post("/api/v2/desktop/stop", headers={"Authorization": "Bearer " + token}).raise_for_status()
         print("Offline transcription, restart, original audio and media cookie OK")
 
 

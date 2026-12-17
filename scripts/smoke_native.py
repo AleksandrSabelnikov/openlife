@@ -67,11 +67,17 @@ def check(command, state, audio, expect_speech):
     credentials = {"username": "demo", "password": secrets.token_urlsafe(24)}
     with launch(command, state) as c:
         catalog = "/api/v2/desktop/whisper"
+        updates = "/api/v2/desktop/updates"
+        assert c.get(updates).status_code == 401
+        assert c.post(updates + "/enable").status_code == 401
         assert c.get(catalog).status_code == 401
         assert c.post(catalog + "/base").status_code == 401
         token = c.post("/api/v1/auth/register", json=credentials).raise_for_status().json()["access_token"]
         c.headers["Authorization"] = "Bearer " + token
         assert c.get(catalog).raise_for_status().json()["active"] == "tiny"
+        info = c.get(updates).raise_for_status().json()
+        assert not info["automatic"] and info["state"] == "idle" and info["current"]
+        assert c.post(updates + "/unknown").status_code == 404
         assert c.put(catalog + "/base").status_code == 409
         assert c.post(catalog + "/unknown").status_code == 404
         c.put(catalog + "/tiny").raise_for_status()

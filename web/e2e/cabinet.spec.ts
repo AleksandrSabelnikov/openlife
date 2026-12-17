@@ -123,6 +123,35 @@ test('напоминания откладываются отдельно от у
   await expect(page.locator('.personal-focus')).toContainText(goal.text)
 })
 
+test('обновления Desktop включаются явно и отменяются без выхода',async({page})=>{
+  await fixture(page)
+  await page.route('**/api/v2/asr/config',r=>r.fulfill({json:{desktop:true,available:false}}))
+  const actions:string[]=[]
+  const status={current:'0.5.0',automatic:false,can_install:true,state:'idle',size:178000000,latest:''}
+  await page.route('**/api/v2/desktop/updates**',r=>{
+    if(r.request().method()==='POST'){
+      const action=r.request().url().split('/').pop()!
+      actions.push(action)
+      if(action==='enable') Object.assign(status,{automatic:true,state:'ready',latest:'v0.5.1'})
+      if(action==='cancel') status.state='available'
+      if(action==='disable') status.automatic=false
+    }
+    return r.fulfill({json:status})
+  })
+  await page.goto(`${origin}/app/settings?section=voice`)
+  const panel=page.locator('.desktop-updates')
+  await expect(panel.getByText(/Проверка вручную/)).toBeVisible()
+  expect(actions).toEqual([])
+  await panel.getByRole('button',{name:'Включить автообновления'}).click()
+  await expect(panel.getByRole('status')).toContainText('установится при выходе')
+  if(process.env.OPENLIFE_UPDATE_SCREENSHOT)await panel.screenshot({path:process.env.OPENLIFE_UPDATE_SCREENSHOT})
+  await panel.getByRole('button',{name:'Отменить'}).click()
+  await expect(panel.getByRole('button',{name:/Скачать и установить/})).toBeVisible()
+  await panel.getByRole('button',{name:'Отключить автообновления'}).click()
+  await expect(panel.getByText(/Проверка вручную/)).toBeVisible()
+  expect(actions).toEqual(['enable','cancel','disable'])
+})
+
 test('загрузка Whisper не переключает модель и не выдаёт согласие',async({page})=>{
   const calls=await fixture(page)
   let active='tiny',installed=false

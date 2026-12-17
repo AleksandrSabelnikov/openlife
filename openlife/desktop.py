@@ -150,7 +150,7 @@ def work(stop):
         stop.wait(2)
 
 
-def application(url, dist, shutdown):
+def application(url, dist, shutdown, updates):
     from fastapi import HTTPException
     from fastapi.responses import FileResponse
     from fastapi.staticfiles import StaticFiles
@@ -183,6 +183,26 @@ def application(url, dist, shutdown):
     def close_desktop(user: Owner):
         shutdown()
         return {"stopping": True}
+
+    @app.get("/api/v2/desktop/updates")
+    def update_status(user: Owner):
+        return updates.snapshot()
+
+    @app.post("/api/v2/desktop/updates/{action}")
+    def update_action(action: str, user: Owner):
+        if action in ("enable", "disable"):
+            updates.automatic(action == "enable")
+            if action == "enable":
+                updates.start(automatic=True)
+        elif action in ("check", "download"):
+            updates.start(download=action == "download")
+        elif action == "cancel":
+            updates.cancel()
+        elif action == "release":
+            updates.open_release()
+        else:
+            raise HTTPException(404, "unknown_action")
+        return updates.snapshot()
 
     @app.get("/api/v2/desktop/whisper")
     def whisper_models(user: ModelOwner):
@@ -229,7 +249,7 @@ def application(url, dist, shutdown):
     return app
 
 
-def serve(args, state, db_url, key, model):
+def serve(args, state, db_url, key, model, updates):
     url = f"http://127.0.0.1:{args.port}"
     os.environ.update(
         OPENLIFE_DATABASE_URL=db_url,
@@ -263,7 +283,7 @@ def serve(args, state, db_url, key, model):
     def shutdown():
         server.should_exit = True
 
-    app = application(url, resources() / "web/dist", shutdown)
+    app = application(url, resources() / "web/dist", shutdown, updates)
     server = uvicorn.Server(
         uvicorn.Config(
             app,
@@ -294,6 +314,7 @@ def serve(args, state, db_url, key, model):
                     break
 
     worker.start()
+    threading.Thread(target=updates.schedule, args=(stop,), daemon=True).start()
     threading.Thread(target=ready, daemon=True).start()
     try:
         server.run()
@@ -333,9 +354,13 @@ def main():
             webbrowser.open(f"http://127.0.0.1:{args.port}/app")
         sys.exit("OpenLife уже запущен")
     try:
+        from .desktop_updates import Updates
+
+        updates = Updates(resources(), state)
         key = secret(state, "vault.key")
         with database(state) as db_url:
-            serve(args, state, db_url, key, model)
+            serve(args, state, db_url, key, model, updates)
+        updates.finish()
     finally:
         lock.release()
 

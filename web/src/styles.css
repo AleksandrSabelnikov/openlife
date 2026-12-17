@@ -4752,3 +4752,13 @@ h1, h2, h3, h4, p {
     .conversation-ui .transcript-line .t-actions { width:100%; }
 }
 @media (max-width:560px) { .record-room .rec-device,.record-room .rec-device select {width:100%;margin:0;} .settings-nav button {flex-grow:0;} }
+.desktop-updates h3 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.desktop-updates progress {
+    width: 100%;
+    accent-color: var(--ink);
+}

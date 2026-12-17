@@ -36,6 +36,8 @@ uv run --locked --group desktop --extra intelligence python scripts/build_native
 
 ## Подготовка файлов для скачивания
 
-Распакуйте артефакты всех трёх платформ из одной ревизии в `dist/native`. Запустите `python3.12 scripts/desktop_release.py --stage dist/desktop-candidate`. Скрипт проверит контрольные суммы и подготовит копии установщиков с именами из `web/src/features/entry/installers.json` и общий `SHA256SUMS`. Он не публикует файлы и не подписывает их.
+После успешной сборки всех трёх платформ в одном запуске Actions скачайте `desktop-candidate-<SHA>`. Внутри — три установщика и общий `SHA256SUMS`. Распакуйте архив и проверьте его из папки с файлами: `shasum -a 256 -c SHA256SUMS` на macOS или `sha256sum --check SHA256SUMS` на Linux. После распаковки ZIP в Linux может потребоваться `chmod +x OpenLife-Linux-x64.AppImage`.
+
+Для локальной подготовки распакуйте артефакты всех трёх платформ из одной ревизии в `dist/native`. Запустите `python3.12 scripts/desktop_release.py --stage dist/desktop-candidate`. Скрипт проверит контрольные суммы и подготовит копии установщиков с именами из `web/src/features/entry/installers.json` и общий `SHA256SUMS`. Он не публикует файлы и не подписывает их.
 
 После отдельной публикации релиза запустите сборку Pages с разрешения владельца. Она проверит последний публичный стабильный выпуск на GitHub. Если в нём есть все четыре файла, сайт покажет прямые ссылки на эту версию. Иначе останется ссылка на тестовые сборки. Браузер посетителя не запрашивает GitHub API.

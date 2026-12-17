@@ -23,8 +23,13 @@ def stage(source, dest):
         checks = []
         for name in FILES.values():
             preview = name.replace("OpenLife-", "OpenLife-preview-").replace("-x64.", "-x86_64.")
-            shutil.copy(source / preview, folder / name)
-            with (folder / name).open("rb") as stream:
+            target = folder / name
+            shutil.copyfile(source / preview, target)
+            if not target.stat().st_size:
+                raise ValueError(f"Empty installer: {preview}")
+            if target.suffix == ".AppImage":
+                target.chmod(0o755)
+            with target.open("rb") as stream:
                 digest = hashlib.file_digest(stream, "sha256").hexdigest()
             if (source / f"{preview}.sha256").read_text().strip() != f"{digest}  {preview}":
                 raise ValueError(f"Checksum mismatch: {preview}")

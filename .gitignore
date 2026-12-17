@@ -33,3 +33,5 @@ playwright-report/
 /docs/
 /deploy/reports/
 /meetings/qa/*-results.json
+desktop/src-tauri/target/
+desktop/src-tauri/gen/

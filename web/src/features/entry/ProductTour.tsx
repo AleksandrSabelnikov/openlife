@@ -83,13 +83,18 @@ function Commands({code}: {code:string}) {
 
 export function QuickStart({repository}: {repository:string}) {
     const [server, setServer] = useState(false)
+    const platform = /Android|iPhone|iPad/.test(navigator.userAgent) || navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform)
+        ? '' : /Mac/.test(navigator.platform) ? ' для Mac с Apple Silicon'
+        : /Win/.test(navigator.platform) ? ' для Windows x64'
+        : /Linux/.test(navigator.platform) ? ' для Linux x64' : ''
     const clone = `git clone ${repository}.git\ncd openlife\n`
     return <section id="install" className="site-chapter site-install" aria-label="Установка OpenLife">
         <div>
             <div className="site-index">04 / Установка</div>
             <h2>Запустите <em>у себя</em></h2>
-            <p>Попробуйте демо в браузере или установите OpenLife на свой сервер</p>
-            <a className="install-docs" href={`${repository}#readme`}>Руководство на GitHub</a>
+            <p>Desktop и Mini для macOS, Windows и Linux — запись из меню и локальная расшифровка без Docker</p>
+            <a className="install-docs" href={`${repository}/actions/workflows/native.yml`}>Тестовая версия{platform}</a>
+            <p>Для скачивания тестовых сборок нужен аккаунт GitHub</p>
         </div>
         <div className="install-guide">
             <div className="tour-options" role="group" aria-label="Способ установки">

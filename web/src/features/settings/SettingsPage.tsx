@@ -1,3 +1,4 @@
+import {recorder} from '../../recorder'
 import {DevicesPage} from './Devices'
 import {Selection} from '../../motion/Selection'
 import {FreeUsage} from './Usage'
@@ -53,6 +54,10 @@ export function SettingsPage({phone, token, onLogout, profile, onProfile, profil
     const [ver, refresh] = useState(0)
 
     async function stopDesktop() {
+        if (recorder.snapshot.state !== 'idle') {
+            setErr('Перед выходом завершите запись и сохраните её или удалите черновик')
+            return
+        }
         if (!confirm('Завершить OpenLife на этом компьютере? Перед выходом сохраните активную запись')) return
         setBusy(true)
         try {

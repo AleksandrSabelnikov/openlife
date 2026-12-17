@@ -1,0 +1,351 @@
+#![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+
+use std::{
+    io::{BufRead, BufReader},
+    process::{Child, Command, Stdio},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex,
+    },
+    thread,
+    time::{Duration, Instant},
+};
+use tauri::{
+    image::Image,
+    menu::{Menu, MenuItem},
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    AppHandle, LogicalSize, Manager, PhysicalPosition, PhysicalSize, RunEvent, WebviewUrl,
+    WebviewWindow, WebviewWindowBuilder, WindowEvent,
+};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+
+const ORIGIN: &str = "http://127.0.0.1:18083";
+
+struct Service {
+    child: Mutex<Child>,
+    dir: tempfile::TempDir,
+}
+
+impl Service {
+    fn start(smoke: bool) -> Result<(Self, tauri::Url), Box<dyn std::error::Error>> {
+        let exe = std::env::current_exe()?;
+        let binary = exe.parent().unwrap().join("server").join(if cfg!(windows) {
+            "OpenLife.exe"
+        } else {
+            "OpenLife"
+        });
+        let dir = tempfile::tempdir()?;
+        let mut cmd = Command::new(binary);
+        if smoke {
+            cmd.arg("--data-dir").arg(dir.path().join("test"));
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x08000000);
+        }
+        let mut child = cmd
+            .args(["--headless", "--stop-file"])
+            .arg(dir.path().join("stop"))
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .spawn()?;
+        let pipe = child.stdout.take().unwrap();
+        let service = Self {
+            child: Mutex::new(child),
+            dir,
+        };
+        let (tx, rx) = std::sync::mpsc::channel();
+        thread::spawn(move || {
+            for line in BufReader::new(pipe).lines().map_while(Result::ok) {
+                if let Some(url) = line.strip_prefix("OpenLife: ") {
+                    let _ = tx.send(url.to_owned());
+                }
+            }
+        });
+        let url = rx.recv_timeout(Duration::from_secs(120))?;
+        if url != format!("{ORIGIN}/app") && url != format!("{ORIGIN}/register") {
+            return Err("Unexpected desktop endpoint".into());
+        }
+        Ok((service, url.parse()?))
+    }
+
+    fn stop(&self) {
+        let mut child = self.child.lock().unwrap();
+        if child.try_wait().ok().flatten().is_some() {
+            return;
+        }
+        let _ = std::fs::write(self.dir.path().join("stop"), b"");
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while Instant::now() < deadline {
+            if child.try_wait().ok().flatten().is_some() {
+                return;
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+}
+
+impl Drop for Service {
+    fn drop(&mut self) {
+        self.stop()
+    }
+}
+
+struct Bounds {
+    size: PhysicalSize<u32>,
+    position: PhysicalPosition<i32>,
+    maximized: bool,
+}
+
+#[derive(Default)]
+struct Layout {
+    main: Mutex<Option<Bounds>>,
+    capturing: AtomicBool,
+}
+
+fn display(window: &WebviewWindow, mini: bool) -> tauri::Result<()> {
+    let layout = window.state::<Layout>();
+    let mut previous = layout.main.lock().unwrap();
+    if mini && previous.is_none() {
+        let cursor = window.cursor_position()?;
+        let monitor = window
+            .monitor_from_point(cursor.x, cursor.y)?
+            .or(window.current_monitor()?);
+        let maximized = window.is_maximized()?;
+        if maximized {
+            window.unmaximize()?;
+        }
+        *previous = Some(Bounds {
+            size: window.inner_size()?,
+            position: window.outer_position()?,
+            maximized,
+        });
+        window.set_min_size(None::<LogicalSize<f64>>)?;
+        window.set_resizable(false)?;
+        window.set_decorations(false)?;
+        window.set_always_on_top(true)?;
+        let size = LogicalSize::new(360., 520.);
+        window.set_size(size)?;
+        if let Some(screen) = monitor {
+            let area = screen.work_area();
+            let scale = screen.scale_factor();
+            let x = area.position.x;
+            let y = area.position.y;
+            let right = x + area.size.width as i32;
+            let bottom = y + area.size.height as i32;
+            let width = (size.width * scale) as i32;
+            let height = (size.height * scale) as i32;
+            let left = (cursor.x as i32 - width / 2)
+                .min(right - width - 8)
+                .max(x + 8);
+            let top = if cursor.y as i32 > y + (bottom - y) / 2 {
+                (bottom - height - 8).max(y)
+            } else {
+                y + 8
+            };
+            window.set_position(PhysicalPosition::new(left, top))?;
+        }
+    } else if !mini {
+        if let Some(bounds) = previous.take() {
+            window.set_always_on_top(false)?;
+            window.set_decorations(true)?;
+            window.set_resizable(true)?;
+            window.set_size(bounds.size)?;
+            window.set_position(bounds.position)?;
+            window.set_min_size(Some(LogicalSize::new(760., 560.)))?;
+            if bounds.maximized {
+                window.maximize()?;
+            }
+        }
+    }
+    window.unminimize()?;
+    window.show()?;
+    window.set_focus()
+}
+
+#[tauri::command]
+async fn desktop_mode(window: WebviewWindow, action: String) -> Result<(), String> {
+    match action.as_str() {
+        "main" => display(&window, false),
+        "mini" => display(&window, true),
+        "hide" => window.hide(),
+        "busy" | "idle" => {
+            let busy = action == "busy";
+            window
+                .state::<Layout>()
+                .capturing
+                .store(busy, Ordering::Release);
+            if let Some(tray) = window.app_handle().tray_by_id("openlife") {
+                let _ = tray.set_tooltip(Some(if busy {
+                    "OpenLife · Запись"
+                } else {
+                    "OpenLife"
+                }));
+                #[cfg(target_os = "macos")]
+                let _ = tray.set_title(Some(if busy { "●" } else { "" }));
+            }
+            Ok(())
+        }
+        _ => return Err("Unknown desktop action".into()),
+    }
+    .map_err(|e| e.to_string())
+}
+
+fn show(app: &AppHandle, mode: &str) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+        let _ = window.eval(format!(
+            "window.dispatchEvent(new CustomEvent('openlife:desktop',{{detail:'{mode}'}}))"
+        ));
+    }
+}
+
+fn main() {
+    let smoke = std::env::args_os()
+        .nth(1)
+        .is_some_and(|s| s == "--smoke-window");
+    let builder = tauri::Builder::default();
+    // WebKitGTK otherwise denies microphone requests without prompting.
+    #[cfg(target_os = "linux")]
+    let builder = builder.on_permission_request(|_, kind| {
+        use gtk::prelude::*;
+        use tauri::webview::{PermissionKind, PermissionResponse};
+        if !matches!(kind, PermissionKind::Microphone) {
+            return PermissionResponse::Deny;
+        }
+        let dialog = gtk::MessageDialog::builder()
+            .modal(true)
+            .text("Разрешить OpenLife доступ к микрофону?")
+            .buttons(gtk::ButtonsType::YesNo)
+            .build();
+        let response = dialog.run();
+        dialog.close();
+        if response == gtk::ResponseType::Yes {
+            PermissionResponse::Allow
+        } else {
+            PermissionResponse::Deny
+        }
+    });
+    let app = builder
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            show(app, "main")
+        }))
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .manage(Layout::default())
+        .invoke_handler(tauri::generate_handler![desktop_mode])
+        .setup(move |app| {
+            let (service, url) = Service::start(smoke)?;
+            app.manage(service);
+            let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
+                .title("OpenLife")
+                .inner_size(1180., 800.)
+                .min_inner_size(760., 560.)
+                .center()
+                .incognito(smoke)
+                .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled)
+                .on_document_title_changed(move |window, title| {
+                    if smoke && title == "OpenLife IPC OK" {
+                        println!("OpenLife window and Mini IPC OK");
+                        window.app_handle().exit(0);
+                    }
+                })
+                .on_navigation(|url| url.origin().ascii_serialization() == ORIGIN)
+                .initialization_script("window.__OPENLIFE_DESKTOP__=true")
+                .build()?;
+            if smoke {
+                let probe = window.clone();
+                thread::spawn(move || {
+                    for _ in 0..120 {
+                        thread::sleep(Duration::from_millis(250));
+                        let _ = probe.eval(include_str!("smoke.js"));
+                    }
+                    probe.app_handle().exit(2);
+                });
+            }
+            let mini = MenuItem::with_id(app, "mini", "Mini OpenLife", true, None::<&str>)?;
+            let open = MenuItem::with_id(app, "main", "Открыть OpenLife", true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", "Завершить OpenLife", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&mini, &open, &quit])?;
+            let icon = if cfg!(target_os = "macos") {
+                include_bytes!("../icons/tray.png").as_slice()
+            } else {
+                include_bytes!("../icons/icon.png").as_slice()
+            };
+            TrayIconBuilder::with_id("openlife")
+                .icon_templated(Image::from_bytes(icon)?)
+                .tooltip("OpenLife")
+                .menu(&menu)
+                .show_menu_on_left_click(cfg!(target_os = "linux"))
+                .on_menu_event(|app, event| match event.id().as_ref() {
+                    "mini" => show(app, "mini"),
+                    "main" => show(app, "main"),
+                    "quit" => app.exit(0),
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } = event
+                    {
+                        show(tray.app_handle(), "mini");
+                    }
+                })
+                .build(app)?;
+            let _ = app.global_shortcut().on_shortcut(
+                "CommandOrControl+Shift+Space",
+                |app, _, event| {
+                    if event.state == ShortcutState::Pressed {
+                        show(app, "mini");
+                    }
+                },
+            );
+            let handle = app.handle().clone();
+            window.on_window_event(move |event| {
+                if let WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    if let Some(w) = handle.get_webview_window("main") {
+                        let _ = w.hide();
+                    }
+                }
+            });
+            let handle = app.handle().clone();
+            thread::spawn(move || loop {
+                thread::sleep(Duration::from_secs(1));
+                if handle
+                    .state::<Service>()
+                    .child
+                    .lock()
+                    .unwrap()
+                    .try_wait()
+                    .ok()
+                    .flatten()
+                    .is_some()
+                {
+                    handle.exit(1);
+                    break;
+                }
+            });
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("OpenLife desktop startup failed");
+    app.run(|handle, event| match event {
+        RunEvent::ExitRequested { api, code, .. }
+            if code != Some(1) && handle.state::<Layout>().capturing.load(Ordering::Acquire) =>
+        {
+            api.prevent_exit();
+            show(handle, "finish");
+        }
+        RunEvent::Exit => handle.state::<Service>().stop(),
+        #[cfg(target_os = "macos")]
+        RunEvent::Reopen { .. } => show(handle, "main"),
+        _ => {}
+    });
+}

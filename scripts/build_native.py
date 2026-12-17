@@ -14,6 +14,7 @@ from pathlib import Path
 import pgserver
 
 ROOT = Path(__file__).resolve().parents[1]
+SHELL = ROOT / "desktop/src-tauri"
 WHISPER = "sherpa-onnx-whisper-tiny"
 MODEL_SHA = "c46116994e539aa165266d96b325252728429c12535eb9d8b6a2b10f129e66b1"
 RUNTIME_SHA = "617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46"
@@ -58,13 +59,17 @@ def package(work, folder, out, speech):
     def smoke(binary):
         run(sys.executable, "scripts/smoke_native.py", "--binary", binary, *speech, timeout=240)
 
+    ext = ".exe" if os.name == "nt" else ""
+    launcher = SHELL / "target/release" / f"openlife-desktop{ext}"
     if sys.platform == "darwin":
         image = work / "image"
         app = image / "OpenLife.app" / "Contents"
         app.mkdir(parents=True)
-        # PyInstaller detects Contents/MacOS at runtime and loads Python from Frameworks.
-        shutil.move(folder / "_internal", app / "Frameworks")
-        shutil.move(folder, app / "MacOS")
+        (app / "MacOS").mkdir()
+        (app / "Resources").mkdir()
+        shutil.copy(SHELL / "icons/icon.icns", app / "Resources")
+        shutil.copy(launcher, app / "MacOS/OpenLife")
+        shutil.move(folder, app / "MacOS/server")
         (app / "Info.plist").write_bytes(
             plistlib.dumps(
                 {
@@ -74,16 +79,25 @@ def package(work, folder, out, speech):
                     "CFBundlePackageType": "APPL",
                     "CFBundleShortVersionString": "0.5.0",
                     "CFBundleVersion": "1",
+                    "CFBundleIconFile": "icon.icns",
+                    "NSMicrophoneUsageDescription": "OpenLife использует микрофон для записи разговоров",
                 }
             )
         )
         (image / "Applications").symlink_to("/Applications")
-        smoke(app / "MacOS/OpenLife")
+        smoke(app / "MacOS/server/OpenLife")
+        run(app / "MacOS/OpenLife", "--smoke-window", timeout=180)
         result = out / "OpenLife-preview-macOS-arm64.dmg"
         run(
             "hdiutil", "create", "-ov", "-srcfolder", image, "-volname", "OpenLife", "-format", "UDZO", result
         )
-    elif os.name == "nt":
+    else:
+        stage = work / "desktop"
+        stage.mkdir()
+        shutil.move(folder, stage / "server")
+        folder = stage
+        shutil.copy(launcher, folder / f"OpenLife{ext}")
+    if os.name == "nt":
         result = out / "OpenLife-preview-Windows-x86_64.exe"
         # PostgreSQL drops administrator privileges. Exercise the program files under
         # the user's Programs directory rather than the build agent's private temp tree.
@@ -101,10 +115,11 @@ def package(work, folder, out, speech):
                 "/Q",
                 stdout=subprocess.DEVNULL,
             )
-            smoke(stage / "OpenLife.exe")
+            smoke(stage / "server/OpenLife.exe")
+            run(stage / "OpenLife.exe", "--smoke-window", timeout=180)
         run("iscc", f"/DSourceDir={folder}", f"/O{out}", f"/F{result.stem}", "scripts/native.iss")
-    else:
-        smoke(folder / "OpenLife")
+    elif sys.platform.startswith("linux"):
+        smoke(folder / "server/OpenLife")
         runtime = work / "runtime"
         fetch(
             runtime,
@@ -124,6 +139,17 @@ def package(work, folder, out, speech):
                 with path.open("rb") as src:
                     shutil.copyfileobj(src, target)
         result.chmod(0o755)
+        if os.environ.get("CI"):
+            run(
+                "dbus-run-session",
+                "--",
+                "xvfb-run",
+                "-a",
+                result,
+                "--appimage-extract-and-run",
+                "--smoke-window",
+                timeout=180,
+            )
     result.with_suffix(result.suffix + ".sha256").write_bytes(f"{digest(result)}  {result.name}\n".encode())
     print(result.name)
 
@@ -134,6 +160,7 @@ def build():
     parser.add_argument("--synthetic-speech", type=Path)
     args = parser.parse_args()
     os.chdir(ROOT)
+    run("cargo", "build", "--release", "--locked", "--manifest-path", SHELL / "Cargo.toml")
     out = ROOT / "dist/native"
     out.mkdir(exist_ok=True, parents=True)
     with tempfile.TemporaryDirectory() as tmp:

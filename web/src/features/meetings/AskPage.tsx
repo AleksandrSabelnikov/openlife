@@ -2,6 +2,7 @@ import {memo, useEffect, useLayoutEffect, useRef, useState} from 'react'
 import {ArrowUp, AudioLines, Check, ChevronDown, Square} from 'lucide-react'
 import {chatEvents, fmtClock, v2, type Conversation, type Source} from '../../api'
 import {promisesOverview} from './commitments'
+import {asksForPlan,todayPlan} from './todayPlan'
 import {ChatHistory,type Entry} from './ChatHistory'
 import {Listen,VoiceQuestion} from './VoiceQuestion'
 import {HandsFree} from './HandsFree'
@@ -11,10 +12,10 @@ const stages = {decision:'Договорённость', move:'Перенос', 
     proposal:'Предложение', question:'Вопрос', mention:'Упоминание'}
 type Claim = {text: string; source: Source; title?: string; recorded_at?: string; stage?:keyof typeof stages}
 type Result = {kind:'grounded'|'general'|'insufficient'|'unavailable'; claims:Claim[]; reason?:string; answer?:string}
-type Overview = {message:string; links?:{href:string; label:string}[]}
+type Overview = {message:string; links?:{href:string; label:string}[]; speech?:string}
 type Turn = {question:string; period:string; model?:string; result?:Result; overview?:Overview; error?:string}
 type ChatConfig = {allowed:boolean; models:string[]}
-const examples = ['Что я обещал сделать на этой неделе?', 'Что нужно отправить?', 'Как менялся срок запуска за последние три встречи?']
+const examples = ['Что мне сегодня нужно сделать?', 'Что я обещал сделать на этой неделе?', 'Как менялся срок запуска за последние три встречи?']
 
 function suggestions(claims:Claim[]){
     const text=claims.map(c=>c.text).join(' ')
@@ -70,7 +71,7 @@ function StreamedReply({claims = [], message, links}: {claims?:Claim[]; message?
     }, [claims.length, message])
     return <div ref={root} className="ask-reply">
         {message && <p><Words text={message}/></p>}
-        {links?.map(({href,label}) => <a className="ask-link" key={href} href={href}><Words text={label}/></a>)}
+        {links?.map(({href,label},i) => <a className="ask-link" key={`${href}-${i}`} href={href}><Words text={label}/></a>)}
         {claims.map(({text,source,title,recorded_at,stage},i) =>
         <a className={stage?'ask-quote ask-step':'ask-quote'} key={`${source.segment_id}-${i}`}
             href={`/app/conversations/${source.recording_id}?tab=transcript&t=${source.start}`}>
@@ -126,6 +127,13 @@ function smallTalk(question:string):Overview | undefined {
 // Only route whole overview requests here. Topic questions still require verified quotes.
 async function overview(token:string, question:string, period:string, signal:AbortSignal): Promise<Overview | undefined> {
     const text = question.toLowerCase().replace(/ё/g,'е').replace(/[?!.,…]+/g,' ').trim().replace(/\s+/g,' ')
+    if (asksForPlan(text)) {
+        const {since,until} = range(period)
+        const now = new Date().toISOString()
+        if ((since && since > now) || (until && until <= now)) return {message:'Сегодня не входит в выбранный период'}
+        const plan = await todayPlan(token,signal)
+        return {...plan,speech:[plan.message,...(plan.links || []).map(link=>link.label)].join('. ')}
+    }
     const promises = await promisesOverview(token,text,range(period),signal)
     if (promises) return promises
     const recent = /^(?:(?:так|привет) )?(?:(?:друже|друг|openlife) )?что (?:у нас |у меня )?нового$/.test(text)
@@ -260,7 +268,7 @@ export default function AskPage({token,draft}: {token:string; draft:string}) {
             const local = smallTalk(question) ?? (connection || saved?.recording_id || period==='saved' ? undefined : await overview(token, question, period, c.signal))
             if (local) {
                 update({overview:local})
-                return local.message
+                return local.speech || local.message
             }
             const previous = turns.at(-1)
             const followUp = /^(а |и |тогда |когда именно|кто именно|что ещё|подробнее|уточни)|(?:^|\s)(?:это|этого)(?:$|[\s?,.!])/iu.test(question)
@@ -334,7 +342,7 @@ export default function AskPage({token,draft}: {token:string; draft:string}) {
                 <div className="ask-user" title={turn.period}>{turn.question}</div>
                 <Reply turn={turn}/>
                 {!busy && i===turns.length-1 && (turn.overview || turn.result?.kind==='grounded' || turn.result?.kind==='general') && <>
-                    {!handsFree && <Listen text={turn.overview?.message || turn.result?.answer || turn.result!.claims.map(c=>c.text).join(' ')}/>}
+                    {!handsFree && <Listen text={turn.overview?.speech || turn.overview?.message || turn.result?.answer || turn.result!.claims.map(c=>c.text).join(' ')}/>}
                     {!!turn.result?.claims.length && <div className="ask-examples follow-ups">
                         {suggestions(turn.result.claims).map(text=><button key={text} disabled={dictating}
                             onClick={()=>{setQuery(text);field.current?.focus()}}>{text}</button>)}

@@ -4,7 +4,7 @@ import {ArrowRight, Clock3} from 'lucide-react'
 import {fmtClock, v2} from '../../api'
 import {details,sourceLink,type Commitments} from './commitments'
 
-type Reminder = {
+export type Reminder = {
     id:string; recording_id:string; title:string|null; start:number; description:string
     assignee:string|null; deadline:string|null; priority:string
 }

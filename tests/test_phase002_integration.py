@@ -235,6 +235,9 @@ def test_ask_across_confirmed_conversations(monkeypatch):
     assert client.get(promises + "?due=today&tz=UTC", headers=auth).json()["items"] == items
     assert client.get(promises + "?due=overdue&tz=UTC", headers=auth).json()["items"] == []
     assert client.get(promises + "?due=overdue&tz=Europe/Moscow", headers=auth).json()["items"] == items
+    plan = client.get("/api/v2/briefing/today?tz=Europe/Moscow", headers=auth).json()
+    assert plan["pending"] == items
+    assert plan["reminders"][0]["id"] == items[0]["task_id"]
     assert client.get(promises + "?due=undated", headers=auth).json()["items"] == []
     assert client.get(promises + "?offset=1", headers=auth).json()["items"] == []
     tomorrow = client.get("/api/v2/day?date=2026-03-03&plan=true", headers=auth).json()

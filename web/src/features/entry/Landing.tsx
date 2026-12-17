@@ -186,8 +186,8 @@ export function PublicSite() {
         <main id="main">
             <section className="site-hero">
                 <div className="hero-copy">
-                <a className="site-release" href={`${repository}/releases/tag/v0.3.0`}>
-                    <strong>OpenLife 0.3.0</strong> Что нового <ChevronRight size={15}/>
+                <a className="site-release" href={`${repository}/releases/tag/v0.4.0`}>
+                    <strong>OpenLife 0.4.0</strong> Что нового <ChevronRight size={15}/>
                 </a>
                 <h1><span>Из разговора</span> <span>в протокол</span></h1>
                 <p>Следите за расшифровкой во время встречи, а&nbsp;после — найдите решения и&nbsp;задачи по&nbsp;исходным репликам</p>
@@ -219,9 +219,9 @@ export function PublicSite() {
             <section id="questions" className="site-questions">
                 <div><div className="site-index">05 / Справка</div><h2>Частые <em>вопросы</em></h2></div>
                 <div>
-                <details><summary>Что появилось в OpenLife 0.3.0?<ChevronDown/></summary>
-                    <p>Диктофон показывает текст по ходу разговора. Включите «Главное», чтобы видеть решения, сроки и обещания</p>
-                    <p>В хронологии можно выбрать день, неделю или месяц и вернуться к конкретной реплике. На телефоне нажмите «+» на нижней панели, чтобы открыть все разделы</p></details>
+                <details><summary>Что появилось в OpenLife 0.4.0?<ChevronDown/></summary>
+                    <p>Спросите «Что мне сегодня нужно сделать?» — увидите задачи, обещания и ближайшие встречи. В чате можно сравнить несколько разговоров и проверить, как менялись сроки</p>
+                    <p>На GitHub доступны архивы для macOS, Windows и Linux. Для запуска нужен Docker с Compose v2</p></details>
                 <details><summary>Как подключить свою модель?<ChevronDown/></summary>
                     <p>После установки откройте «Настройки → Модели AI». Добавьте ключ Groq, OpenAI, Gemini или OpenRouter либо выберите настроенную администратором Ollama</p>
                     <p>Для облачной расшифровки через Groq отдельно разрешите передачу аудио. Для поиска по памяти в режиме «Без AI» ключ не нужен</p></details>

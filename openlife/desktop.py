@@ -1,6 +1,7 @@
 """Single-user Community process: loopback HTTP, private PostgreSQL and local files."""
 
 import argparse
+import csv
 import os
 import secrets
 import socket
@@ -24,6 +25,25 @@ def resources():
     if getattr(sys, "frozen", False):
         return Path(sys._MEIPASS)
     return Path(__file__).resolve().parents[1]
+
+
+def windows_access(path, *, directory):
+    """PostgreSQL drops Administrators privileges. Grant only the launching user's SID."""
+    if os.name != "nt":
+        return
+    flags = subprocess.CREATE_NO_WINDOW
+    system = Path(os.environ["SystemRoot"]) / "System32"
+    identity = subprocess.check_output(
+        [system / "whoami.exe", "/user", "/fo", "csv", "/nh"], creationflags=flags
+    ).decode("ascii", errors="replace")
+    sid = next(csv.reader(identity.splitlines()))[1]
+    rights = "(OI)(CI)F" if directory else "F"
+    subprocess.run(
+        [system / "icacls.exe", path, "/grant:r", f"*{sid}:{rights}", "/Q"],
+        check=True,
+        creationflags=flags,
+        stdout=subprocess.DEVNULL,
+    )
 
 
 def postgres_home():
@@ -70,6 +90,8 @@ def database(state):
     ctl = ["-D", str(data), "-w", "-t", "60"]
     if not data.exists():
         with TemporaryDirectory(dir=state) as init:
+            windows_access(Path(init), directory=True)
+            windows_access(state / "postgres.key", directory=False)
             temp = Path(init) / "db"
             run(
                 "initdb",
@@ -219,7 +241,7 @@ def serve(args, state, db_url, key, model):
         )
     )
     stop = threading.Event()
-    worker = threading.Thread(target=work, args=(stop,), daemon=True)
+    worker = threading.Thread(target=work, args=(stop,), daemon=True, name="desktop-worker")
 
     def ready():
         while not server.started:
@@ -259,6 +281,8 @@ def main():
     ):
         sys.exit("Не найдена модель Whisper Tiny")
     state.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if not args.data_dir and os.name == "nt":
+        windows_access(state, directory=True)
     for k in list(os.environ):
         if k.startswith("OPENLIFE_"):
             del os.environ[k]

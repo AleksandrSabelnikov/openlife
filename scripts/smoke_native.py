@@ -3,6 +3,7 @@
 import argparse
 import io
 import math
+import os
 import secrets
 import socket
 import subprocess
@@ -108,7 +109,7 @@ if __name__ == "__main__":
     cmd = [str(args.binary.resolve())] if args.binary else [sys.executable, "-m", "openlife.desktop"]
     if args.model_dir:
         cmd.extend(["--model-dir", str(args.model_dir.resolve())])
-    with tempfile.TemporaryDirectory(prefix="OpenLife test ") as temp:
+    with tempfile.TemporaryDirectory(prefix="OpenLife test ", dir=os.environ.get("LOCALAPPDATA")) as temp:
         check(
             cmd,
             Path(temp),

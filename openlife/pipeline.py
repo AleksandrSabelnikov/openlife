@@ -1,6 +1,7 @@
 import asyncio
 import json
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
@@ -192,15 +193,18 @@ def derive(session: Session, record: Recording, run: Attempt) -> int:
             )
         except Exception:  # noqa: BLE001 - the player falls back to a flat waveform
             pass
-        run.checkpoint("transcribing")
         cfg = settings()
         grant = (
             session.get(RemoteASRConsent, record.user_id, with_for_update={"read": True})
             if cfg.speech_source
             else None
         )
-        if grant and grant.scope == consent_scope(cfg.speech_source):
-            asr = LocalWhisper() if cfg.speech_source in LOCAL_MODELS else TailnetWhisper(cfg.speech_source)
+        authorized = grant and grant.scope == consent_scope(cfg.speech_source)
+        local = authorized and cfg.speech_source in LOCAL_MODELS
+        split_first = local and cfg.diarization_segmentation and not silent
+        run.checkpoint("diarizing" if split_first else "transcribing")
+        if authorized:
+            asr = LocalWhisper() if local else TailnetWhisper(cfg.speech_source)
         else:
             asr = None if silent else asr_provider()
         if meeting and isinstance(asr, TailnetWhisper) and meeting.info["language"] in ("ru", "en"):
@@ -221,19 +225,29 @@ def derive(session: Session, record: Recording, run: Attempt) -> int:
             except (OSError, ImportError, ValueError, RuntimeError):
                 return None, [], "failed"
 
-        # GPU recognition and CPU speaker analysis read the same normalized audio independently.
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            pending = (
-                pool.submit(identify)
-                if not silent and cfg.diarization_segmentation and cfg.diarization_embedding
-                else None
-            )
-            language, segments = ("und", []) if silent else asr.transcribe(wav)
-            run.checkpoint()
-            provider_diar, turns, speaker_status = None, [], "no_speech"
-            if segments:
-                run.checkpoint("diarizing")
-                provider_diar, turns, speaker_status = pending.result() if pending else identify()
+        provider_diar, turns, speaker_status = None, [], "no_speech"
+        if silent:
+            language, segments = "und", []
+        elif split_first:
+            # A local Whisper chunk can contain several voices. Split the audio, not the text.
+            provider_diar, turns, speaker_status = identify()
+            run.checkpoint("transcribing")
+            language, segments = asr.transcribe(wav, turns=turns)
+            if not segments:
+                provider_diar, turns, speaker_status = None, [], "no_speech"
+        else:
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                pending = (
+                    pool.submit(copy_context().run, identify)
+                    if cfg.diarization_segmentation and cfg.diarization_embedding
+                    else None
+                )
+                language, segments = asr.transcribe(wav)
+                run.checkpoint()
+                if segments:
+                    run.checkpoint("diarizing")
+                    provider_diar, turns, speaker_status = pending.result() if pending else identify()
+        run.checkpoint()
         owner_hint = None
         if turns:
             from .voice import match_voice

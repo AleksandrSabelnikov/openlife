@@ -24,6 +24,22 @@ def recognizer(root, variant):
     )
 
 
+def speech_ranges(wav, turns):
+    """Keep the entire recording, cutting between voices before Whisper decodes."""
+    rate = wav.getframerate()
+    total = wav.getnframes()
+    start = 0
+    for (_, end, label), (begin, _, following) in zip(turns, turns[1:]):
+        if label == following or end > begin:
+            continue
+        cut = round((end + begin) * rate / 2)
+        if cut - start < rate // 2 or total - cut < rate // 2:
+            continue
+        yield from chunk_ranges(wav, 20, start=start, stop=cut)
+        start = cut
+    yield from chunk_ranges(wav, 20, start=start, stop=total)
+
+
 class LocalWhisper:
     checkpoint = None
 
@@ -33,7 +49,7 @@ class LocalWhisper:
         self.variant = cfg.whisper_variant
         self.name = f"local:whisper-{self.variant}"
 
-    def transcribe(self, path):
+    def transcribe(self, path, *, turns=()):
         import numpy as np
 
         parts = []
@@ -42,7 +58,7 @@ class LocalWhisper:
             rate = wav.getframerate()
             if (rate, wav.getnchannels(), wav.getsampwidth()) != (16000, 1, 2):
                 raise ValueError("expected mono 16 kHz PCM")
-            for start, end in chunk_ranges(wav, 20):
+            for start, end in speech_ranges(wav, turns):
                 if self.checkpoint:
                     self.checkpoint()
                 wav.setpos(start)

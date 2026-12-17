@@ -94,10 +94,9 @@ def json_response(response):
     return json.loads(body)
 
 
-def chunk_ranges(wav, seconds):
+def chunk_ranges(wav, seconds, *, start=0, stop=None):
     """Partition PCM by exact frames, choosing a low-energy 100 ms window near each cut."""
-    rate, total = wav.getframerate(), wav.getnframes()
-    start = 0
+    rate, total = wav.getframerate(), wav.getnframes() if stop is None else stop
     while start < total:
         end = total
         if total - start > (seconds + 5) * rate:

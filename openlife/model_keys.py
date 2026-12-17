@@ -96,9 +96,10 @@ def personal_settings(session, user):
                 llm_without_key=row.provider == "ollama",
             )
     if cfg.desktop_dir and cfg.whisper_dir:
-        from .local_models import preference
+        from .local_models import directory, preference, speaker_options
 
         values.update(preference(cfg, user))
+        values.update(speaker_options(directory(cfg, user)))
     return cfg.model_copy(update=values) if values else None
 
 

@@ -1,9 +1,10 @@
 import math
+import threading
 import wave
 from functools import lru_cache
 from pathlib import Path
 
-from .config import settings
+from .config import model_settings
 
 
 class SherpaDiarization:
@@ -24,6 +25,7 @@ class SherpaDiarization:
         if not cfg.validate():
             raise ValueError("invalid diarization assets")
         self.operator = sx.OfflineSpeakerDiarization(cfg)
+        self.lock = threading.Lock()
 
     def speakers(self, path: Path) -> list[tuple[float, float, str]]:
         import numpy as np
@@ -35,7 +37,9 @@ class SherpaDiarization:
         duration = len(signal) / 16000
         labels = {}
         result = []
-        for row in self.operator.process(signal).sort_by_start_time():
+        with self.lock:
+            rows = self.operator.process(signal).sort_by_start_time()
+        for row in rows:
             if not (math.isfinite(row.start) and math.isfinite(row.end)):
                 continue
             start, end = max(0.0, row.start), min(duration, row.end)
@@ -45,11 +49,15 @@ class SherpaDiarization:
         return result
 
 
-@lru_cache
+@lru_cache(maxsize=1)
+def _detector(segmentation, embedding):
+    return SherpaDiarization(segmentation, embedding)
+
+
 def diarizer():
-    cfg = settings()
+    cfg = model_settings()
     if cfg.diarization_segmentation and cfg.diarization_embedding:
-        return SherpaDiarization(cfg.diarization_segmentation, cfg.diarization_embedding)
+        return _detector(cfg.diarization_segmentation, cfg.diarization_embedding)
     return None
 
 

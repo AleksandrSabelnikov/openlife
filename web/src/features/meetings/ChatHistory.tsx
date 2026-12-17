@@ -3,9 +3,9 @@ import {History, X} from 'lucide-react'
 import {fmtClock, v2, type Source} from '../../api'
 
 export type Entry = {
-    id:string; thread_id?:string; question:string; created_at:string; kind:'grounded'|'unavailable'|'insufficient'
+    id:string; thread_id?:string; question:string; created_at:string; kind:'grounded'|'general'|'unavailable'|'insufficient'
     context?:{model?:string; since?:string; until?:string; connection?:string; recording_id?:string; answer?:string}
-    claims:{text:string; source:Source}[]
+    claims:{text:string; source:Source; title?:string; recorded_at?:string}[]
 }
 
 export function ChatHistory({token, busy, onSelect,onResume}: {token:string; busy:boolean; onSelect:(text:string)=>void; onResume:(history:Entry[])=>void}) {
@@ -65,11 +65,12 @@ export function ChatHistory({token, busy, onSelect,onResume}: {token:string; bus
                 {group.map(entry=><div key={entry.id}>
                 {group.length>1 && <p>{entry.question}</p>}
                 {entry.context?.answer && <p>{entry.context.answer}</p>}
-                {entry.claims.map(({text,source},i) => <a key={i}
+                {entry.claims.map(({text,source,title,recorded_at},i) => <a key={i}
                     href={`/app/conversations/${source.recording_id}?tab=transcript&t=${source.start}`}>
+                    {recorded_at && <small>{new Date(recorded_at).toLocaleDateString('ru-RU')} · {title || 'Разговор'}</small>}
                     {fmtClock(source.start)} · {text}
                 </a>)}
-                {!entry.claims.length && <small>{entry.kind === 'insufficient' ? 'Цитат не найдено' : 'Ответ был недоступен'}</small>}
+                {!entry.claims.length && entry.kind!=='general' && <small>{entry.kind === 'insufficient' ? 'Цитат не найдено' : 'Ответ был недоступен'}</small>}
                 <button disabled={removing} onClick={() => {dialog.current?.close(); onSelect(entry.question)}}>Вставить вопрос</button>
                 </div>)}
             </details>)}

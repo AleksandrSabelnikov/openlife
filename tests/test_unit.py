@@ -8,8 +8,20 @@ from openlife import api
 from openlife.api import app
 from openlife.audio import AudioTooLong, InvalidAudio, normalize
 from openlife.db import db
-from openlife.extract import extract
+from openlife.extract import extract, promise_recipient
 from openlife.models_gateway import vectors
+
+
+def test_promise_recipient_requires_explicit_delivery():
+    roster = [{"first": "Анна"}, {"first": "Иван"}]
+    assert promise_recipient("Я отправлю Анне макет", roster) == "Анне"
+    assert promise_recipient("Пришлю отчёт Ивану", roster) == "Ивану"
+    assert promise_recipient("Напишу @team_design завтра", []) == "@team_design"
+    assert promise_recipient("Я передам команде план", []) == "команде"
+    assert promise_recipient("Я отправлю приглашения команде", []) == "команде"
+    assert promise_recipient("Проверю макет Анны", roster) is None
+    assert promise_recipient("Я напишу о встрече с Иваном", roster) is None
+    assert promise_recipient("Отправлю Анне письмо", []) is None
 
 
 def wav(path, seconds):

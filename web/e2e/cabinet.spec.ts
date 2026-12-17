@@ -280,7 +280,7 @@ test('приветствие, обзор пятницы и новые запис
   })
   await page.goto(origin+'/app/ask')
   const field = page.getByLabel('Вопрос по разговорам')
-  for (const [question, answer] of [['привет','Привет!'], ['что было в пятницу','13 марта'], ['так друже что нового','Открытие выставки']]) {
+  for (const [question, answer] of [['привет','Привет!'], ['как дела','Всё хорошо'], ['Привет, как у тебя дела?', 'Всё хорошо'], ['что было в пятницу','13 марта'], ['так друже что нового','Открытие выставки']]) {
     await field.fill(question)
     await field.press('Enter')
     await expect(page.locator('.ask-turn').last().locator('.ask-reply')).toContainText(answer)
@@ -383,7 +383,7 @@ test('поиск по памяти учитывает локальный ден�
   expect(queries[0]).not.toHaveProperty('model')
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
   await page.getByLabel('Период поиска').selectOption('all')
-  await page.getByRole('button',{name:'Модель: Без AI'}).click()
+  await page.getByRole('button',{name:'Выбрать модель'}).click()
   await page.getByRole('button',{name:'second-model'}).click()
   await page.getByLabel('Вопрос по разговорам').fill('Когда отправить план?')
   await page.getByLabel('Вопрос по разговорам').press('Enter')
@@ -469,6 +469,33 @@ test('на телефоне дополнительные разделы дост
   await expect(page).toHaveURL(/\/app\/day$/)
   await expect(more).toHaveAttribute('aria-expanded','false')
   await expect(page.getByRole('button',{name:'Предыдущий день'})).toBeEnabled()
+})
+
+test('обещания на телефоне: от вопроса к срокам и исходной реплике', async ({page}) => {
+  const calls = await fixture(page)
+  await page.setViewportSize({width:320,height:740})
+  const item = {recording_id:id,segment_id:'x',start:2,observed_at:date,recipient:'Анне',
+    text:'Я отправлю Анне макет',status:'accepted',title:'План команды',deadline:null}
+  await page.route('**/api/v2/memory/commitments?*',route=>{
+    const params = new URL(route.request().url()).searchParams
+    expect(params.get('tz')).toBeTruthy()
+    return route.fulfill({json:{items:params.get('due')==='today'?[]:[item],truncated:false}})
+  })
+  await page.goto(origin+'/app/ask')
+  await page.getByLabel('Вопрос по разговорам').fill('Что и кому я обещал?')
+  await page.getByLabel('Вопрос по разговорам').press('Enter')
+  await expect(page.locator('.ask-reply')).toContainText('Кому: Анне')
+  expect(calls).not.toContain('/v2/chat')
+  await page.getByRole('link',{name:'Открыть обещания'}).click()
+  await page.getByRole('button',{name:'Сегодня',exact:true}).click()
+  await expect(page.getByText('Нет обещаний с таким сроком')).toBeVisible()
+  await page.getByRole('button',{name:'Без срока'}).click()
+  await page.reload()
+  await expect(page.getByRole('button',{name:'Без срока'})).toHaveAttribute('aria-pressed','true')
+  await expect(page.locator('.promise-list')).toContainText('Кому: Анне')
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+  await page.locator('.promise-list a').click()
+  await expect(page.locator('.transcript-line.current')).toContainText(quote)
 })
 
 test('задачи на телефоне: смена статуса, фильтр и переход к источнику', async ({page}) => {

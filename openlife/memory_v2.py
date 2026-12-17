@@ -32,7 +32,7 @@ CONCEPTS = (
     ("клиент", "заказчик"),
     ("поставщик", "подрядчик", "исполнител"),
     ("встреч", "созвон", "совещан", "планёрк", "планерк"),
-    ("запуск", "релиз", "выпуск", "выкат", "опубликов"),
+    ("запуск", "запуст", "релиз", "выпуск", "выкат", "опубликов"),
     ("перенос", "перенес", "перенёс", "отлож", "сдвин", "изменил", "заменил", "отменил"),
     ("поручен", "задач", "задани"),
     ("решили", "договорил", "согласовал", "утвердил"),
@@ -95,6 +95,7 @@ def hybrid(
     dense=True,
     recording=None,
     scope=None,
+    per_recording=False,
 ):
     if since and until and since >= until:
         raise ValueError("invalid_time_range")
@@ -158,6 +159,8 @@ def hybrid(
     for key in sorted(scores, key=lambda key: (-scores[key], str(key))):
         memory, segment = candidates[key]
         stamp = fingerprint(memory.summary if memory.evidence == "user_edited" else segment.text)
+        if per_recording:
+            stamp = (segment.recording_id, stamp)
         if stamp in seen:
             continue
         seen.add(stamp)

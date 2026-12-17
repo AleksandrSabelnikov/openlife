@@ -1,9 +1,23 @@
 import {useState} from 'react'
-import {json, v2} from '../../api'
+import {AudioLines} from 'lucide-react'
+import {fmtClock, json, v2} from '../../api'
 import {details, sourceLink, type Commitments} from './commitments'
+import {TASK_STATUS} from './taskStatus'
 
-export function DayPromises({plan, token, today, refresh}: {
-    plan:Commitments; token:string; today:string; refresh:()=>void
+function PromiseInfo({item,today}:{item:Commitments['items'][number];today:string}) {
+    const late = item.deadline && item.deadline < today && item.status !== 'suggested'
+    const due = !item.deadline ? 'Без срока' : item.deadline===today ? 'Сегодня' :
+        new Date(`${item.deadline}T12:00`).toLocaleDateString('ru-RU',{day:'numeric', month:'long',year:item.deadline.slice(0,4)!==today.slice(0,4)?'numeric':undefined})
+    return <>
+        <small>{late && <b>Просрочено · </b>}{due}{item.recipient && ` · Кому: ${item.recipient}`}
+            {item.status!=='accepted' && ` · ${TASK_STATUS[item.status]}`}</small>
+        <span>{item.text}</span>
+        <small className="promise-source"><AudioLines size={15}/>{fmtClock(item.start)} · {item.title} · {new Date(item.observed_at).toLocaleDateString('ru-RU')}</small>
+    </>
+}
+
+export function DayPromises({plan, token, today, refresh, board=false}: {
+    plan:Commitments; token:string; today:string; refresh:()=>void; board?:boolean
 }) {
     const [saving,setSaving] = useState(false)
     const [error,setError] = useState('')
@@ -21,12 +35,14 @@ export function DayPromises({plan, token, today, refresh}: {
         } finally {setSaving(false)}
     }
 
-    return <section className="day-promises">
-        <h2>Открытые обещания</h2>
+    return <section className={board?'promise-list':'day-promises'} aria-label="Открытые обещания">
+        {!board && <h2>Открытые обещания</h2>}
         {plan.items.map(item => <div key={item.segment_id}>
             <a href={sourceLink(item)}>
-                <span>{item.text}</span>
-                <small>{item.deadline && item.deadline < today && item.status !== 'suggested' ? 'Просрочено · ' : ''}{details(item)}</small>
+                {board ? <PromiseInfo item={item} today={today}/> : <>
+                    <span>{item.text}</span>
+                    <small>{item.deadline && item.deadline < today && item.status !== 'suggested' ? 'Просрочено · ' : ''}{details(item)}</small>
+                </>}
             </a>
             {!!item.task_id && item.version != null && <div className="line-actions">
                 {item.status === 'suggested' ? <>
@@ -36,6 +52,6 @@ export function DayPromises({plan, token, today, refresh}: {
             </div>}
         </div>)}
         {error && <p role="alert">{error} <button onClick={refresh}>Обновить</button></p>}
-        <a href="/app/tasks">{plan.truncated ? 'Показаны первые 5 · Все задачи' : 'Все задачи'}</a>
+        {!board && <a href="/app/tasks?view=promises">{plan.truncated ? 'Показаны первые 5 · Все обещания' : 'Все обещания'}</a>}
     </section>
 }

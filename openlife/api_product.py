@@ -22,7 +22,7 @@ from .api_activity import owned_activity
 from .auth import DB, Owner
 from .config import model_settings as settings
 from .connections import directory, preparation
-from .extract import PROMISE_VERBS, promise_text
+from .extract import PROMISE_VERBS, promise_recipient, promise_text
 from .llm import ProviderError, authorization, endpoint
 from .meetings.models import Meeting
 from .memory_v2 import INJECTION, hybrid, search_terms, terms
@@ -190,13 +190,19 @@ def commitments(
     session: DB,
     since: AwareDatetime | None = None,
     until: AwareDatetime | None = None,
-    limit: int = Query(20, ge=1, le=50),
+    limit: Annotated[int, Query(ge=1, le=50)] = 20,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    due: Literal["all", "today", "overdue", "undated"] = "all",
+    tz: str = "UTC",
 ):
-    """Dates refer to when the promise was spoken, never an inferred deadline."""
-    return open_promises(user, session, since, until, limit)
+    """since/until filter the spoken date; due uses the task deadline in the viewer's calendar."""
+    today = local_time(tz).date() if due in {"today", "overdue"} else None
+    return open_promises(user, session, since, until, limit, offset=offset, due=due, today=today)
 
 
-def open_promises(user, session, since, until, limit, *, for_reminders=False):
+def open_promises(
+    user, session, since, until, limit, *, for_reminders=False, offset=0, due="all", today=None
+):
     if since and until and since >= until:
         raise HTTPException(422, "invalid_time_range")
     if not can_process(session, user):
@@ -211,6 +217,8 @@ def open_promises(user, session, since, until, limit, *, for_reminders=False):
             Memory.observed_at,
             Recording.title,
             Meeting.version,
+            Meeting.info["participants"].label("roster"),
+            Meeting.edits["people"].label("edited"),
             Task.id.label("task_id"),
             Task.description,
             Task.assignee,
@@ -228,6 +236,9 @@ def open_promises(user, session, since, until, limit, *, for_reminders=False):
             seg.user_id == user,
             Recording.user_id == user,
             Recording.status == "ready",
+            Meeting.archived.is_not(True),
+            Meeting.info["transcript_deleted"].astext.is_distinct_from("true"),
+            Task.meeting_assignee_id.is_(None),
             seg.tsv.bool_op("@@")(
                 func.to_tsquery(literal_column("'simple'::regconfig"), " | ".join(PROMISE_VERBS))
             ),
@@ -239,11 +250,16 @@ def open_promises(user, session, since, until, limit, *, for_reminders=False):
         query = query.where(Memory.observed_at >= since)
     if until:
         query = query.where(Memory.observed_at < until)
+    if due == "overdue":
+        query = query.where(Task.deadline < today, Task.status.in_(("accepted", "in_progress")))
+    elif due == "today":
+        query = query.where(Task.deadline == today)
+    elif due == "undated":
+        query = query.where(Task.deadline.is_(None))
     if for_reminders:
         query = (
             query.where(
                 Task.deadline.is_(None),
-                Task.meeting_assignee_id.is_(None),
                 seg.id.not_in(paused(user, "promise")),
             )
             .order_by(None)
@@ -253,6 +269,9 @@ def open_promises(user, session, since, until, limit, *, for_reminders=False):
     for row in session.execute(query.execution_options(yield_per=100)):
         text = promise_text(row.text)
         if not text or row.assignee or INJECTION.search(row.text):
+            continue
+        if offset:
+            offset -= 1
             continue
         if len(items) == limit:
             return {"items": items, "truncated": True}
@@ -266,6 +285,9 @@ def open_promises(user, session, since, until, limit, *, for_reminders=False):
                 "version": row.version,
                 "task_id": row.task_id if row.description == text else None,
                 "text": text,
+                "recipient": promise_recipient(
+                    text, row.edited if row.edited is not None else row.roster or []
+                ),
                 "status": row.status or "suggested",
                 "deadline": row.deadline,
             }
@@ -964,11 +986,13 @@ def chat_history(user: Owner, session: DB, limit: int = Query(50, ge=1, le=200))
         if claim["source"].get("quote")
     }
     current = {
-        str(sid): text
-        for sid, text in session.execute(
-            select(TranscriptSegment.id, TranscriptSegment.text)
+        str(sid): (text, title, recorded_at)
+        for sid, text, title, recorded_at in session.execute(
+            select(TranscriptSegment.id, TranscriptSegment.text, Recording.title, Recording.recorded_at)
+            .join(Recording, Recording.id == TranscriptSegment.recording_id)
             .join(Memory, Memory.segment_id == TranscriptSegment.id)
             .where(
+                Recording.user_id == user,
                 TranscriptSegment.user_id == user,
                 Memory.user_id == user,
                 Memory.evidence == "asr_excerpt",
@@ -984,13 +1008,22 @@ def chat_history(user: Owner, session: DB, limit: int = Query(50, ge=1, le=200))
             "context": row.context,
             "kind": row.kind,
             "mode": row.mode,
-            "claims": row.claims,
+            "claims": [
+                {
+                    **claim,
+                    "title": current[claim["source"]["segment_id"]][1],
+                    "recorded_at": current[claim["source"]["segment_id"]][2],
+                }
+                for claim in row.claims
+            ],
             "usage": row.usage,
             "created_at": row.created_at,
         }
         for row in rows
         if all(
-            c["source"].get("quote") and current.get(c["source"]["segment_id"]) == c["source"]["quote"]
+            c["source"].get("quote")
+            and (entry := current.get(c["source"]["segment_id"]))
+            and entry[0] == c["source"]["quote"]
             for c in row.claims
         )
     ]

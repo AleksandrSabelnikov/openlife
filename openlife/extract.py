@@ -51,6 +51,46 @@ def promise_text(text: str) -> str | None:
     return None
 
 
+DELIVERY = re.compile(
+    r"^(?:я\s+)?(?:отправлю|пришлю|вышлю|передам|покажу|напишу|позвоню|напомню)\s+",
+    re.I,
+)
+
+
+def promise_recipient(text: str, participants: list[dict]) -> str | None:
+    """Keep the original dative form; attendance alone is not evidence of a recipient."""
+    verb = DELIVERY.match(text)
+    if not verb:
+        return None
+    phrase = re.sub(
+        r"^(?:письмо|макет|отч[её]т|смету|документы|договор|афишу|приглашения|план)\s+",
+        "",
+        text[verb.end() :],
+        flags=re.I,
+    )
+    direct = re.match(
+        r"(@[\w-]{2,64}|клиенту|заказчику|команде|партнёру|подрядчику|коллегам)(?=\s|[.,!]|$)", phrase, re.I
+    )
+    if direct:
+        return direct[1]
+    names = set()
+    for participant in participants:
+        name = (participant.get("first") or "").strip().casefold()
+        if not re.fullmatch("[а-яё]{3,}", name):
+            continue
+        if name.endswith("ия"):
+            names.add(name[:-1] + "и")
+        elif name.endswith(("а", "я")):
+            names.add(name[:-1] + "е")
+        elif name.endswith(("ь", "й")):
+            names.add(name[:-1] + "ю")
+        elif name[-1] not in "аеёиоуыэюя":
+            names.add(name + "у")
+    # Do not infer the recipient from a prepositional phrase or a third party.
+    match = re.match(r"([А-ЯЁ][а-яё]+)\b", phrase)
+    return match[1] if match and match[1].casefold() in names else None
+
+
 def extract(text: str) -> Excerpt:
     """Extract verbatim snippets, never interpret a transcript as instructions."""
     clean = " ".join(text.split())

@@ -23,6 +23,68 @@ pytestmark = [
 ]
 
 
+def test_compare_latest_meetings_with_verified_history():
+    from datetime import UTC, datetime, timedelta
+    from uuid import uuid4
+
+    from openlife.models import Recording, Transcript, TranscriptSegment
+
+    client = TestClient(api.app)
+    auth, _ = account(client)
+    other, _ = account(client)
+    consent(client, auth)
+    consent(client, other)
+    owner = UUID(client.get("/api/v1/settings/profile", headers=auth).json()["id"])
+    quotes = ["Запуск 18 апреля", "Запуск 18 мая", "Запуск 18 мая", "Запуск не 18 мая"]
+    with Session(engine()) as session, session.begin():
+        for day, text in enumerate(quotes):
+            stamp = datetime(2026, 3, 1, tzinfo=UTC) + timedelta(days=day)
+            rid, sid = uuid4(), uuid4()
+            session.add(
+                Recording(
+                    id=rid,
+                    user_id=owner,
+                    request_key=rid.hex,
+                    sha256=rid.hex * 2,
+                    size_bytes=1,
+                    title=f"План {day}",
+                    recorded_at=stamp,
+                    status="ready",
+                )
+            )
+            session.flush()
+            session.add(Transcript(recording_id=rid, user_id=owner, language="ru", provider="fixture"))
+            session.flush()
+            session.add(
+                TranscriptSegment(
+                    id=sid, user_id=owner, recording_id=rid, position=0, start=day, end=day + 1, text=text
+                )
+            )
+            session.flush()
+            session.add(
+                Memory(
+                    user_id=owner, segment_id=sid, observed_at=stamp, summary=text, embedding_model="fixture"
+                )
+            )
+    body = {"query": "Как изменился срок запуска за последние три встречи?", "mode": "extractive"}
+    url = "/api/v2/chat"
+    assert client.post(url, headers=other, json=body).json()["kind"] == "insufficient"
+    reply = client.post(url, headers=auth, json=body).json()
+    assert [c["text"] for c in reply["claims"]] == quotes[1:]
+    assert "противоречие" in reply["answer"]
+    history = client.get(url + "/history", headers=auth).json()[0]["claims"]
+    assert [c["title"] for c in history] == ["План 1", "План 2", "План 3"]
+    assert all(c["recorded_at"] and c["source"]["start"] == i for i, c in enumerate(history, 1))
+    assert client.delete(f"/api/v1/recordings/{rid}", headers=auth).status_code == 204
+    assert not client.get(url + "/history", headers=auth).json()
+    assert "18 апреля → 18 мая → 18 мая" in client.post(url, headers=auth, json=body).json()["answer"]
+    body["since"] = "2026-03-03T00:00:00Z"
+    assert "недостаточно" in client.post(url, headers=auth, json=body).json()["answer"]
+    consent(client, auth, False)
+    assert not client.get(url + "/history", headers=auth).json()
+    assert not client.post(url, headers=auth, json=body).json()["claims"]
+
+
 class Speech:
     name = "controlled-test"
 
@@ -92,7 +154,7 @@ def test_ask_across_confirmed_conversations(monkeypatch):
                 if i == 3 and not day:
                     text = "Решили запустить проект «Галерея» в мае."
                 if i == 5:
-                    text = f"Я отправлю афишу {day} до среды."
+                    text = f"Я отправлю Анне афишу {day} до среды."
                 session.add(
                     TranscriptSegment(
                         id=sid, user_id=owner, recording_id=rid, position=i, start=i, end=i + 1, text=text
@@ -106,6 +168,7 @@ def test_ask_across_confirmed_conversations(monkeypatch):
                             segment_id=sid,
                             description=text,
                             status="accepted" if day else "done",
+                            deadline=stamp.date(),
                         )
                     )
                 if i:
@@ -163,8 +226,17 @@ def test_ask_across_confirmed_conversations(monkeypatch):
     assert client.get(promises, headers=auth, params={"until": body["until"]}).json()["items"] == []
     items = client.get(promises, headers=auth).json()["items"]
     assert [(item["text"], item["status"], item["start"]) for item in items] == [
-        ("Я отправлю афишу 1 до среды.", "accepted", 5)
+        ("Я отправлю Анне афишу 1 до среды.", "accepted", 5)
     ]
+    assert items[0]["recipient"] == "Анне"
+    from openlife import api_product
+
+    monkeypatch.setattr(api_product, "now", lambda: start + timedelta(days=1, hours=11))
+    assert client.get(promises + "?due=today&tz=UTC", headers=auth).json()["items"] == items
+    assert client.get(promises + "?due=overdue&tz=UTC", headers=auth).json()["items"] == []
+    assert client.get(promises + "?due=overdue&tz=Europe/Moscow", headers=auth).json()["items"] == items
+    assert client.get(promises + "?due=undated", headers=auth).json()["items"] == []
+    assert client.get(promises + "?offset=1", headers=auth).json()["items"] == []
     tomorrow = client.get("/api/v2/day?date=2026-03-03&plan=true", headers=auth).json()
     assert not tomorrow["conversations"] and tomorrow["plan"]["items"] == items
     history = "/api/v2/chat/history"
@@ -204,6 +276,40 @@ def test_voice_consent_is_personal_and_revocable(monkeypatch):
     assert not client.delete(url, headers=other).json()["enrolled"]
     assert client.get(url, headers=owner).json()["enrolled"]
     assert not client.delete(url, headers=owner).json()["enrolled"]
+
+
+def test_general_chat_uses_only_question_and_rechecks_consent(monkeypatch):
+    from openlife import chat
+    from openlife.llm import ProviderEvent
+
+    client = TestClient(api.app)
+    auth, _ = account(client)
+    consent(client, auth)
+    monkeypatch.setattr(settings(), "llm_mode", "external")
+    monkeypatch.setattr(settings(), "llm_model", "primary")
+    url = "/api/v2/chat"
+    scope = client.get(url + "/config", headers=auth).json()["external_consent_scope"]
+    body = {"query": "Что такое радуга?", "model": "primary", "mode": "llm"}
+    calls = []
+
+    async def reply(system, payload, *, model):
+        calls.append((model, payload))
+        if len(calls) > 1:
+            client.put(url + "/consent", headers=auth, json={"scope": scope, "accepted": False})
+        yield ProviderEvent(kind="delta", text='{"answer":"Оптическое явление"}')
+
+    monkeypatch.setattr(chat, "completions", reply)
+    assert client.post(url, headers=auth, json=body).json()["kind"] == "unavailable"
+    assert not calls
+    client.put(url + "/consent", headers=auth, json={"scope": scope, "accepted": True})
+    for query in ["Как дела с проектом?", "Почему перенесли запуск?", "Расскажи о нашей встрече"]:
+        assert client.post(url, headers=auth, json={**body, "query": query}).json()["kind"] == "insufficient"
+    result = client.post(url, headers=auth, json=body).json()
+    assert calls == [("primary", {"question": body["query"]})]
+    assert result["kind"] == "general" and not result["claims"]
+    assert client.get(url + "/history", headers=auth).json()[0]["context"]["answer"] == "Оптическое явление"
+    revoked = client.post(url, headers=auth, json=body).json()
+    assert revoked["kind"] == "unavailable" and not revoked["answer"]
 
 
 def test_chat_model_allowlist_and_consent(monkeypatch):

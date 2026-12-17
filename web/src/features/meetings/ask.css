@@ -68,6 +68,14 @@
 .ask-quote { display: block; margin-bottom: 1.35rem; line-height: 1.65; }
 .ask-quote small { margin-top: .45rem; }
 .ask-quote svg { flex: none; }
+.ask-step { position:relative; margin:0; padding:0 0 1.15rem 1.3rem; line-height:1.45; }
+.ask-step:first-of-type { margin-top:1rem; }
+.ask-step::before,.ask-step::after { content:""; position:absolute; left:4px; top:.62rem; }
+.ask-step::before { width:1px; bottom:-.62rem; background:var(--line); }
+.ask-step:last-child::before { display:none; }
+.ask-step::after { width:7px; height:7px; border-radius:50%; transform:translate(-3px,-3px); background:var(--muted); }
+.ask-step strong { display:block; font-size:.86rem; font-weight:600; margin-bottom:.2rem; }
+.ask-step small { margin-top:.25rem; }
 .ask-link { display:block; width:fit-content; margin-top:.65rem; font-size:.92rem; text-decoration:underline; text-underline-offset:.2em; text-decoration-color:var(--border); }
 .ask-link:hover { text-decoration-color:currentColor; }
 .ask-wave { width: 36px; height: 36px; display: block; }
@@ -117,7 +125,7 @@
     .ask-page textarea { min-height:44px; padding-block:.6rem; }
     .ask-page .ask-tools {
         display:grid;
-        grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) 44px 44px;
+        grid-template-columns:minmax(0,1fr) minmax(0,1.34fr) 44px 44px;
         margin:0;
     }
     .ask-tools select[aria-label] {
@@ -130,10 +138,15 @@
     }
     .ask-tools select::picker(select) { appearance:auto; }
     .ask-page .ask-tools :is(button,select) { min-height:44px; }
-    .ask-picker > button { padding-inline:.25rem; }
+    .ask-page .ask-picker > button { padding-inline:.125rem; gap:.2rem; }
+    .ask-picker > button .ask-model-placeholder { white-space:normal; overflow-wrap:normal; line-height:1.15; }
     .ask-page .ask-tools :is(.dictate,.ask-send) { width:44px; padding:0; justify-content:center; }
     .ask-tools .voice-note { grid-column:1/-1; }
     .ask-options a { display:flex; align-items:center; min-height:44px; }
     .ask-start { padding-block:.5rem; }
     .ask-examples { margin-top:.85rem; gap:.35rem; }
+}
+@media (max-width:379px) {
+    .ask-page .ask-tools { grid-template-columns:minmax(0,1fr) minmax(0,1fr) 44px 44px; gap:0; }
+    .ask-page .ask-tools select[aria-label] { padding-inline:0; font-size:.8rem; }
 }

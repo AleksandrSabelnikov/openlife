@@ -7,12 +7,14 @@ import {Listen,VoiceQuestion} from './VoiceQuestion'
 import {HandsFree} from './HandsFree'
 import './ask.css'
 
-type Claim = {text: string; source: Source; title?: string; recorded_at?: string}
-type Result = {kind:'grounded'|'insufficient'|'unavailable'; claims:Claim[]; reason?:string; answer?:string}
+const stages = {decision:'Договорённость', move:'Перенос', confirmation:'Подтверждение',
+    proposal:'Предложение', question:'Вопрос', mention:'Упоминание'}
+type Claim = {text: string; source: Source; title?: string; recorded_at?: string; stage?:keyof typeof stages}
+type Result = {kind:'grounded'|'general'|'insufficient'|'unavailable'; claims:Claim[]; reason?:string; answer?:string}
 type Overview = {message:string; links?:{href:string; label:string}[]}
 type Turn = {question:string; period:string; model?:string; result?:Result; overview?:Overview; error?:string}
 type ChatConfig = {allowed:boolean; models:string[]}
-const examples = ['Что я обещал сделать на этой неделе?', 'Что нужно отправить?', 'Какие сроки обсуждали?']
+const examples = ['Что я обещал сделать на этой неделе?', 'Что нужно отправить?', 'Как менялся срок запуска за последние три встречи?']
 
 function suggestions(claims:Claim[]){
     const text=claims.map(c=>c.text).join(' ')
@@ -69,9 +71,10 @@ function StreamedReply({claims = [], message, links}: {claims?:Claim[]; message?
     return <div ref={root} className="ask-reply">
         {message && <p><Words text={message}/></p>}
         {links?.map(({href,label}) => <a className="ask-link" key={href} href={href}><Words text={label}/></a>)}
-        {claims.map(({text,source,title,recorded_at},i) =>
-        <a className="ask-quote" key={`${source.segment_id}-${i}`}
+        {claims.map(({text,source,title,recorded_at,stage},i) =>
+        <a className={stage?'ask-quote ask-step':'ask-quote'} key={`${source.segment_id}-${i}`}
             href={`/app/conversations/${source.recording_id}?tab=transcript&t=${source.start}`}>
+            {stage && <strong><Words text={stages[stage]}/></strong>}
             <span><Words text={`«${text}»`}/></span>
             <small><AudioLines size={15}/>{fmtClock(source.start)} · {title || 'Разговор'}
                 {recorded_at && ` · ${new Date(recorded_at).toLocaleDateString('ru-RU')}`}</small>
@@ -105,14 +108,26 @@ function range(period:string) {
 
 const weekdays = ['воскресенье', 'понедельник', 'вторник', 'среду', 'четверг', 'пятницу', 'субботу']
 
+function smallTalk(question:string):Overview | undefined {
+    const text = question.toLowerCase().replace(/ё/g,'е').replace(/[?!.,…]+/g,' ').trim().replace(/\s+/g,' ')
+    if (/^(?:(?:привет|приветствую|здравствуй(?:те)?|openlife) )?как (?:у (?:тебя|вас) )?(?:дела|ты|вы|настроение|жизнь)(?: сегодня)?$/.test(text)) {
+        return {message:'Всё хорошо, спасибо! А у вас как дела?'}
+    }
+    if (/^(?:привет|приветствую|здравствуй(?:те)?|доброе утро|добрый (?:день|вечер))(?: openlife)?$/.test(text)) {
+        return {message:'Привет! Чем могу помочь?'}
+    }
+    if (/^(?:спасибо(?: большое)?|большое спасибо|благодарю)(?: тебя| вас)?$/.test(text)) return {message:'Пожалуйста!'}
+    if (/^(?:пока|до встречи|до свидания)$/.test(text)) return {message:'До встречи!'}
+    if (/^(?:кто ты|что ты умеешь|как тебя зовут)$/.test(text)) {
+        return {message:'Я OpenLife. Помогу вспомнить договорённости, найти обещания и сравнить решения на разных встречах'}
+    }
+}
+
 // Only route whole overview requests here. Topic questions still require verified quotes.
 async function overview(token:string, question:string, period:string, signal:AbortSignal): Promise<Overview | undefined> {
     const text = question.toLowerCase().replace(/ё/g,'е').replace(/[?!.,…]+/g,' ').trim().replace(/\s+/g,' ')
     const promises = await promisesOverview(token,text,range(period),signal)
     if (promises) return promises
-    if (/^(?:привет|приветствую|здравствуй(?:те)?|доброе утро|добрый (?:день|вечер))(?: openlife)?$/.test(text)) {
-        return {message:'Привет! Я помогу вспомнить, о чём вы договорились. Спросите, например: «Что было в пятницу?»'}
-    }
     const recent = /^(?:(?:так|привет) )?(?:(?:друже|друг|openlife) )?что (?:у нас |у меня )?нового$/.test(text)
     const match = /^(?:что было|что обсуждали|что мы обсуждали|какие были встречи|что нового) (?:в |во )?(?:прошлую |прошлый |прошлое )?([а-я]+)$/.exec(text)
     const when = match?.[1] ?? ''
@@ -242,7 +257,7 @@ export default function AskPage({token,draft}: {token:string; draft:string}) {
         field.current?.focus({preventScroll:true})
         const update = (data:Partial<Turn>) => setTurns(prev => [...prev.slice(0,-1), {...turn,...data}])
         try {
-            const local = connection || saved?.recording_id || period==='saved' ? undefined : await overview(token, question, period, c.signal)
+            const local = smallTalk(question) ?? (connection || saved?.recording_id || period==='saved' ? undefined : await overview(token, question, period, c.signal))
             if (local) {
                 update({overview:local})
                 return local.message
@@ -282,7 +297,7 @@ export default function AskPage({token,draft}: {token:string; draft:string}) {
                 if (event === 'error') throw new Error('chat_error')
                 if (event === 'citation') {
                     claims.push(data as Claim)
-                    if (!model) update({result:{kind:'grounded',claims:[...claims]}})
+                    if (!model && !claims[0].stage) update({result:{kind:'grounded',claims:[...claims]}})
                 }
                 if (event === 'answer') {
                     const result=data as Result
@@ -318,7 +333,7 @@ export default function AskPage({token,draft}: {token:string; draft:string}) {
             {turns.map((turn,i) => <div key={`${chatId}-${i}`} className="ask-turn">
                 <div className="ask-user" title={turn.period}>{turn.question}</div>
                 <Reply turn={turn}/>
-                {!busy && i===turns.length-1 && (turn.overview || turn.result?.kind==='grounded') && <>
+                {!busy && i===turns.length-1 && (turn.overview || turn.result?.kind==='grounded' || turn.result?.kind==='general') && <>
                     {!handsFree && <Listen text={turn.overview?.message || turn.result?.answer || turn.result!.claims.map(c=>c.text).join(' ')}/>}
                     {!!turn.result?.claims.length && <div className="ask-examples follow-ups">
                         {suggestions(turn.result.claims).map(text=><button key={text} disabled={dictating}
@@ -341,9 +356,9 @@ export default function AskPage({token,draft}: {token:string; draft:string}) {
                     {Object.entries(periods).map(([id,name]) => <option key={id} value={id}>{name}</option>)}
                 </select>
                 <div className="ask-picker" ref={picker}>
-                    <button type="button" aria-expanded={open} aria-label={`Модель: ${model || 'Без AI'}`}
+                    <button type="button" aria-expanded={open} aria-label={model ? `Модель: ${model}` : 'Выбрать модель'}
                         disabled={busy||handsFree} onClick={() => setOpen(!open)}>
-                        <span>{model || 'Без AI'}</span><ChevronDown size={14}/>
+                        <span className={model ? undefined : 'ask-model-placeholder'}>{model || 'Выбрать модель'}</span><ChevronDown size={14}/>
                     </button>
                     {open && <div className="ask-options" role="group" aria-label="Выбор модели">
                         {['', ...config?.models ?? []].map(id =>

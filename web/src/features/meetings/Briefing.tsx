@@ -91,7 +91,7 @@ export function Review({data}:{data:Briefing}) {
             {data.goals.map((goal,i)=><div className="personal-goal" key={i}>{goal}</div>)}
         </section>}
         {!!data.pending?.length && <section className="home-plan">
-            <div className="recent-heading"><h2>Проверить обещания</h2><a href="/app/day">Мой день <ArrowRight size={16}/></a></div>
+            <div className="recent-heading"><h2>Проверить обещания</h2><a href="/app/tasks?view=promises">Все обещания <ArrowRight size={16}/></a></div>
             <small>Прошло больше трёх дней с разговора</small>
             {data.pending.map(item=><a key={item.segment_id} className="connection-source" href={sourceLink(item)}>
                 {item.text}<small className="muted">{details(item)}</small>

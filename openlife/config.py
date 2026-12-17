@@ -1,6 +1,7 @@
 from contextvars import ContextVar
 from functools import lru_cache
 from ipaddress import IPv4Address, ip_network
+from pathlib import Path
 from typing import Literal
 
 import httpx
@@ -26,6 +27,15 @@ class Settings(BaseSettings):
     )
 
     database_url: SecretStr
+    desktop_dir: Path | None = None
+    whisper_dir: Path | None = None
+
+    @property
+    def speech_source(self):
+        if self.whisper_dir and not self.remote_asr_url:
+            return "local:whisper-tiny"
+        return self.remote_asr_url
+
     deployment_mode: Literal["community", "cloud"] = "community"
     # Explicit operator-selected LAN hosts, never supplied by a request.
     private_provider_ips: list[IPv4Address] = Field(default_factory=list, max_length=16)
@@ -109,6 +119,8 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def check_provider(self):
+        if (self.desktop_dir or self.whisper_dir) and self.deployment_mode != "community":
+            raise ValueError("Desktop storage and local transcription require Community")
         if self.deployment_mode == "cloud" and "max_audio_seconds" not in self.model_fields_set:
             self.max_audio_seconds = self.free_max_recording_seconds
         if self.test_auth and self.deployment_mode == "cloud":
@@ -157,6 +169,10 @@ class Settings(BaseSettings):
 
 @lru_cache
 def settings() -> Settings:
+    import os
+
+    if os.environ.get("OPENLIFE_DESKTOP_DIR"):
+        return Settings(_env_file=None)
     return Settings()
 
 

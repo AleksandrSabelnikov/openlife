@@ -10,7 +10,6 @@ from .db import engine
 from .models import CalendarEvent, Notification, ObjectDeletion, Recording, ReminderPause, now
 from .privacy import enforce_retention
 from .technical import log
-from .worker import health_probe, process_audio
 
 
 def dispatch(session: Session):
@@ -48,7 +47,21 @@ def delete_objects(session: Session):
             session.delete(job)
 
 
+def cleanup_calendar():
+    with Session(engine()) as db, db.begin():
+        cutoff = now() - timedelta(days=1)
+        db.execute(delete(ReminderPause).where(ReminderPause.until <= now()))
+        db.execute(delete(CalendarEvent).where(CalendarEvent.starts < cutoff))
+        db.execute(
+            delete(Notification).where(
+                Notification.kind == "calendar.upcoming", Notification.created_at < cutoff
+            )
+        )
+
+
 def main():
+    from .worker import health_probe, process_audio
+
     logging.basicConfig(level=logging.INFO)
     while True:
         for operation in (dispatch, delete_objects, enforce_retention, free.recover):
@@ -70,15 +83,7 @@ def main():
             ) as redis:
                 redis.set("openlife:health:scheduler", "1", ex=30)
                 if redis.set("openlife:calendar:cleanup", "1", ex=3600, nx=True):
-                    with Session(engine()) as db, db.begin():
-                        cutoff = now() - timedelta(days=1)
-                        db.execute(delete(ReminderPause).where(ReminderPause.until <= now()))
-                        db.execute(delete(CalendarEvent).where(CalendarEvent.starts < cutoff))
-                        db.execute(
-                            delete(Notification).where(
-                                Notification.kind == "calendar.upcoming", Notification.created_at < cutoff
-                            )
-                        )
+                    cleanup_calendar()
                 if redis.set("openlife:health:probe-sent", "1", ex=45, nx=True):
                     health_probe.send()
         except Exception:  # noqa: BLE001 - optional health reporting must not stop scheduled work

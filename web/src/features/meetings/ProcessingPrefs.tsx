@@ -3,6 +3,7 @@ import {json, request, v2, type Privacy} from '../../api'
 import {SectionSkeleton} from '../../motion/Skeleton'
 
 type Gpu = {
+    local?:boolean
     available: boolean
     enabled: boolean
     scope: string | null
@@ -10,7 +11,7 @@ type Gpu = {
     model: string | null
 }
 
-export function ProcessingPrefs({token, onReady}: { token: string; onReady: (ready: boolean) => void }) {
+export function ProcessingPrefs({token, onReady, onLocal}: { token: string; onReady: (ready: boolean) => void; onLocal?:(local:boolean)=>void }) {
     const [privacy, accepted] = useState<Privacy>()
     const [gpu, setGpu] = useState<Gpu>()
     const [err, setErr] = useState(''),
@@ -35,7 +36,8 @@ export function ProcessingPrefs({token, onReady}: { token: string; onReady: (rea
     }, [token])
     useEffect(() => {
         onReady(Boolean(privacy?.accepted && gpu?.available && gpu.enabled))
-    }, [privacy, gpu, onReady])
+        onLocal?.(Boolean(gpu?.local))
+    }, [privacy, gpu, onReady, onLocal])
 
     async function consent() {
         if (!privacy || !gpu?.available || !gpu.scope || busy) return
@@ -62,7 +64,7 @@ export function ProcessingPrefs({token, onReady}: { token: string; onReady: (rea
             {!err && (!gpu || (!privacy && gpu.available)) && <SectionSkeleton layout="summary" count={1}/>}
             {privacy && gpu?.available && (!privacy.accepted || !gpu.enabled) && (
                 <div>
-                    <p className="muted">OpenLife отправит аудио на {gpu.host || 'сервер распознавания'} для расшифровки
+                    <p className="muted">{gpu.local ? 'Whisper Tiny расшифрует запись на этом компьютере без отправки аудио в облако' : `OpenLife отправит аудио на ${gpu.host || 'сервер распознавания'} для расшифровки`}
                         <br/>Срок хранения записи в OpenLife: {privacy.retention_days} дн</p>
                     <button type="button" disabled={busy} onClick={() => void consent()}>Разрешить обработку</button>
                 </div>

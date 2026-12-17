@@ -83,6 +83,7 @@ export function RecorderPage({token, onOpenRecorded}: { token: string; onOpenRec
     const canvasRef = useRef<HTMLCanvasElement>(null)
     const waveRef = useRef<VoiceWave | null>(null)
     const [permitted, setPermitted] = useState(false)
+    const [localSpeech, setLocalSpeech] = useState(false)
     const [audioUrl, setAudioUrl] = useState('')
     const review = useRef<HTMLAudioElement>(null)
     useEffect(() => {
@@ -182,7 +183,7 @@ export function RecorderPage({token, onOpenRecorded}: { token: string; onOpenRec
                 <h1>Записать разговор</h1>
                 <p className="muted">Запишите встречу, чтобы получить текст и протокол</p></div>
 
-            <ProcessingPrefs token={token} onReady={setPermitted}/>
+            <ProcessingPrefs token={token} onReady={setPermitted} onLocal={setLocalSpeech}/>
             <div className="recorder-card" data-state={snap.state}>
                 {snap.state === 'idle' && (
                     <div className="rec-top">
@@ -339,7 +340,7 @@ export function RecorderPage({token, onOpenRecorded}: { token: string; onOpenRec
                 )}
 
                 <p className="rec-footnote muted">
-                    {permitted ? 'Во время записи фрагменты аудио отправляются на сервер распознавания — текст появляется по ходу разговора, а голоса различаются локально при наличии моделей' : 'Можно записать звук локально — для расшифровки разрешите обработку перед началом записи'}
+                    {permitted && localSpeech ? 'Whisper Tiny расшифровывает речь на этом компьютере без интернета' : permitted ? 'Во время записи фрагменты аудио отправляются на сервер распознавания — текст появляется по ходу разговора, а голоса различаются локально при наличии моделей' : 'Можно записать звук локально — для расшифровки разрешите обработку перед началом записи'}
                     <br/>Протокол формируется только после отправки записи
                 </p>
             </div>

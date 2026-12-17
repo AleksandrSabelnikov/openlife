@@ -105,11 +105,12 @@ def ready(session: DB):
     try:
         if not session.scalar(text("SELECT version_num FROM alembic_version")):
             raise RuntimeError
-        with Redis.from_url(
-            cfg.redis_url.get_secret_value(), socket_timeout=2, socket_connect_timeout=2
-        ) as redis:
-            if not redis.ping():
-                raise RuntimeError
+        if not cfg.desktop_dir:
+            with Redis.from_url(
+                cfg.redis_url.get_secret_value(), socket_timeout=2, socket_connect_timeout=2
+            ) as redis:
+                if not redis.ping():
+                    raise RuntimeError
         storage.s3().head_bucket(Bucket=cfg.s3_bucket)
     except Exception:  # noqa: BLE001 - multiple dependency SDKs, one public code
         raise HTTPException(503, "dependencies_unavailable") from None

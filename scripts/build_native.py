@@ -1,0 +1,178 @@
+"""Build the offline preview independently of the Docker release channel."""
+
+import argparse
+import hashlib
+import os
+import plistlib
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+from pathlib import Path
+
+import pgserver
+
+ROOT = Path(__file__).resolve().parents[1]
+WHISPER = "sherpa-onnx-whisper-tiny"
+MODEL_SHA = "c46116994e539aa165266d96b325252728429c12535eb9d8b6a2b10f129e66b1"
+RUNTIME_SHA = "617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46"
+
+
+def run(*args, **kwargs):
+    subprocess.run(args, check=True, **kwargs)
+
+
+def digest(path):
+    with path.open("rb") as file:
+        return hashlib.file_digest(file, "sha256").hexdigest()
+
+
+def fetch(path, url, expected):
+    if not path.exists():
+        run("curl", "-q", "-fsSL", "--retry", "3", "--output", str(path), url)
+    if digest(path) != expected:
+        raise ValueError(f"{path.name}: checksum mismatch")
+
+
+def model_files(archive, dest):
+    fetch(
+        archive,
+        f"https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/{WHISPER}.tar.bz2",
+        MODEL_SHA,
+    )
+    dest.mkdir()
+    names = {"tiny-encoder.int8.onnx", "tiny-decoder.int8.onnx", "tiny-tokens.txt"}
+    with tarfile.open(archive, "r:bz2") as bundle:
+        for item in bundle:
+            name = Path(item.name).name
+            if name in names and item.name == f"{WHISPER}/{name}" and item.isfile():
+                with bundle.extractfile(item) as src, (dest / name).open("xb") as out:
+                    shutil.copyfileobj(src, out)
+                names.remove(name)
+    if names:
+        raise ValueError("Missing Whisper weights")
+
+
+def package(work, folder, out):
+    if sys.platform == "darwin":
+        image = work / "image"
+        app = image / "OpenLife.app" / "Contents"
+        app.mkdir(parents=True)
+        shutil.move(folder, app / "MacOS")
+        (app / "Info.plist").write_bytes(
+            plistlib.dumps(
+                {
+                    "CFBundleName": "OpenLife",
+                    "CFBundleIdentifier": "ru.neshtat.openlife",
+                    "CFBundleExecutable": "OpenLife",
+                    "CFBundlePackageType": "APPL",
+                    "CFBundleShortVersionString": "0.5.0",
+                    "CFBundleVersion": "1",
+                }
+            )
+        )
+        (image / "Applications").symlink_to("/Applications")
+        result = out / "OpenLife-preview-macOS-arm64.dmg"
+        run(
+            "hdiutil", "create", "-ov", "-srcfolder", image, "-volname", "OpenLife", "-format", "UDZO", result
+        )
+    elif os.name == "nt":
+        result = out / "OpenLife-preview-Windows-x86_64.exe"
+        run("iscc", f"/DSourceDir={folder}", f"/O{out}", f"/F{result.stem}", "scripts/native.iss")
+    else:
+        runtime = work / "runtime"
+        fetch(
+            runtime,
+            "https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64",
+            RUNTIME_SHA,
+        )
+        (folder / "AppRun").symlink_to("OpenLife")
+        shutil.copy("web/public/favicon.svg", folder / "openlife.svg")
+        (folder / "openlife.desktop").write_text(
+            "[Desktop Entry]\nType=Application\nName=OpenLife\nExec=OpenLife\nIcon=openlife\nCategories=Office;\n"
+        )
+        result = out / "OpenLife-preview-Linux-x86_64.AppImage"
+        squash = work / "desktop.squashfs"
+        run("mksquashfs", folder, squash, "-noappend", "-comp", "gzip", "-all-root")
+        with result.open("wb") as target:
+            for path in (runtime, squash):
+                with path.open("rb") as src:
+                    shutil.copyfileobj(src, target)
+        result.chmod(0o755)
+    result.with_suffix(result.suffix + ".sha256").write_bytes(f"{digest(result)}  {result.name}\n".encode())
+    print(result.name)
+
+
+def build():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--weights", type=Path)
+    parser.add_argument("--synthetic-speech", type=Path)
+    args = parser.parse_args()
+    os.chdir(ROOT)
+    out = ROOT / "dist/native"
+    out.mkdir(exist_ok=True, parents=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp)
+        run(
+            sys.executable,
+            "-m",
+            "PyInstaller",
+            "--onedir",
+            "--noupx",
+            "--name",
+            "OpenLife",
+            "--distpath",
+            work / "dist",
+            "--workpath",
+            work / "build",
+            "--specpath",
+            work,
+            "--paths",
+            ROOT,
+            "--log-level",
+            "WARN",
+            "--collect-all",
+            "sherpa_onnx",
+            "--hidden-import",
+            "openlife.free_models",
+            "--hidden-import",
+            "sqlalchemy.dialects.postgresql.psycopg",
+            "--hidden-import",
+            "psycopg_binary",
+            "--hidden-import",
+            "uvicorn.loops.asyncio",
+            "--hidden-import",
+            "uvicorn.protocols.http.h11_impl",
+            "--hidden-import",
+            "uvicorn.lifespan.on",
+            "--exclude-module",
+            "onnxruntime",
+            "--exclude-module",
+            "pytest",
+            "--exclude-module",
+            "pgserver",
+            ROOT / "scripts/native_entry.py",
+        )
+        folder = work / "dist/OpenLife"
+        runtime = folder / "_internal"
+        pg = Path(pgserver.__file__).parent
+        for source in (pg / "pginstall", pg / ".dylibs", pg.parent / "pgserver.libs"):
+            if source.is_dir():
+                shutil.copytree(source, runtime / source.relative_to(pg.parent), symlinks=True)
+        shutil.copytree("web/dist", runtime / "web/dist")
+        shutil.copytree(
+            "migrations", runtime / "migrations", ignore=shutil.ignore_patterns("__pycache__", "*.pyc")
+        )
+        model_files(args.weights or work / "tiny.tar.bz2", runtime / "whisper")
+        run(sys.executable, "scripts/free-v1-notices.py", folder / "notices")
+        for name in ("LICENSE", "THIRD_PARTY_NOTICES.md", "NATIVE.md"):
+            shutil.copy(name, folder)
+        binary = folder / ("OpenLife.exe" if os.name == "nt" else "OpenLife")
+        speech = ["--synthetic-speech", args.synthetic_speech] if args.synthetic_speech else []
+        run(sys.executable, "scripts/smoke_native.py", "--binary", binary, *speech, timeout=240)
+        package(work, folder, out)
+
+
+if __name__ == "__main__":
+    build()

@@ -12,7 +12,8 @@ from .models import Notification, Recording
 from .pipeline import process_with_task_count
 from .technical import log
 
-dramatiq.set_broker(RedisBroker(url=settings().redis_url.get_secret_value(), namespace="openlife"))
+if not settings().desktop_dir:
+    dramatiq.set_broker(RedisBroker(url=settings().redis_url.get_secret_value(), namespace="openlife"))
 
 
 @dramatiq.actor(queue_name="audio", max_retries=0)
@@ -27,6 +28,10 @@ def health_probe():
 
 @dramatiq.actor(queue_name="audio", max_retries=0, time_limit=3_600_000)
 def process_audio(record_id: str):
+    run_audio(record_id)
+
+
+def run_audio(record_id: str):
     uid = UUID(record_id)
     status, error, tasks_created, user_id = None, None, 0, None
     try:

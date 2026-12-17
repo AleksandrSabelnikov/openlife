@@ -60,7 +60,7 @@ class ConsentUpdate(BaseModel):
 
 @router.get("/asr/config")
 def asr_config(user: ModelOwner, session: DB):
-    url = settings().remote_asr_url
+    url = settings().speech_source
     if not url:
         return {"available": False, "enabled": False, "scope": None, "host": None, "model": None}
     scope = consent_scope(url)
@@ -69,14 +69,16 @@ def asr_config(user: ModelOwner, session: DB):
         "available": True,
         "enabled": bool(can_process(session, user) and grant and grant.scope == scope),
         "scope": scope,
-        "host": asr_url(url).host,
+        "host": "этот компьютер" if url == "local:whisper-tiny" else asr_url(url).host,
+        "local": url == "local:whisper-tiny",
+        "desktop": bool(settings().desktop_dir),
         "model": asr_model(url),
     }
 
 
 @router.put("/asr/consent")
 def remote_asr_consent(body: ConsentUpdate, user: ModelOwner, session: DB):
-    url = settings().remote_asr_url
+    url = settings().speech_source
     if not url or body.scope != consent_scope(url):
         raise HTTPException(409, "consent_version_mismatch")
     lock_user(session, user)
@@ -236,7 +238,7 @@ async def dictate(request: Request, user: ModelOwner, session: DB):
 
     from . import free
     from .audio import InvalidAudio, normalize
-    from .remote_asr import TailnetWhisper
+    from .remote_asr import speech_provider
 
     scope = request.headers.get("x-dictation-scope")
     initial = asr_config(user, session)
@@ -263,7 +265,7 @@ async def dictate(request: Request, user: ModelOwner, session: DB):
 
         def transcribe():
             with free.ai_request(user):
-                provider = TailnetWhisper(settings().remote_asr_url, read_timeout=30)
+                provider = speech_provider(settings().speech_source, read_timeout=30)
                 _, parts = provider.transcribe(wav)
                 return " ".join(p.text.strip() for p in parts).strip()
 

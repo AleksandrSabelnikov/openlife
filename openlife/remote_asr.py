@@ -49,11 +49,23 @@ def asr_url(value: str, private_ips=None) -> httpx.URL:
 def asr_model(value: str) -> str:
     from .config import model_settings
 
+    if value == "local:whisper-tiny":
+        return "Whisper Tiny"
     return model_settings().speech_model if value == GROQ_URL else MODEL
 
 
 def consent_scope(value: str) -> str:
+    if value == "local:whisper-tiny":
+        return sha256(b"local-asr-1|whisper-tiny").hexdigest()
     return sha256(f"remote-asr-1|{asr_url(value)}|{asr_model(value)}".encode()).hexdigest()
+
+
+def speech_provider(source, *, read_timeout=600):
+    if source == "local:whisper-tiny":
+        from .local_speech import LocalWhisper
+
+        return LocalWhisper()
+    return TailnetWhisper(source, read_timeout=read_timeout)
 
 
 def groq_request(route):

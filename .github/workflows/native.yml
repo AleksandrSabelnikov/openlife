@@ -1,0 +1,49 @@
+name: OpenLife offline preview
+on:
+  pull_request:
+    paths:
+      - .github/workflows/native.yml
+      - openlife/desktop.py
+      - openlife/local_*.py
+      - scripts/*native*
+      - NATIVE.md
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  offline:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2025, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.11.5"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Linux packaging tools
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y squashfs-tools
+      - name: Configure Inno Setup
+        if: runner.os == 'Windows'
+        run: |
+          $inno = "${env:ProgramFiles(x86)}\Inno Setup 6"
+          if (!(Test-Path "$inno\ISCC.exe")) { throw "Inno Setup 6 required" }
+          $inno | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - run: npm --prefix web ci
+      - run: npm --prefix web run build
+      - name: Build, transcribe and reopen the same recording
+        run: uv run --locked --managed-python --python 3.12 --group desktop --extra intelligence python scripts/build_native.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: offline-preview-${{ matrix.os }}
+          path: dist/native/*
+          if-no-files-found: error
+          retention-days: 7

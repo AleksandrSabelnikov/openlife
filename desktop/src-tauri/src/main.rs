@@ -191,7 +191,10 @@ async fn desktop_mode(window: WebviewWindow, action: String) -> Result<(), Strin
         }
         _ => return Err("Unknown desktop action".into()),
     }
-    .map_err(|e| e.to_string())
+    .map_err(|e| {
+        eprintln!("Desktop window error: {e}");
+        e.to_string()
+    })
 }
 
 fn show(app: &AppHandle, mode: &str) {
@@ -249,6 +252,9 @@ fn main() {
                 .incognito(smoke)
                 .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled)
                 .on_document_title_changed(move |window, title| {
+                    if smoke && title.starts_with("OpenLife probe:") {
+                        println!("{title}");
+                    }
                     if smoke && title == "OpenLife IPC OK" {
                         println!("OpenLife window and Mini IPC OK");
                         window.app_handle().exit(0);

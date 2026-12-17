@@ -168,6 +168,7 @@ def application(url, dist, shutdown):
         response = await call_next(request)
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; "
+            "connect-src 'self' ipc://localhost http://ipc.localhost; "
             "frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
         )
         response.headers["X-Content-Type-Options"] = "nosniff"

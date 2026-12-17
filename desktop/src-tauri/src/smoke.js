@@ -12,13 +12,17 @@ if (location.pathname === '/register' && document.querySelector('[name=username]
     })
 } else if (location.pathname === '/app/record') {
     const mini = document.querySelector('.ol-mini')
-    if (!window.probing && document.querySelector('[aria-label="Mini OpenLife"]')) {
+    if (!mini && window.probing !== 'closing' && document.querySelector('button[aria-label="Mini OpenLife"]')) {
+        document.title = 'OpenLife probe: opening'
         window.probing = 'opening'
         window.dispatchEvent(new CustomEvent('openlife:desktop',{detail:'mini'}))
     } else if (mini && window.probing === 'opening') {
+        document.title = 'OpenLife probe: closing'
         window.probing = 'closing'
         mini.querySelector('.mini-expand').click()
     } else if (!mini && window.probing === 'closing') {
         document.title = 'OpenLife IPC OK'
+    } else if (!window.probing) {
+        document.title = window.__TAURI_INTERNALS__ ? 'OpenLife probe: loading' : 'OpenLife probe: no bridge'
     }
 }

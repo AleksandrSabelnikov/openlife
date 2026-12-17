@@ -141,13 +141,14 @@ def package(work, folder, out, speech):
         result.chmod(0o755)
         if os.environ.get("CI"):
             run(
-                "dbus-run-session",
-                "--",
                 "xvfb-run",
                 "-a",
+                "dbus-run-session",
+                "--",
                 result,
                 "--appimage-extract-and-run",
                 "--smoke-window",
+                env={**os.environ, "WEBKIT_DISABLE_DMABUF_RENDERER": "1"},
                 timeout=180,
             )
     result.with_suffix(result.suffix + ".sha256").write_bytes(f"{digest(result)}  {result.name}\n".encode())

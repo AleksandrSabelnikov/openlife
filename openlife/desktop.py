@@ -206,6 +206,14 @@ def application(url, dist, shutdown):
         local_models.cancel(local_models.directory(model_settings(), user))
         return {"cancelled": True}
 
+    @app.put("/api/v2/desktop/speakers")
+    def toggle_speakers(enabled: bool, user: Owner):
+        try:
+            local_models.enable_speakers(local_models.directory(model_settings(), user), enabled)
+        except ValueError:
+            raise HTTPException(409, "not_installed") from None
+        return {"enabled": enabled}
+
     @app.put("/api/v2/desktop/whisper/{name}")
     def choose_whisper(name: str, user: Owner):
         try:

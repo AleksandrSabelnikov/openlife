@@ -126,8 +126,19 @@ test('напоминания откладываются отдельно от у
 test('загрузка Whisper не переключает модель и не выдаёт согласие',async({page})=>{
   const calls=await fixture(page)
   let active='tiny',installed=false
+  let downloaded=false,enabled=false
+  await page.route('**/api/v2/desktop/whisper/speakers',route=>{
+    expect(route.request().method()).toBe('POST')
+    downloaded=true
+    return route.fulfill({json:{accepted:true}})
+  })
+  await page.route('**/api/v2/desktop/speakers?*',route=>{
+    expect(route.request().method()).toBe('PUT')
+    enabled=new URL(route.request().url()).searchParams.get('enabled')==='true'
+    return route.fulfill({json:{enabled}})
+  })
   await page.route('**/api/v2/model-key',route=>route.fulfill({json:{desktop:true,enabled:true,models:[]}}))
-  await page.route('**/api/v2/desktop/whisper',route=>route.fulfill({json:{active,models:[
+  await page.route('**/api/v2/desktop/whisper',route=>route.fulfill({json:{active,speakers:{installed:downloaded,enabled,size:33492848},models:[
     {name:'tiny',installed:true,size:0},{name:'base',installed,size:207557382},
     {name:'small',installed:false,size:639387718},{name:'medium',installed:false,size:1931372882},
   ]}}))
@@ -148,6 +159,14 @@ test('загрузка Whisper не переключает модель и не 
   expect(active).toBe('tiny')
   await select.click()
   await expect(section.locator('.whisper-row').filter({hasText:'Whisper Base'})).toContainText('Выбрана')
+  const voices=section.locator('.whisper-speakers')
+  await voices.getByRole('button',{name:'Скачать'}).click()
+  await expect(voices.getByText('Выключено')).toBeVisible()
+  await voices.getByRole('button',{name:'Включить'}).click()
+  await expect(voices.getByText('Включено')).toBeVisible()
+  await voices.getByRole('button',{name:'Выключить'}).click()
+  await expect(voices.getByText('Выключено')).toBeVisible()
+  expect(active).toBe('base')
   expect(calls.filter(path=>path.endsWith('/consent'))).toEqual([])
 })
 

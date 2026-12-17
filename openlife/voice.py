@@ -13,8 +13,9 @@ from sqlalchemy import delete, update
 
 from .audio import InvalidAudio, normalize
 from .auth import DB, Owner
-from .config import settings
+from .config import model_settings as settings
 from .diarization import diarizer
+from .model_keys import ModelOwner
 from .models_v2 import Speaker, VoiceProfile
 from .privacy import can_process, lock_user
 
@@ -114,8 +115,14 @@ def enroll(data):
 
 @router.get("")
 def status(user: Owner, session: DB):
+    cfg = settings()
+    available = bool(cfg.diarization_embedding and cfg.diarization_segmentation)
+    if cfg.desktop_dir:
+        from .local_models import directory, speaker_options
+
+        available = bool(speaker_options(directory(cfg, user)))
     return {
-        "available": bool(settings().diarization_embedding and settings().diarization_segmentation),
+        "available": available,
         "enrolled": session.get(VoiceProfile, user) is not None,
     }
 
@@ -136,7 +143,7 @@ def forget(user: Owner, session: DB):
 
 
 @router.put("")
-async def register(request: Request, user: Owner, session: DB):
+async def register(request: Request, user: ModelOwner, session: DB):
     if not (settings().diarization_embedding and settings().diarization_segmentation):
         raise HTTPException(409, "voice_unavailable")
     if request.headers.get("x-voice-consent") != "enroll-v1" or not can_process(session, user):

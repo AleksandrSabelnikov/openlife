@@ -18,3 +18,5 @@
     .whisper-settings .whisper-row {gap:6px}
     .whisper-row :is(button,span) {padding:0 6px;min-width:88px}
 }
+.whisper-speakers {display:grid;gap:12px;padding-top:16px;border-top:1px solid var(--border)}
+.whisper-settings .whisper-speakers .whisper-row {padding-top:0;border:0}

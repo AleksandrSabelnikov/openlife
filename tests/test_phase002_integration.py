@@ -278,6 +278,40 @@ def test_voice_consent_is_personal_and_revocable(monkeypatch):
     assert not client.delete(url, headers=owner).json()["enrolled"]
 
 
+def test_general_chat_uses_only_question_and_rechecks_consent(monkeypatch):
+    from openlife import chat
+    from openlife.llm import ProviderEvent
+
+    client = TestClient(api.app)
+    auth, _ = account(client)
+    consent(client, auth)
+    monkeypatch.setattr(settings(), "llm_mode", "external")
+    monkeypatch.setattr(settings(), "llm_model", "primary")
+    url = "/api/v2/chat"
+    scope = client.get(url + "/config", headers=auth).json()["external_consent_scope"]
+    body = {"query": "Что такое радуга?", "model": "primary", "mode": "llm"}
+    calls = []
+
+    async def reply(system, payload, *, model):
+        calls.append((model, payload))
+        if len(calls) > 1:
+            client.put(url + "/consent", headers=auth, json={"scope": scope, "accepted": False})
+        yield ProviderEvent(kind="delta", text='{"answer":"Оптическое явление"}')
+
+    monkeypatch.setattr(chat, "completions", reply)
+    assert client.post(url, headers=auth, json=body).json()["kind"] == "unavailable"
+    assert not calls
+    client.put(url + "/consent", headers=auth, json={"scope": scope, "accepted": True})
+    for query in ["Как дела с проектом?", "Почему перенесли запуск?", "Расскажи о нашей встрече"]:
+        assert client.post(url, headers=auth, json={**body, "query": query}).json()["kind"] == "insufficient"
+    result = client.post(url, headers=auth, json=body).json()
+    assert calls == [("primary", {"question": body["query"]})]
+    assert result["kind"] == "general" and not result["claims"]
+    assert client.get(url + "/history", headers=auth).json()[0]["context"]["answer"] == "Оптическое явление"
+    revoked = client.post(url, headers=auth, json=body).json()
+    assert revoked["kind"] == "unavailable" and not revoked["answer"]
+
+
 def test_chat_model_allowlist_and_consent(monkeypatch):
     client = TestClient(api.app)
     auth, _ = account(client)

@@ -3,7 +3,7 @@ import {History, X} from 'lucide-react'
 import {fmtClock, v2, type Source} from '../../api'
 
 export type Entry = {
-    id:string; thread_id?:string; question:string; created_at:string; kind:'grounded'|'unavailable'|'insufficient'
+    id:string; thread_id?:string; question:string; created_at:string; kind:'grounded'|'general'|'unavailable'|'insufficient'
     context?:{model?:string; since?:string; until?:string; connection?:string; recording_id?:string; answer?:string}
     claims:{text:string; source:Source; title?:string; recorded_at?:string}[]
 }
@@ -70,7 +70,7 @@ export function ChatHistory({token, busy, onSelect,onResume}: {token:string; bus
                     {recorded_at && <small>{new Date(recorded_at).toLocaleDateString('ru-RU')} · {title || 'Разговор'}</small>}
                     {fmtClock(source.start)} · {text}
                 </a>)}
-                {!entry.claims.length && <small>{entry.kind === 'insufficient' ? 'Цитат не найдено' : 'Ответ был недоступен'}</small>}
+                {!entry.claims.length && entry.kind!=='general' && <small>{entry.kind === 'insufficient' ? 'Цитат не найдено' : 'Ответ был недоступен'}</small>}
                 <button disabled={removing} onClick={() => {dialog.current?.close(); onSelect(entry.question)}}>Вставить вопрос</button>
                 </div>)}
             </details>)}

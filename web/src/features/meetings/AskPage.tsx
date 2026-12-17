@@ -10,7 +10,7 @@ import './ask.css'
 const stages = {decision:'Договорённость', move:'Перенос', confirmation:'Подтверждение',
     proposal:'Предложение', question:'Вопрос', mention:'Упоминание'}
 type Claim = {text: string; source: Source; title?: string; recorded_at?: string; stage?:keyof typeof stages}
-type Result = {kind:'grounded'|'insufficient'|'unavailable'; claims:Claim[]; reason?:string; answer?:string}
+type Result = {kind:'grounded'|'general'|'insufficient'|'unavailable'; claims:Claim[]; reason?:string; answer?:string}
 type Overview = {message:string; links?:{href:string; label:string}[]}
 type Turn = {question:string; period:string; model?:string; result?:Result; overview?:Overview; error?:string}
 type ChatConfig = {allowed:boolean; models:string[]}
@@ -108,14 +108,26 @@ function range(period:string) {
 
 const weekdays = ['воскресенье', 'понедельник', 'вторник', 'среду', 'четверг', 'пятницу', 'субботу']
 
+function smallTalk(question:string):Overview | undefined {
+    const text = question.toLowerCase().replace(/ё/g,'е').replace(/[?!.,…]+/g,' ').trim().replace(/\s+/g,' ')
+    if (/^(?:(?:привет|приветствую|здравствуй(?:те)?|openlife) )?как (?:у (?:тебя|вас) )?(?:дела|ты|вы|настроение|жизнь)(?: сегодня)?$/.test(text)) {
+        return {message:'Всё хорошо, спасибо! А у вас как дела?'}
+    }
+    if (/^(?:привет|приветствую|здравствуй(?:те)?|доброе утро|добрый (?:день|вечер))(?: openlife)?$/.test(text)) {
+        return {message:'Привет! Чем могу помочь?'}
+    }
+    if (/^(?:спасибо(?: большое)?|большое спасибо|благодарю)(?: тебя| вас)?$/.test(text)) return {message:'Пожалуйста!'}
+    if (/^(?:пока|до встречи|до свидания)$/.test(text)) return {message:'До встречи!'}
+    if (/^(?:кто ты|что ты умеешь|как тебя зовут)$/.test(text)) {
+        return {message:'Я OpenLife. Помогу вспомнить договорённости, найти обещания и сравнить решения на разных встречах'}
+    }
+}
+
 // Only route whole overview requests here. Topic questions still require verified quotes.
 async function overview(token:string, question:string, period:string, signal:AbortSignal): Promise<Overview | undefined> {
     const text = question.toLowerCase().replace(/ё/g,'е').replace(/[?!.,…]+/g,' ').trim().replace(/\s+/g,' ')
     const promises = await promisesOverview(token,text,range(period),signal)
     if (promises) return promises
-    if (/^(?:привет|приветствую|здравствуй(?:те)?|доброе утро|добрый (?:день|вечер))(?: openlife)?$/.test(text)) {
-        return {message:'Привет! Я помогу вспомнить, о чём вы договорились. Спросите, например: «Что было в пятницу?»'}
-    }
     const recent = /^(?:(?:так|привет) )?(?:(?:друже|друг|openlife) )?что (?:у нас |у меня )?нового$/.test(text)
     const match = /^(?:что было|что обсуждали|что мы обсуждали|какие были встречи|что нового) (?:в |во )?(?:прошлую |прошлый |прошлое )?([а-я]+)$/.exec(text)
     const when = match?.[1] ?? ''
@@ -245,7 +257,7 @@ export default function AskPage({token,draft}: {token:string; draft:string}) {
         field.current?.focus({preventScroll:true})
         const update = (data:Partial<Turn>) => setTurns(prev => [...prev.slice(0,-1), {...turn,...data}])
         try {
-            const local = connection || saved?.recording_id || period==='saved' ? undefined : await overview(token, question, period, c.signal)
+            const local = smallTalk(question) ?? (connection || saved?.recording_id || period==='saved' ? undefined : await overview(token, question, period, c.signal))
             if (local) {
                 update({overview:local})
                 return local.message
@@ -321,7 +333,7 @@ export default function AskPage({token,draft}: {token:string; draft:string}) {
             {turns.map((turn,i) => <div key={`${chatId}-${i}`} className="ask-turn">
                 <div className="ask-user" title={turn.period}>{turn.question}</div>
                 <Reply turn={turn}/>
-                {!busy && i===turns.length-1 && (turn.overview || turn.result?.kind==='grounded') && <>
+                {!busy && i===turns.length-1 && (turn.overview || turn.result?.kind==='grounded' || turn.result?.kind==='general') && <>
                     {!handsFree && <Listen text={turn.overview?.message || turn.result?.answer || turn.result!.claims.map(c=>c.text).join(' ')}/>}
                     {!!turn.result?.claims.length && <div className="ask-examples follow-ups">
                         {suggestions(turn.result.claims).map(text=><button key={text} disabled={dictating}

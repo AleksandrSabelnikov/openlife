@@ -280,7 +280,7 @@ test('приветствие, обзор пятницы и новые запис
   })
   await page.goto(origin+'/app/ask')
   const field = page.getByLabel('Вопрос по разговорам')
-  for (const [question, answer] of [['привет','Привет!'], ['что было в пятницу','13 марта'], ['так друже что нового','Открытие выставки']]) {
+  for (const [question, answer] of [['привет','Привет!'], ['как дела','Всё хорошо'], ['Привет, как у тебя дела?', 'Всё хорошо'], ['что было в пятницу','13 марта'], ['так друже что нового','Открытие выставки']]) {
     await field.fill(question)
     await field.press('Enter')
     await expect(page.locator('.ask-turn').last().locator('.ask-reply')).toContainText(answer)

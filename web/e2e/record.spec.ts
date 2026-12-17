@@ -3,6 +3,51 @@ import {expect, test} from '@playwright/test'
 const origin = process.env.OPENLIFE_E2E_URL ?? 'http://127.0.0.1:8080'
 test.use({launchOptions:{args:['--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream']},permissions:['microphone']})
 
+test('Mini и кабинет управляют одной записью без повторного доступа к микрофону', async ({page})=>{
+  await page.addInitScript(()=>{
+    localStorage.setItem('openlife.session',JSON.stringify({token:'fixture'}))
+    Object.assign(window,{
+      __OPENLIFE_DESKTOP__:true,
+      __TAURI_INTERNALS__:{invoke:async (_:string,{action}:{action:string})=>{
+        document.documentElement.dataset.lastAction=action
+      }},
+    })
+    const get=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
+    navigator.mediaDevices.getUserMedia=constraints=>{
+      const data=document.documentElement.dataset
+      data.captures=String(Number(data.captures||0)+1)
+      return get(constraints)
+    }
+  })
+  await page.route('**/api/**',route=>{
+    const path=new URL(route.request().url()).pathname
+    const json=path.endsWith('/settings/profile')?{id:'00000000-0000-4000-8000-000000000001',onboarding:4,name:'Тест'}:
+      path.endsWith('/settings/privacy')?{accepted:true}:
+      path.endsWith('/asr/config')?{local:true,available:true,enabled:true}:
+      path.endsWith('/conversations')?[{id:'one',title:'Планёрка',duration_seconds:420},{id:'two',title:'Обсуждение выставки',duration_seconds:700}]:[]
+    return route.fulfill({json})
+  })
+  await page.goto(origin+'/app/record')
+  const button=(name:string)=>page.getByRole('button',{name,exact:true})
+  await button('Mini OpenLife').click()
+  await page.setViewportSize({width:360,height:520})
+  const mini=page.locator('.ol-mini')
+  await expect(mini.getByText('Планёрка')).toBeVisible()
+  await button('Начать запись').click()
+  await expect(mini.locator('output')).not.toHaveText('00:00:00')
+  await expect(mini.locator('.mini-expand')).toBeInViewport({ratio:1})
+  if(process.env.OPENLIFE_MINI_SCREENSHOT)await page.screenshot({path:process.env.OPENLIFE_MINI_SCREENSHOT})
+  await button('Пауза').click()
+  await button('Открыть приложение').click()
+  await page.setViewportSize({width:1180,height:800})
+  await button('Продолжить').click()
+  await button('Mini OpenLife').click()
+  await button('Завершить').click()
+  await button('Открыть запись и сохранить').click()
+  await expect(page.locator('audio[controls]')).toHaveAttribute('src',/^blob:/)
+  await expect(page.locator('html')).toHaveAttribute('data-captures','1')
+})
+
 test('образец голоса остаётся в браузере до сохранения и удаляется при отмене', async ({page}) => {
   await page.setViewportSize({width:390,height:844})
   await page.addInitScript(() => localStorage.setItem('openlife.session',JSON.stringify({token:'fixture'})))

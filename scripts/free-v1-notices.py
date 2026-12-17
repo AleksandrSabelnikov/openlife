@@ -79,7 +79,9 @@ def main():
             files,
             Path(dist.locate_file("")),
         )
-    (dest / "inventory.json").write_text(json.dumps(inventory, indent=2, ensure_ascii=False))
+    (dest / "inventory.json").write_text(
+        json.dumps(inventory, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
     print(
         f"{len(inventory)} package entries; {sum(not r['texts'] for r in inventory)} need manual text review (includes platform-specific packages not installed)."
     )

@@ -48,6 +48,10 @@
 .tour-bar span, .site-code span { margin-right: auto; font-size: 13px; }
 .tour-bar button, .site-code button { min-width: 44px; min-height: 44px; justify-content: center; padding: 0; }
 .mini-site .install-docs { margin-top: 20px; font-size: 14px; color: var(--blue); }
+.desktop-downloads {display:grid;justify-items:start;gap:4px;margin-top:20px}
+.desktop-downloads a {display:flex;align-items:center;min-height:44px;font-size:14px}
+.desktop-downloads a.recommended {padding:0 16px;border-radius:12px;background:#191919;color:white}
+.desktop-downloads a:last-child {color:var(--secondary);font-size:13px}
 .install-guide p { color: var(--secondary); font-size: 15px; }
 .install-guide summary {
     display: flex;

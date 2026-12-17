@@ -1,0 +1,30 @@
+.ol-mini {
+    position:fixed; inset:0; z-index:100; overflow:auto; background:var(--surface); color:var(--ink);
+    padding:12px 20px; display:flex; flex-direction:column; gap:10px; font-size:14px;
+}
+.ol-mini>* { flex-shrink:0 }
+.ol-mini header,.ol-mini button,.ol-mini label,.mini-controls {display:flex;align-items:center;gap:8px}
+.ol-mini header strong {margin-right:auto; font-size:18px; letter-spacing:-.7px}
+.ol-mini[data-state=recording] header line {transform-origin:center;animation:mini-pulse 1s ease-in-out infinite alternate}
+.ol-mini header line:nth-child(even) {animation-delay:-.65s!important}
+@keyframes mini-pulse {to {transform:scaleY(.5)}}
+@media(prefers-reduced-motion:reduce){.ol-mini header line {animation:none!important}}
+.ol-mini button:not(.solid) {border:0;background:transparent;color:inherit;box-shadow:none}
+.ol-mini button {min-height:36px;border-radius:10px;justify-content:center;transition:background .18s}
+.ol-mini button:not(.solid):hover,.ol-mini .mini-question:not(.solid) {background:var(--fill-hover)}
+.ol-mini header button {width:34px;padding:0}
+.mini-signal {display:grid;justify-items:center;gap:3px;padding:6px 0;color:var(--muted)}
+.mini-signal output {font-size:38px;line-height:1.15;font-weight:550;letter-spacing:-1.6px;font-variant-numeric:tabular-nums;color:var(--ink)}
+.mini-signal canvas {width:100%;height:64px;display:block}
+.mini-signal label,.mini-signal span {height:29px;font-size:13px;line-height:29px}
+.mini-signal select {background:transparent;appearance:none;border:0;min-height:28px;max-width:210px;color:inherit;padding:0;text-overflow:ellipsis;font-size:13px}
+.ol-mini .mini-controls button {flex:1;min-height:43px;padding:0 10px;font-size:14px}
+.ol-mini .mini-controls button:not(.solid) {border:1px solid var(--border)}
+.ol-mini section {margin:8px 0 auto}
+.ol-mini h2,.ol-mini p {font-size:13px;line-height:1.4;margin:0 0 5px;color:var(--muted);font-weight:450}
+.ol-mini section button {width:100%;padding:0 6px;font-size:14px}
+.ol-mini section span {overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-align:left;flex:1}
+.ol-mini section small,.ol-mini section svg {color:var(--muted)}
+.ol-mini .mini-question:not(.solid) {justify-content:space-between;padding:0 14px;min-height:42px}
+.ol-mini .mini-expand:not(.solid) {font-size:13px;color:var(--muted)}
+.ol-mini .processing-prefs:empty {display:none}

@@ -1442,6 +1442,12 @@ def admin_health(user: Owner, session: DB):
         "database": "ok",
         "migrations": session.scalar(text_version(session)) or "unknown",
     }
+    if cfg.desktop_dir:
+        import threading
+
+        checks["storage"] = "ok" if (cfg.desktop_dir / "objects").is_dir() else "fail"
+        checks["worker"] = "ok" if any(t.name == "desktop-worker" for t in threading.enumerate()) else "fail"
+        return checks
     try:
         from redis import Redis
 

@@ -123,6 +123,34 @@ test('напоминания откладываются отдельно от у
   await expect(page.locator('.personal-focus')).toContainText(goal.text)
 })
 
+test('загрузка Whisper не переключает модель и не выдаёт согласие',async({page})=>{
+  const calls=await fixture(page)
+  let active='tiny',installed=false
+  await page.route('**/api/v2/model-key',route=>route.fulfill({json:{desktop:true,enabled:true,models:[]}}))
+  await page.route('**/api/v2/desktop/whisper',route=>route.fulfill({json:{active,models:[
+    {name:'tiny',installed:true,size:0},{name:'base',installed,size:207557382},
+    {name:'small',installed:false,size:639387718},{name:'medium',installed:false,size:1931372882},
+  ]}}))
+  await page.route('**/api/v2/desktop/whisper/base',route=>{
+    if(route.request().method()==='POST')installed=true
+    if(route.request().method()==='PUT' && installed)active='base'
+    return route.fulfill({json:{}})
+  })
+  await page.setViewportSize({width:390,height:844})
+  await page.goto(`${origin}/app/settings?section=models`)
+  const section=page.locator('.whisper-settings')
+  await expect(section.getByText('Whisper Medium')).toBeVisible()
+  await expect.poll(()=>section.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true)
+  if(process.env.OPENLIFE_WHISPER_SCREENSHOT)await section.screenshot({path:process.env.OPENLIFE_WHISPER_SCREENSHOT})
+  await section.getByRole('button',{name:'Скачать Whisper Base'}).click()
+  const select=section.getByRole('button',{name:'Выбрать Whisper Base'})
+  await expect(select).toBeVisible()
+  expect(active).toBe('tiny')
+  await select.click()
+  await expect(section.locator('.whisper-row').filter({hasText:'Whisper Base'})).toContainText('Выбрана')
+  expect(calls.filter(path=>path.endsWith('/consent'))).toEqual([])
+})
+
 test('личный ключ проверяется, очищается после ошибки и не включает разрешения', async ({page}) => {
   const calls = await fixture(page)
   await page.setViewportSize({width:320,height:680})

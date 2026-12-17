@@ -11,6 +11,10 @@ from .config import settings
 @lru_cache
 def s3():
     cfg = settings()
+    if cfg.desktop_dir:
+        from .local_storage import LocalObjects
+
+        return LocalObjects(cfg.desktop_dir)
     return boto3.client(
         "s3",
         endpoint_url=cfg.s3_endpoint,

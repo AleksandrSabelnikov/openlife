@@ -29,7 +29,7 @@ export function FreeUsage({token,modelsOnly=false}: { token: string; modelsOnly?
     type Consent = { provider: string; models?: string[]; host?:string;analysis_model?:string;allowed: boolean; auto_protocol: boolean; external_consent_scope: string | null }
     const [consent, setConsent] = useState<Consent>()
     const [privacy, setPrivacy] = useState<Privacy>()
-    type Speech={available:boolean;enabled:boolean;host:string;scope:string}
+    type Speech={available:boolean;enabled:boolean;host:string;scope:string;local?:boolean;model?:string}
     const [speech,setSpeech]=useState<Speech>()
     const [revision, reload] = useState(0)
     const [consentError, setConsentError] = useState('')
@@ -163,7 +163,7 @@ export function FreeUsage({token,modelsOnly=false}: { token: string; modelsOnly?
             <button disabled={busy} onClick={() => reload(n => n + 1)}>Обновить настройки</button>
         </div>}
         {modelsOnly && speech?.available && <>
-            <p className="muted">Для расшифровки аудио будет передаваться на {speech.host}</p>
+            <p className="muted">{speech.local ? `${speech.model || 'Whisper'} работает на этом компьютере` : `Для расшифровки аудио будет передаваться на ${speech.host}`}</p>
             {!privacy?.accepted && !consent?.external_consent_scope && <button disabled={busy} onClick={()=>void allowProcessing()}>Разрешить обработку записей</button>}
             <button disabled={busy || !privacy?.accepted} onClick={()=>void toggleSpeech()}>
                 {speech.enabled?'Отключить распознавание':'Разрешить распознавание'}</button>

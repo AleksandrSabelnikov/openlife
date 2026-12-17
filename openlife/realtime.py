@@ -30,12 +30,13 @@ from .intelligence import analyze
 from .live_priority import PriorityWindow, prioritize
 from .live_review import LiveReview
 from .llm import ProviderError
+from .local_speech import LocalWhisper
 from .model_keys import ModelOwner, personal_settings
 from .models import Login, now
 from .models_v2 import RemoteASRConsent
 from .pcm_windows import WindowClock
 from .privacy import can_process
-from .remote_asr import TailnetWhisper, consent_scope
+from .remote_asr import LOCAL_MODELS, TailnetWhisper, consent_scope
 
 router = APIRouter()
 RATE = 16000
@@ -82,7 +83,7 @@ def authorize(token_hash):
         login = db.get(Login, token_hash)
         if not login or login.expires_at <= now() or not can_process(db, login.user_id):
             raise PermissionError
-        url = settings().remote_asr_url
+        url = settings().speech_source
         grant = db.get(RemoteASRConsent, login.user_id) if url else None
         return login.user_id, url if grant and grant.scope == consent_scope(url) else None
 
@@ -104,7 +105,8 @@ def transcribe(url, pcm, offset):
     with TemporaryDirectory() as d:
         clip = Path(d) / "window.wav"
         wav(clip, pcm)
-        _, segments = TailnetWhisper(url, read_timeout=8).transcribe(clip)
+        provider = LocalWhisper() if url in LOCAL_MODELS else TailnetWhisper(url, read_timeout=8)
+        _, segments = provider.transcribe(clip)
     base = offset / (RATE * 2)
     return [{"start": base + max(0, s.start), "end": base + s.end, "text": s.text} for s in segments]
 
@@ -142,7 +144,7 @@ async def preview(
     request: Request, user: ModelOwner, session: DB, x_caption_session: UUID | None = Header(None)
 ):
     """Transcribe a short PCM16 mono window without creating a recording or a job."""
-    url = settings().remote_asr_url
+    url = settings().speech_source
     grant = session.get(RemoteASRConsent, user)
     if (
         settings().deployment_mode != "community"
@@ -212,7 +214,7 @@ def active_capture(user: ModelOwner, session: DB):
     if login is None or login.user_id != user or login.expires_at <= now():
         return {"scope": "this_worker", "session": None}
     public = {key: current[key] for key in ("id", "at", "samples")}
-    url = settings().remote_asr_url
+    url = settings().speech_source
     grant = session.get(RemoteASRConsent, user) if url else None
     public["segments"] = current["segments"] if grant and grant.scope == consent_scope(url) else []
     return {"scope": "this_worker", "session": public}

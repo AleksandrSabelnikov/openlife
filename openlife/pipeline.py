@@ -20,6 +20,7 @@ from .diarization import SherpaDiarization, diarizer, speaker_for
 from .extract import extract
 from .intelligence import analyze, fingerprint
 from .llm import ProviderError
+from .local_speech import LocalWhisper
 from .meetings.domain import (
     default_workspace,
     explicit_assignment,
@@ -46,7 +47,7 @@ from .models import (
 from .models_gateway import asr_provider, embedding_provider, vectors
 from .models_v2 import Insight, RemoteASRConsent, Speaker, SpeakerTurn, VoiceProfile
 from .privacy import can_process
-from .remote_asr import GROQ_URL, TailnetWhisper, consent_scope
+from .remote_asr import GROQ_URL, LOCAL_MODELS, TailnetWhisper, consent_scope
 
 
 def process(session: Session, record_id):
@@ -195,17 +196,16 @@ def derive(session: Session, record: Recording, run: Attempt) -> int:
         cfg = settings()
         grant = (
             session.get(RemoteASRConsent, record.user_id, with_for_update={"read": True})
-            if cfg.remote_asr_url
+            if cfg.speech_source
             else None
         )
-        asr = (
-            TailnetWhisper(cfg.remote_asr_url)
-            if grant and grant.scope == consent_scope(cfg.remote_asr_url)
-            else (None if silent else asr_provider())
-        )
+        if grant and grant.scope == consent_scope(cfg.speech_source):
+            asr = LocalWhisper() if cfg.speech_source in LOCAL_MODELS else TailnetWhisper(cfg.speech_source)
+        else:
+            asr = None if silent else asr_provider()
         if meeting and isinstance(asr, TailnetWhisper) and meeting.info["language"] in ("ru", "en"):
             asr.language_hint = meeting.info["language"]
-        if isinstance(asr, TailnetWhisper):
+        if isinstance(asr, (TailnetWhisper, LocalWhisper)):
             asr.checkpoint = run.checkpoint
         count_hint = meeting.info.get("speaker_count") if meeting else None
 

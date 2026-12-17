@@ -19,6 +19,8 @@ class AudioTooLong(InvalidAudio):
 
 def normalize(source: Path, output: Path, max_seconds: int) -> tuple[int, str]:
     """Normalize to mono 16 kHz PCM. Returns (duration_seconds, detected format name)."""
+    if os.environ.get("OPENLIFE_DESKTOP_DIR"):
+        return normalize_desktop(source, output, max_seconds)
     # Protocol and demuxer allowlists exclude playlists and remote inputs.
     restriction = ["-protocol_whitelist", "file", "-format_whitelist", FORMATS]
     env = {"PATH": os.defpath, "LANG": "C"}
@@ -102,6 +104,42 @@ def normalize(source: Path, output: Path, max_seconds: int) -> tuple[int, str]:
     except (subprocess.TimeoutExpired, subprocess.CalledProcessError, ValueError, wave.Error, EOFError):
         raise InvalidAudio from None
     return measured, format_name
+
+
+def normalize_desktop(source, output, max_seconds):
+    """Decode a single file through bundled FFmpeg libraries, without external protocols."""
+    import av
+
+    frames = 0
+    try:
+        with (
+            source.open("rb") as src,
+            av.open(src, options={"format_whitelist": FORMATS, "protocol_whitelist": "none"}) as media,
+            wave.open(str(output), "wb") as target,
+        ):
+            target.setparams((1, 2, 16000, 0, "NONE", ""))
+            if not media.streams.audio:
+                raise InvalidAudio
+            name = media.format.name.split(",")[0]
+            stream = media.streams.audio[0]
+            stream.thread_count = 1
+            converter = av.AudioResampler(format="s16", layout="mono", rate=16000)
+            for frame in media.decode(stream):
+                for block in converter.resample(frame):
+                    frames += block.samples
+                    if frames > max_seconds * 16000:
+                        raise AudioTooLong
+                    target.writeframesraw(bytes(block.planes[0])[: block.samples * 2])
+            for block in converter.resample(None):
+                frames += block.samples
+                target.writeframesraw(bytes(block.planes[0])[: block.samples * 2])
+            if frames > max_seconds * 16000:
+                raise AudioTooLong
+            if not frames:
+                raise InvalidAudio
+    except (av.error.FFmpegError, ValueError, EOFError, wave.Error):
+        raise InvalidAudio from None
+    return frames // 16000, name
 
 
 def peaks(wav_path: Path, buckets: int = 512) -> list[float]:

@@ -1,0 +1,5 @@
+{
+  "macOS Apple Silicon": "OpenLife-macOS-arm64.dmg",
+  "Windows x64": "OpenLife-Windows-x64.exe",
+  "Linux x64": "OpenLife-Linux-x64.AppImage"
+}

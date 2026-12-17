@@ -83,6 +83,7 @@ export function RecorderPage({token, onOpenRecorded}: { token: string; onOpenRec
     const canvasRef = useRef<HTMLCanvasElement>(null)
     const waveRef = useRef<VoiceWave | null>(null)
     const [permitted, setPermitted] = useState(false)
+    const [localSpeech, setLocalSpeech] = useState(false)
     const [audioUrl, setAudioUrl] = useState('')
     const review = useRef<HTMLAudioElement>(null)
     useEffect(() => {
@@ -166,13 +167,13 @@ export function RecorderPage({token, onOpenRecorded}: { token: string; onOpenRec
         ? (insecure ? 'Запись недоступна' : starting ? 'Запрашиваем доступ к микрофону' : 'Готово к записи')
         : snap.state === 'review' ? 'Файл встречи готов' : snap.state === 'paused' ? 'Пауза'
             : snap.state === 'recording' ? 'Запись идёт'
-                : 'Передача на сервер'
+                : localSpeech ? 'Сохранение на компьютере' : 'Передача на сервер'
     const actionDesc = snap.state === 'idle'
         ? (insecure ? 'Чтобы включить микрофон, откройте OpenLife по HTTPS'
             : starting ? 'Разрешите доступ в браузере' : 'Нажмите «Начать запись», когда участники будут готовы')
-        : snap.state === 'review' ? 'Прослушайте запись перед отправкой' : snap.state === 'paused' ? 'Микрофон на паузе — нажмите «Продолжить», чтобы снова записывать звук'
+        : snap.state === 'review' ? 'Прослушайте запись перед обработкой' : snap.state === 'paused' ? 'Микрофон на паузе — нажмите «Продолжить», чтобы снова записывать звук'
             : snap.state === 'recording' ? (silent ? 'Речь пока не обнаружена — запись продолжается' : 'Волна реагирует на ваш голос')
-                : snap.progress != null ? `Отправлено ${snap.progress}%` : 'Собираем файл…'
+                : snap.progress != null ? `${localSpeech ? 'Сохранено' : 'Отправлено'} ${snap.progress}%` : 'Собираем файл…'
 
     const tap = {whileTap: {scale: 0.96}, transition: {duration: motionTokens.instant / 1000, ease: ease.out}}
 
@@ -182,7 +183,7 @@ export function RecorderPage({token, onOpenRecorded}: { token: string; onOpenRec
                 <h1>Записать разговор</h1>
                 <p className="muted">Запишите встречу, чтобы получить текст и протокол</p></div>
 
-            <ProcessingPrefs token={token} onReady={setPermitted}/>
+            <ProcessingPrefs token={token} onReady={setPermitted} onLocal={setLocalSpeech}/>
             <div className="recorder-card" data-state={snap.state}>
                 {snap.state === 'idle' && (
                     <div className="rec-top">
@@ -339,8 +340,8 @@ export function RecorderPage({token, onOpenRecorded}: { token: string; onOpenRec
                 )}
 
                 <p className="rec-footnote muted">
-                    {permitted ? 'Во время записи фрагменты аудио отправляются на сервер распознавания — текст появляется по ходу разговора, а голоса различаются локально при наличии моделей' : 'Можно записать звук локально — для расшифровки разрешите обработку перед началом записи'}
-                    <br/>Протокол формируется только после отправки записи
+                    {permitted && localSpeech ? 'Whisper расшифровывает речь на этом компьютере без интернета' : permitted ? 'Во время записи фрагменты аудио отправляются на сервер распознавания — текст появляется по ходу разговора, а голоса различаются локально при наличии моделей' : 'Можно записать звук локально — для расшифровки разрешите обработку перед началом записи'}
+                    <br/>{localSpeech ? 'После остановки нажмите «Сформировать протокол»' : 'Протокол формируется только после отправки записи'}
                 </p>
             </div>
 

@@ -1,3 +1,4 @@
+import {recorder} from '../../recorder'
 import {DevicesPage} from './Devices'
 import {Selection} from '../../motion/Selection'
 import {FreeUsage} from './Usage'
@@ -20,7 +21,7 @@ import {
 import {Icon} from '../../icons'
 import {SectionSkeleton, ErrorState} from '../../motion/components'
 
-type Gpu = { available: boolean; enabled: boolean; scope: string | null; host: string | null; model: string | null }
+type Gpu = { desktop?:boolean; local?:boolean; available: boolean; enabled: boolean; scope: string | null; host: string | null; model: string | null }
 
 const categories = [
     {id:'account', title:'Аккаунт', icon:UserRound, hint:'Профиль и устройства'},
@@ -45,11 +46,29 @@ export function SettingsPage({phone, token, onLogout, profile, onProfile, profil
     const [privacy, setPrivacy] = useState<Privacy>()
     const [limits, setLimits] = useState<RecordingLimits>()
     const [gpu, setGpu] = useState<Gpu>()
+    const [stopped,setStopped] = useState(false)
     const [editedName, setName] = useState<string | null>(null)
     const name = editedName ?? profile?.name ?? ''
     const [err, setErr] = useState('')
     const [busy, setBusy] = useState(false)
     const [ver, refresh] = useState(0)
+
+    async function stopDesktop() {
+        if (recorder.snapshot.state !== 'idle') {
+            setErr('Перед выходом завершите запись и сохраните её или удалите черновик')
+            return
+        }
+        if (!confirm('Завершить OpenLife на этом компьютере? Перед выходом сохраните активную запись')) return
+        setBusy(true)
+        try {
+            await v2(token,'/desktop/stop',{method:'POST'})
+            setStopped(true)
+        } catch {
+            setErr('Не удалось завершить OpenLife')
+        } finally {
+            setBusy(false)
+        }
+    }
 
     useEffect(() => {
         setErr('')
@@ -211,7 +230,7 @@ export function SettingsPage({phone, token, onLogout, profile, onProfile, profil
 
                         {gpu?.available && <div className="setting">
                             <h3>Распознавание</h3>
-                            <p className="muted">{gpu.enabled ? 'Разрешена передача аудио' : 'Разрешите передачу аудио'} на {gpu.host} для расшифровки · {gpu.model}</p>
+                            <p className="muted">{gpu.local ? 'Распознавание на этом компьютере' : `${gpu.enabled ? 'Разрешена передача аудио' : 'Разрешите передачу аудио'} на ${gpu.host} для расшифровки`} · {gpu.model}</p>
                             <div className="line-actions">
                                 <button disabled={!privacy?.accepted || busy}
                                         onClick={() => void toggleGpu()}>{gpu.enabled ? 'Отключить' : 'Разрешить распознавание'}</button>
@@ -225,6 +244,10 @@ export function SettingsPage({phone, token, onLogout, profile, onProfile, profil
                         </div>}
 
                         <section className="setting"><h3>Персональная память</h3><a href="/app/settings/memory">Цели, привычки, предпочтения и источники воспоминаний</a></section>
+                        {gpu?.desktop && <section className="setting"><h3>OpenLife на компьютере</h3>
+                            {stopped ? <p role="status">OpenLife завершает работу. Вкладку можно закрыть</p> :
+                                <button disabled={busy} onClick={()=>void stopDesktop()}>Завершить OpenLife</button>}
+                        </section>}
                     </div>)}
                     {category === 'Модели AI' && <ModelKey token={token}/>}
                     {category === 'Использование' && <FreeUsage token={token}/>}

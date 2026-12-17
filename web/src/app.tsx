@@ -1,7 +1,8 @@
 import { PageSkeleton } from './motion/Skeleton'
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { motion } from 'motion/react'
-import { AudioLines, Moon, Plus, Sun } from 'lucide-react'
+import { AudioLines, Moon, Plus, Sun, Minimize2 } from 'lucide-react'
+import {desktop, openMini, useMini} from './features/desktop/bridge'
 import './workspace.css'
 import { fmtClock, request, v2, type NotificationItem, type Profile } from './api'
 import { clearSession, loadSession, saveSession, watchSession } from './session'
@@ -16,6 +17,7 @@ import { Welcome } from './features/entry/Welcome'
 import { toast } from './toast-store'
 import {ReminderList, useReminders} from './features/meetings/Reminders'
 const HomePage = lazy(() => import('./features/meetings/HomePage').then(m => ({ default: m.HomePage })))
+const Mini = lazy(() => import('./features/desktop/Mini'))
 const TasksPage = lazy(() => import('./features/meetings/TasksPage'))
 const Connections = lazy(() => import('./features/meetings/Connections'))
 const DayPage = lazy(() => import('./features/meetings/DayPage'))
@@ -57,6 +59,7 @@ export function App() {
   const startUpload = useCallback((files: File[]) => { setPicked(files); navigate('/app/upload') }, [])
   const openRecorded = useCallback((id: string) => navigate(`/app/conversations/${id}`), [])
   const [token, setToken] = useState<string>(() => loadSession()?.token ?? '')
+  const {mini,expand} = useMini(token)
   useLayoutEffect(() => {
     if (token) document.documentElement.dataset.workspace = localStorage.getItem('openlife.theme') || 'light'
     return () => { delete document.documentElement.dataset.workspace }
@@ -211,7 +214,8 @@ export function App() {
 
   return (
     <>
-      <div className={'app-shell' + (navOpen && !phone ? ' sidebar-open' : '')}>
+      {mini && <Suspense fallback={null}><Mini token={token} expand={expand}/></Suspense>}
+      <div inert={mini} style={mini?{display:'none'}:undefined} className={'app-shell' + (navOpen && !phone ? ' sidebar-open' : '')}>
         {!phone && <Sidebar
           path={cleanPath} profile={profile} navOpen={navOpen}
           collapsed={collapsed} isDesktop={isDesktop}
@@ -231,9 +235,9 @@ export function App() {
           </main>
         </div>
       </div>
-      {phone && <MobileNav path={cleanPath} open={navOpen} setOpen={setNavOpen}/>}
-      <SearchModal token={token} open={searchOpen} onClose={() => setSearchOpen(false)} />
-      {cleanPath === '/app' && profile?.onboarding === 0 && <Welcome token={token} done={() => {
+      {!mini && phone && <MobileNav path={cleanPath} open={navOpen} setOpen={setNavOpen}/>}
+      <SearchModal token={token} open={!mini && searchOpen} onClose={() => setSearchOpen(false)} />
+      {!mini && cleanPath === '/app' && profile?.onboarding === 0 && <Welcome token={token} done={() => {
         setProfile(p => p && {...p, onboarding: 4})
       }}/>}
     </>
@@ -359,6 +363,7 @@ function TopBar({ token, path, onSearch, onMenu, navOpen, account, settingsBack,
           </div>}
         </div>
         <div className="topbar-right">
+          {desktop && <button className="icon-btn" onClick={openMini} aria-label="Mini OpenLife" title="Mini OpenLife"><Minimize2 size={18}/></button>}
           {path !== '/app' && path !== '/app/ask' && path !== '/app/favorites' && path !== '/app/upload' && path !== '/app/record' && !path.startsWith('/app/conversations') && !path.startsWith('/app/settings') && <button className="solid add-new" aria-label="Прикрепить файл" onClick={() => navigate('/app/upload')}>
             <Icon name="upload" size={15} />
             <span className="add-new-label">Прикрепить файл</span>

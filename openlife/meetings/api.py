@@ -414,11 +414,11 @@ def playback(rid: UUID, request: Request, current: LoginSession, session: DB, re
     # Store only a digest of a separate random capability, not a second API bearer.
     import secrets
 
-    import redis
+    from ..local_storage import media_cache
 
     key = secrets.token_urlsafe(32)
-    cache = redis.Redis.from_url(settings().redis_url.get_secret_value(), socket_timeout=3)
-    cache.setex("meetings:media:" + digest(key), 900, f"{rid}:{current.token_hash}")
+    with media_cache() as cache:
+        cache.setex("meetings:media:" + digest(key), 900, f"{rid}:{current.token_hash}")
     path = f"/api/v2/meetings/{rid}/audio"
     response.set_cookie(
         "ol_meeting_media",
@@ -434,13 +434,12 @@ def playback(rid: UUID, request: Request, current: LoginSession, session: DB, re
 
 @router.get("/{rid}/audio")
 def audio(rid: UUID, request: Request, session: DB, ol_meeting_media: str | None = Cookie(default=None)):
-    import redis
+    from ..local_storage import media_cache
 
     if not ol_meeting_media or len(ol_meeting_media) != 43:
         raise HTTPException(401, "media_session_expired")
-    binding = redis.Redis.from_url(settings().redis_url.get_secret_value(), socket_timeout=3).get(
-        "meetings:media:" + digest(ol_meeting_media)
-    )
+    with media_cache() as cache:
+        binding = cache.get("meetings:media:" + digest(ol_meeting_media))
     if not binding or not binding.startswith(f"{rid}:".encode()):
         raise HTTPException(401, "media_session_expired")
     login = session.get(Login, binding.decode().split(":")[1])

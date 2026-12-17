@@ -169,8 +169,15 @@ class Recorder {
     this.cancelLevel = null
   }
 
+  private starting = false
   async start(deviceId?: string, live = false) {
-    if (this.snapshot.state !== 'idle') return
+    if (this.starting || this.snapshot.state !== 'idle') return
+    this.starting = true
+    try { await this.capture(deviceId,live) }
+    finally { this.starting = false }
+  }
+
+  private async capture(deviceId:string|undefined, live:boolean) {
     try {
       // The microphone only exists in a secure context (localhost or HTTPS).
       // Any other plain-HTTP address — a Tailnet IP, a LAN host — has no mic
@@ -186,7 +193,7 @@ class Recorder {
       this.key = `${owner}.${Date.now()}.${makeId()}`
       const constraints: MediaStreamConstraints = { audio: deviceId ? { deviceId: { exact: deviceId } } : true }
       this.stream = await navigator.mediaDevices.getUserMedia(constraints)
-      if (this.captureToken !== loadSession()?.token) {
+      if (this.captureToken !== loadSession()?.token || this.snapshot.state !== 'idle') {
         this.stream.getTracks().forEach(track=>track.stop())
         this.stream=null
         return
@@ -202,7 +209,9 @@ class Recorder {
       if (insecure || name === 'NotSupportedError') {
         message = 'Чтобы включить микрофон, откройте OpenLife по HTTPS'
       } else if (name === 'NotAllowedError' || name === 'SecurityError') {
-        message = 'Доступ к микрофону запрещён — нажмите на значок рядом с адресом страницы, разрешите микрофон и попробуйте снова'
+        message = window.__OPENLIFE_DESKTOP__
+          ? 'Разрешите OpenLife доступ к микрофону в настройках системы и попробуйте снова'
+          : 'Доступ к микрофону запрещён — нажмите на значок рядом с адресом страницы, разрешите микрофон и попробуйте снова'
       } else if (name === 'NotFoundError' || name === 'OverconstrainedError') {
         message = 'Микрофон не найден — подключите устройство или выберите другое в списке'
       } else if (name === 'NotReadableError') {

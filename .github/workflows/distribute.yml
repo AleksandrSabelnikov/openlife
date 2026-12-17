@@ -1,0 +1,86 @@
+name: OpenLife desktop
+on:
+  pull_request:
+    paths:
+      - .github/workflows/distribute.yml
+      - scripts/desktop.py
+      - scripts/build_desktop.py
+      - scripts/configure.py
+      - DESKTOP.md
+      - compose.yaml
+      - Dockerfile
+      - web/Dockerfile
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing GitHub Release tag at current main (empty for build only)
+        type: string
+        required: false
+permissions:
+  contents: read
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2025, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.11.5"
+      - name: Build and launch the extracted executable
+        run: uv run --no-project --python 3.12 --managed-python --with pyinstaller==6.22.3 python scripts/build_desktop.py
+      - name: Verify the packaged Compose stack on Linux
+        if: runner.os == 'Linux'
+        run: |
+          cd dist
+          sha256sum --check OpenLife-Linux-x86_64.zip.sha256
+          unzip -q OpenLife-Linux-x86_64.zip
+          cd OpenLife
+          ./OpenLife start --no-browser
+          curl --fail --silent http://localhost:18081/readyz > /dev/null
+          curl --fail --silent http://localhost:18081/app | grep -q 'id="root"'
+          ./OpenLife stop
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.os }}
+          path: dist/OpenLife-*.zip*
+          if-no-files-found: error
+  attach:
+    if: github.event_name == 'workflow_dispatch' && inputs.release_tag != '' && github.repository == 'NESHTAT/openlife' && github.ref == 'refs/heads/main'
+    needs: desktop
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: desktop-*
+          path: dist
+          merge-multiple: true
+      - name: Verify tag and checksums, then attach to the selected release
+        working-directory: dist
+        env:
+          TAG: ${{ inputs.release_tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]
+          test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$GITHUB_SHA"
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null
+          files=()
+          for name in macOS-arm64 Windows-x86_64 Linux-x86_64; do
+            file="OpenLife-$name.zip"
+            test -s "$file"
+            sha256sum --check "$file.sha256"
+            files+=("$file" "$file.sha256")
+          done
+          gh release upload "$TAG" "${files[@]}" --repo "$GITHUB_REPOSITORY"

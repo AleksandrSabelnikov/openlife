@@ -3,7 +3,7 @@ import secrets
 from pathlib import Path
 
 
-def main():
+def configure(destination: Path, template: Path):
     password = secrets.token_urlsafe(30)
     object_user, object_password = secrets.token_hex(12), secrets.token_urlsafe(36)
     values = {
@@ -16,15 +16,15 @@ def main():
         "OPENLIFE_MODEL_VAULT_KEY": secrets.token_hex(32),
     }
     try:
-        fd = os.open(Path(".env"), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     except FileExistsError:
         raise SystemExit(".env already exists; existing configuration was not modified") from None
-    with os.fdopen(fd, "w") as file:
+    with os.fdopen(fd, "w", encoding="utf-8") as file:
         file.writelines(f"{key}={value}\n" for key, value in values.items())
         file.write("\n")
-        file.write((Path(__file__).resolve().parents[1] / ".env.example").read_text(encoding="utf-8"))
+        file.write(template.read_text(encoding="utf-8"))
     print("Created .env (mode 0600)")
 
 
 if __name__ == "__main__":
-    main()
+    configure(Path(".env"), Path(__file__).resolve().parents[1] / ".env.example")

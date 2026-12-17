@@ -21,7 +21,13 @@ if (location.pathname === '/register' && document.querySelector('[name=username]
         window.probing = 'closing'
         mini.querySelector('.mini-expand').click()
     } else if (!mini && window.probing === 'closing') {
-        document.title = 'OpenLife IPC OK'
+        window.probing = 'menu'
+        ;(async () => {
+            for (const action of ['recording','paused','review','idle']) {
+                await window.__TAURI_INTERNALS__.invoke('desktop_mode',{action,seconds:3661})
+            }
+            document.title = 'OpenLife IPC OK'
+        })()
     } else if (!window.probing) {
         document.title = window.__TAURI_INTERNALS__ ? 'OpenLife probe: loading' : 'OpenLife probe: no bridge'
     }

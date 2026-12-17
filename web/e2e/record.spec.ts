@@ -8,8 +8,9 @@ test('Mini и кабинет управляют одной записью без
     localStorage.setItem('openlife.session',JSON.stringify({token:'fixture'}))
     Object.assign(window,{
       __OPENLIFE_DESKTOP__:true,
-      __TAURI_INTERNALS__:{invoke:async (_:string,{action}:{action:string})=>{
+      __TAURI_INTERNALS__:{invoke:async (_:string,{action,seconds}:{action:string;seconds?:number})=>{
         document.documentElement.dataset.lastAction=action
+        if(seconds!==undefined)document.documentElement.dataset.tray=`${action}:${seconds}`
       }},
     })
     const get=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
@@ -29,6 +30,9 @@ test('Mini и кабинет управляют одной записью без
   })
   await page.goto(origin+'/app/record')
   const button=(name:string)=>page.getByRole('button',{name,exact:true})
+  const menu=(action:string)=>page.evaluate(detail=>{
+    window.dispatchEvent(new CustomEvent('openlife:desktop',{detail}))
+  },action)
   await button('Mini OpenLife').click()
   await page.setViewportSize({width:360,height:520})
   const mini=page.locator('.ol-mini')
@@ -37,13 +41,20 @@ test('Mini и кабинет управляют одной записью без
   await expect(mini.locator('output')).not.toHaveText('00:00:00')
   await expect(mini.locator('.mini-expand')).toBeInViewport({ratio:1})
   if(process.env.OPENLIFE_MINI_SCREENSHOT)await page.screenshot({path:process.env.OPENLIFE_MINI_SCREENSHOT})
-  await button('Пауза').click()
+  await expect(page.locator('html')).toHaveAttribute('data-tray',/^recording:[1-9]/)
+  await menu('mark')
+  await menu('toggle')
+  await expect(mini.getByText('На паузе')).toBeVisible()
+  await expect(page.locator('html')).toHaveAttribute('data-tray',/^paused:/)
+  await menu('mark')
   await button('Открыть приложение').click()
   await page.setViewportSize({width:1180,height:800})
-  await button('Продолжить').click()
-  await button('Mini OpenLife').click()
-  await button('Завершить').click()
+  await menu('toggle')
+  await expect(page.locator('html')).toHaveAttribute('data-tray',/^recording:/)
+  await menu('stop')
+  await expect(page.locator('html')).toHaveAttribute('data-tray',/^review:/)
   await button('Открыть запись и сохранить').click()
+  await expect(page.locator('.rec-review-marks button')).toHaveCount(1)
   await expect(page.locator('audio[controls]')).toHaveAttribute('src',/^blob:/)
   await expect(page.locator('html')).toHaveAttribute('data-captures','1')
 })

@@ -1,8 +1,9 @@
 [Setup]
+; Keep the original identifier so Inno upgrades existing preview installations.
 AppId=NESHTAT.OpenLife.Preview
-AppName=OpenLife Preview
+AppName=OpenLife
 AppVersion={#AppVersion}
-DefaultDirName={localappdata}\Programs\OpenLife Preview
+DefaultDirName={localappdata}\Programs\OpenLife
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 Compression=lzma2
@@ -12,8 +13,11 @@ DisableProgramGroupPage=yes
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
 
+[InstallDelete]
+Type: files; Name: "{userprograms}\OpenLife Preview.lnk"
+
 [Icons]
-Name: "{userprograms}\OpenLife Preview"; Filename: "{app}\OpenLife.exe"
+Name: "{userprograms}\OpenLife"; Filename: "{app}\OpenLife.exe"
 
 [Run]
 Filename: "{app}\OpenLife.exe"; Description: "OpenLife"; Flags: postinstall nowait skipifsilent

@@ -65,7 +65,21 @@ def launch(command, state):
                 raise RuntimeError("Desktop exited unsuccessfully")
 
 
-def check(command, state, audio, expect_speech, dialog=False):
+def hourly_fixture(audio):
+    """Place a short synthetic utterance at the start of each minute."""
+    with wave.open(io.BytesIO(audio)) as src:
+        if src.getparams()[:3] != (1, 2, 16000) or not 0 < src.getnframes() <= 16000 * 10:
+            raise ValueError("Expected up to 10 seconds of mono 16 kHz PCM16 synthetic speech")
+        minute = src.readframes(src.getnframes()).ljust(60 * 32000, b"\0")
+    out = io.BytesIO()
+    with wave.open(out, "wb") as dst:
+        dst.setparams((1, 2, 16000, 0, "NONE", ""))
+        for _ in range(60):
+            dst.writeframesraw(minute)
+    return out.getvalue()
+
+
+def check(command, state, audio, expect_speech, dialog=False, hour=False):
     credentials = {"username": "demo", "password": secrets.token_urlsafe(24)}
     with launch(command, state) as c:
         catalog = "/api/v2/desktop/whisper"
@@ -111,6 +125,7 @@ def check(command, state, audio, expect_speech, dialog=False):
                 time.sleep(1)
             assert status["speakers"]["installed"] and not status["speakers"]["enabled"], status["job"]
             c.put(speakers, params={"enabled": True}).raise_for_status()
+        started = time.monotonic()
         row = (
             c.post(
                 "/api/v1/recordings",
@@ -121,11 +136,13 @@ def check(command, state, audio, expect_speech, dialog=False):
             .json()
         )
         rid = row["id"]
-        deadline = time.monotonic() + 90
+        deadline = time.monotonic() + (600 if hour else 90)
         while row["status"] == "queued" and time.monotonic() < deadline:
             time.sleep(0.5)
             row = c.get("/api/v1/recordings").raise_for_status().json()[0]
         assert row["status"] == "ready", (row["status"], row.get("error_code"))
+        if hour:
+            print(f"One-hour fixture ready in {time.monotonic() - started:.1f}s")
     with launch(command, state) as c:
         url = f"/api/v2/media/{rid}/audio"
         assert c.post("/api/v2/desktop/stop").status_code == 401
@@ -137,6 +154,11 @@ def check(command, state, audio, expect_speech, dialog=False):
         assert transcript["provider"] == "local:whisper-tiny"
         if expect_speech:
             assert transcript["segments"]
+        if hour:
+            starts = [segment["start"] for segment in transcript["segments"]]
+            covered = sum(any(abs(t - minute * 60) <= 1 for t in starts) for minute in range(60))
+            print(f"Minute markers within one second: {covered}/60; last start: {starts[-1]:.2f}s")
+            assert covered == 60
         # Recorder uploads have no explicit title. Open the workspace just as the UI does.
         meeting = f"/api/v2/meetings/{rid}"
         workspace = c.get(meeting).raise_for_status().json()
@@ -170,20 +192,25 @@ if __name__ == "__main__":
     parser.add_argument("--binary", type=Path)
     parser.add_argument("--model-dir", type=Path)
     parser.add_argument("--synthetic-speech", type=Path)
+    parser.add_argument("--hour", action="store_true", help="Repeat a short synthetic WAV once per minute")
     parser.add_argument(
         "--dialog", action="store_true", help="Download speaker models and check A-B-A-B speech"
     )
     args = parser.parse_args()
     if args.dialog and not args.synthetic_speech:
         parser.error("--dialog requires --synthetic-speech")
+    if args.hour and (args.dialog or not args.synthetic_speech):
+        parser.error("--hour requires --synthetic-speech and cannot be combined with --dialog")
     cmd = [str(args.binary.resolve())] if args.binary else [sys.executable, "-m", "openlife.desktop"]
     if args.model_dir:
         cmd.extend(["--model-dir", str(args.model_dir.resolve())])
     with tempfile.TemporaryDirectory(prefix="OpenLife test ", dir=os.environ.get("LOCALAPPDATA")) as temp:
+        audio = args.synthetic_speech.read_bytes() if args.synthetic_speech else tone()
         check(
             cmd,
             Path(temp),
-            args.synthetic_speech.read_bytes() if args.synthetic_speech else tone(),
+            hourly_fixture(audio) if args.hour else audio,
             bool(args.synthetic_speech),
             args.dialog,
+            args.hour,
         )

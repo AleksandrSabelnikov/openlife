@@ -91,6 +91,19 @@ class ChatQuery(SearchQuery):
         if self.mode != "llm" or self.connection or self.recording_id or self.previous_questions:
             return False
         text = self.query.strip().casefold().replace("ё", "е")
+        # A definition of a meeting term is not a request for the user's meeting.
+        # Match the entire question so personal qualifiers still require sources.
+        if (
+            not self.since
+            and not self.until
+            and re.fullmatch(
+                r"(?:(?:объясни|расскажи)[, ]+)?(?:что такое|что значит)\s+"
+                r"(?:(?:протокол|повестка|запись|расшифровка|резюме) (?:встречи|разговора|совещания)|"
+                r"встреча|разговор|расшифровка)[?!. ]*",
+                text,
+            )
+        ):
+            return True
         if re.search(
             r"\b(?:я|мы|меня|мои|мой|моя|мое|моих|моей|моем|моего|нам|нас|наш\w*|"
             r"перенес\w*|отменил\w*|согласовал\w*|поручил\w*|вчера|протоколе|"

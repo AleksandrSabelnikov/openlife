@@ -7,9 +7,20 @@ from fastapi.testclient import TestClient
 from openlife import api
 from openlife.api import app
 from openlife.audio import AudioTooLong, InvalidAudio, normalize
+from openlife.chat import ChatQuery
 from openlife.db import db
 from openlife.extract import extract, promise_recipient
 from openlife.models_gateway import vectors
+
+
+def test_meeting_definitions_do_not_bypass_personal_source_requirements():
+    query = "Объясни, что такое протокол встречи"
+    assert ChatQuery(query=query).general_question()
+    assert ChatQuery(query="Что такое расшифровка разговора?").general_question()
+    assert not ChatQuery(query="Что такое протокол нашей встречи?").general_question()
+    assert not ChatQuery(query=query + " вчера").general_question()
+    assert not ChatQuery(query=query, previous_questions=["Что мы решили?"]).general_question()
+    assert not ChatQuery(query=query, mode="extractive").general_question()
 
 
 def test_cancelled_and_conditional_actions_are_not_tasks():

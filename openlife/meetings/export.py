@@ -70,10 +70,8 @@ def docx(title, protocol, rid, style="classic", *, participants=(), meta=None):
         return {"text": clean(text), "status": None, "url": url}
 
     def sources(name):
-        return [
-            item("Источник · " + stamp(ref["start"]).split(",")[0], link(rid, ref["start"]))
-            for ref in protocol.get("refs", {}).get(name, [])
-        ]
+        starts = dict.fromkeys(ref["start"] for ref in protocol.get("refs", {}).get(name, []))
+        return [item("Источник · " + stamp(start).split(",")[0], link(rid, start)) for start in starts]
 
     def section(heading, items, **extra):
         return {"title": heading, "items": items, "limited": False, **extra}

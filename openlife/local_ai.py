@@ -63,6 +63,24 @@ def partial_size(root):
 
 
 def fetch(client, url, path, size, digest, job):
+    """Retry consecutive failures, not isolated drops across a multi-GB transfer."""
+    initial = job["received"]
+    failures = 0
+    while True:
+        before = path.stat().st_size if path.exists() else 0
+        job["received"] = initial
+        try:
+            return _transfer(client, url, path, size, digest, job)
+        except httpx.TransportError:
+            if job.get("cancel"):
+                return
+            advanced = path.exists() and path.stat().st_size > before
+            failures = 0 if advanced else failures + 1
+            if failures >= 3:
+                raise
+
+
+def _transfer(client, url, path, size, digest, job):
     """Resume interrupted downloads, then verify every byte before unpacking."""
     offset = path.stat().st_size if path.exists() else 0
     if offset > size:
@@ -113,17 +131,9 @@ def install(root, name, job):
             (url, archive, size, digest),
             (REGISTRY + WEIGHTS, weights, SIZE, WEIGHTS),
         ):
-            for attempt in range(3):
-                if job.get("cancel"):
-                    return
-                initial = job["received"]
-                try:
-                    fetch(client, source, path, length, checksum, job)
-                    break
-                except httpx.TransportError:
-                    if attempt == 2:
-                        raise
-                    job["received"] = initial
+            if job.get("cancel"):
+                return
+            fetch(client, source, path, length, checksum, job)
     if job.get("cancel"):
         return
     job["state"] = "extracting"

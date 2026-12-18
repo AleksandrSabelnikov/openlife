@@ -749,9 +749,18 @@ function ProtocolReadout({ws, seek}: {ws: WS; seek: (t: number, p?: boolean) => 
     const extras = ws.info.template_spec.sections.filter(name => ![...indexed, 'Дата и время', 'Номер протокола'].includes(name))
     const source = (ref: Pick<WRef, 'text' | 'start'>, label: string) => <button className="time-chip" title={ref.text}
         aria-label={`Источник ${label}, ${fmtClock(ref.start)}`} onClick={() => seek(ref.start, true)}>{fmtClock(ref.start)}</button>
-    const sources = (name: string) => !!refs[name]?.length && <div className="protocol-sources">
-        <span>Источники</span>{refs[name].map((ref, i) => <span key={i}>{source(ref, name)}</span>)}
-    </div>
+    const sources = (name: string) => {
+        const times = new Map<number, Set<string>>()
+        for (const ref of refs[name] ?? []) {
+            if (!times.has(ref.start)) times.set(ref.start, new Set())
+            times.get(ref.start)!.add(ref.text)
+        }
+        return times.size > 0 && <div className="protocol-sources">
+            <span>{times.size === 1 ? 'Источник' : 'Источники'}</span>
+            {Array.from(times, ([start, quotes]) =>
+                <span key={start}>{source({start, text: Array.from(quotes).join('\n')}, name)}</span>)}
+        </div>
+    }
     const section = (num: string, title: string, content: React.ReactNode) =>
         ws.info.template_spec.sections.includes(indexed[Number(num) - 1]) && <section className="protocol-block">
         <h4><span>{num} /</span> {title}</h4>{content}

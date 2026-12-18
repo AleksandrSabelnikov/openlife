@@ -12,6 +12,31 @@ def digest(blob):
     return hashlib.sha256(blob).hexdigest()
 
 
+def test_download_survives_multiple_drops_without_double_counting(tmp_path):
+    block = b"a" * (256 * 1024)
+    blob = block * 5
+    offsets = []
+
+    def serve(request):
+        start = int(request.headers["range"].split("=")[1].split("-")[0])
+        offsets.append(start)
+
+        def stream():
+            yield block
+            if start + len(block) < len(blob):
+                raise httpx.ReadError("interrupted")
+
+        return httpx.Response(
+            206, headers={"Content-Range": f"bytes {start}-{len(blob) - 1}/{len(blob)}"}, content=stream()
+        )
+
+    job = {"received": 42}
+    with httpx.Client(transport=httpx.MockTransport(serve)) as client:
+        local_ai.fetch(client, "https://example.test", tmp_path / "part", len(blob), digest(blob), job)
+    assert offsets == [i * len(block) for i in range(5)]
+    assert job["received"] == 42 + len(blob)
+
+
 def test_resume_verifies_existing_bytes_and_rejects_bad_range(tmp_path):
     path = tmp_path / "model.part"
     job = {"received": 0}

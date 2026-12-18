@@ -18,7 +18,7 @@ try {
   const errors = []
   page.on('pageerror', e => errors.push(e.message))
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()) })
-  await page.route('**/*', route => {
+  const serve = route => {
     const req = route.request()
     const url = req.url()
     const file = url.slice(base.length).split('?')[0] || 'index.html'
@@ -28,7 +28,8 @@ try {
       return route.abort()
     }
     return route.fulfill({path:fileURLToPath(new URL(file, root))})
-  })
+  }
+  await page.route('**/*', serve)
   await page.goto(base)
   const tag = process.env.VITE_DESKTOP_TAG
   const downloads = page.locator('#install a[href*="/releases/download/"]')
@@ -37,6 +38,27 @@ try {
     const files = ['OpenLife-macOS-arm64.dmg','OpenLife-Windows-x64.exe','OpenLife-Linux-x64.AppImage','SHA256SUMS']
     expect(await downloads.evaluateAll(links=>links.map(a=>a.href).sort())).toEqual(
       files.map(name=>`https://github.com/NESHTAT/openlife/releases/download/${tag}/${name}`).sort())
+    for (const [platform, touch, file] of [
+      ['MacIntel', 0, files[0]], ['Win32', 0, files[1]], ['Linux x86_64', 0, files[2]],
+      ['MacIntel', 5, null], ['iPhone', 5, null], ['Linux aarch64', 0, null],
+    ]) {
+      const device = await browser.newPage({viewport:{width:touch ? 390 : 1280,height:850}})
+      await device.addInitScript(({platform,touch})=>Object.defineProperties(navigator,{
+        platform:{value:platform}, maxTouchPoints:{value:touch}
+      }),{platform,touch})
+      await device.route('**/*',serve)
+      await device.goto(base)
+      const install = device.locator('#install')
+      await expect(install.locator('a[href*="/releases/download/"]')).toHaveCount(4)
+      const primary = install.locator('.recommended')
+      if (file) await expect(primary).toHaveAttribute('href',`https://github.com/NESHTAT/openlife/releases/download/${tag}/${file}`)
+      else if (touch) {
+        await expect(primary).toHaveAttribute('href','#notebook')
+        await expect(install.locator('article').first()).toHaveClass(/install-browser/)
+        await expect(install.locator('.install-browser img')).toHaveCount(0)
+      } else await expect(primary).toHaveCount(0)
+      await device.close()
+    }
   }
   await expect(page.locator('meta[http-equiv="Content-Security-Policy"]')).toHaveAttribute('content', /connect-src 'none'/)
   if (process.env.OPENLIFE_PAGES_URL) {

@@ -212,6 +212,29 @@ test('загрузка Whisper не переключает модель и не 
   expect(calls.filter(path=>path.endsWith('/consent'))).toEqual([])
 })
 
+test('Desktop подключает Ollama без ключа и не выдаёт разрешения при подключении',async({page})=>{
+  const calls=await fixture(page)
+  let attempts=0
+  await page.route('**/api/v2/desktop/whisper',route=>route.fulfill({json:{models:[]}}))
+  await page.route('**/api/v2/model-key',route=>{
+    const req=route.request()
+    if(req.method()==='PUT'){
+      expect(req.postDataJSON()).toEqual({provider:'ollama',key:''})
+      if(++attempts===1)return route.fulfill({status:503,json:{detail:'local_ollama_offline'}})
+    }
+    const connection={provider:'ollama',models:['demo:3b'],analysis:'demo:3b'}
+    return route.fulfill({json:{desktop:true,ollama:true,enabled:true,models:[],
+      provider:attempts===2?'ollama':null,connections:attempts===2?[connection]:[]}})
+  })
+  await page.goto(`${origin}/app/settings?section=models`)
+  const connect=page.getByRole('button',{name:'Подключить Ollama'})
+  await connect.click()
+  await expect(page.getByText(/Запустите Ollama на этом компьютере/)).toBeVisible()
+  await connect.click()
+  await expect(page.getByRole('combobox',{name:'Анализ и протоколы'})).toHaveValue('demo:3b')
+  expect(calls.filter(path=>path.endsWith('/consent'))).toEqual([])
+})
+
 test('личный ключ проверяется, очищается после ошибки и не включает разрешения', async ({page}) => {
   const calls = await fixture(page)
   await page.setViewportSize({width:320,height:680})

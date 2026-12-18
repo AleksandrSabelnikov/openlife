@@ -7,6 +7,7 @@ TASK = re.compile(
     re.IGNORECASE,
 )
 ENTITY = re.compile(r"(?<![\w@])([@#][\w-]{2,64})")
+ASSIGNMENT_VERB = r"(?:подготовит|проверит|согласует|отправит|пришлёт|пришлет|сделает|передаст|уточнит)"
 PROMISE_VERBS = (
     "обещаю",
     "обязуюсь",

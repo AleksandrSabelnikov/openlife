@@ -258,8 +258,11 @@ def application(url, dist, shutdown, updates):
 
 
 def serve(args, state, db_url, key, model, updates):
+    from .config import DESKTOP_OLLAMA, settings
+
     url = f"http://127.0.0.1:{args.port}"
     os.environ.update(
+        OPENLIFE_OLLAMA_URL=DESKTOP_OLLAMA,
         OPENLIFE_DATABASE_URL=db_url,
         OPENLIFE_PUBLIC_URL=url,
         OPENLIFE_MODEL_VAULT_KEY=key,
@@ -270,7 +273,6 @@ def serve(args, state, db_url, key, model, updates):
         OPENLIFE_S3_ACCESS_KEY="",
         OPENLIFE_S3_SECRET_KEY="",
     )
-    from .config import settings
     from .db import engine
     from .storage import ensure_bucket
 

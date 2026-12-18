@@ -8,7 +8,7 @@ from fastapi import HTTPException
 
 from openlife import webhook
 from openlife.api_product import tz_bounds
-from openlife.config import settings
+from openlife.config import DESKTOP_OLLAMA, settings
 from openlife.llm import ProviderError, completions, endpoint
 from openlife.memory_v2 import INJECTION
 
@@ -126,6 +126,60 @@ def test_groq_usage_reported_once_with_include_usage(monkeypatch):
     events = asyncio.run(collect())
     assert [event.kind for event in events] == ["delta", "usage"]
     assert events[0].text == "}" and events[1].usage.total_tokens == 51
+
+
+def test_desktop_ollama_rechecks_alias_before_sending_text(monkeypatch, tmp_path):
+    from openlife.model_keys import verify
+
+    cfg = settings()
+    for key, value in dict(
+        desktop_dir=tmp_path,
+        ollama_url=DESKTOP_OLLAMA,
+        llm_url=DESKTOP_OLLAMA,
+        llm_without_key=True,
+        llm_model="demo:3b",
+        llm_mode="external",
+    ).items():
+        monkeypatch.setattr(cfg, key, value)
+    requests = []
+
+    def send(self, request, **kwargs):
+        requests.append(request.url.path)
+        assert request.url.host == "127.0.0.1" and request.url.port == 11434
+        assert b"private" not in request.content
+        if request.url.path == "/api/tags":
+            return httpx.Response(
+                200,
+                request=request,
+                json={
+                    "models": [
+                        {"name": "demo:3b", "size": 12},
+                        {"name": "demo:cloud", "size": 12},
+                        {"name": "alias", "remote_model": "other", "size": 12},
+                    ]
+                },
+            )
+        return httpx.Response(
+            200,
+            request=request,
+            json={
+                "remote_host": "https://example.test",
+                "capabilities": ["completion"],
+                "model_info": {"a": 1},
+            },
+        )
+
+    monkeypatch.setattr(httpx.Client, "send", send)
+    assert verify("", "ollama") == (["demo:3b"], [])
+
+    async def collect():
+        return [event async for event in completions("JSON", {"text": "private"})]
+
+    with pytest.raises(ProviderError, match="model_unavailable"):
+        asyncio.run(collect())
+    assert requests == ["/api/tags", "/api/tags", "/api/show"]
+    with pytest.raises(ProviderError):
+        endpoint(DESKTOP_OLLAMA, "models")
 
 
 def test_tz_bounds():

@@ -10,7 +10,7 @@ from fastapi import HTTPException
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
-from ..extract import SENTENCE_BOUNDARY
+from ..extract import ASSIGNMENT_VERB, SENTENCE_BOUNDARY
 from ..intelligence import analyze, fingerprint
 from ..models import Task, TranscriptSegment
 from ..models_v2 import SpeakerTurn
@@ -243,7 +243,7 @@ def participant_id(name, roster):
 
 
 def explicit_assignment(text, roster):
-    """Conservative suggestions: only labelled owners and ISO deadlines in the same segment."""
+    """Suggest only unambiguous owners and explicit calendar dates in the quote."""
     matches = [
         p
         for p in roster
@@ -255,11 +255,25 @@ def explicit_assignment(text, roster):
             re.I,
         )
     ]
-    found = re.search(r"(?:\bсрок|\bдо|\bdeadline|\bdue(?: by)?)\s*[:—-]?\s*(\d{4}-\d\d-\d\d)\b", text, re.I)
+    if not matches and not re.search(r"[?,;]|\b(?:если|может|возможно|или|не)\b|[.!]\s", text, re.I):
+        matches = [
+            p
+            for p in roster
+            if re.match(
+                rf"^\s*(?:{re.escape(person_name(p))}|{re.escape(p['first'])})\s+"
+                rf"{ASSIGNMENT_VERB}\s+",
+                text,
+                re.I,
+            )
+        ]
+    found = re.findall(
+        r"\b(?:срок|до|deadline|due(?: by)?)\s*[:—-]?\s*(\d{4}-\d\d-\d\d|\d\d\.\d\d\.\d{4})\b", text, re.I
+    )
     deadline = None
-    if found:
+    if len(found) == 1:
         try:
-            deadline = date.fromisoformat(found[1])
+            value = found[0]
+            deadline = date.fromisoformat("-".join(reversed(value.split("."))) if "." in value else value)
         except ValueError:
             pass
     owner = person_name(matches[0]) if len(matches) == 1 else None

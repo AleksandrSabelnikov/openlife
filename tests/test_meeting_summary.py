@@ -7,9 +7,58 @@ from types import SimpleNamespace
 import pytest
 
 from openlife.meetings import summary as meeting_summary
-from openlife.meetings.domain import protocol_action_rows
+from openlife.meetings.domain import explicit_assignment, protocol_action_rows
 from openlife.meetings.export import render
 from openlife.meetings.summary import build_protocol, parse_facts, parse_summary, transcript_chunks
+
+
+def test_spoken_assignment_requires_one_matching_participant_and_one_real_date():
+    roster = [{"first": "Анна", "last": "Иванова"}]
+    quote = "Анна подготовит презентацию до 25.12.2026."
+    owner, due = explicit_assignment(quote, roster)
+    assert owner == "Анна Иванова" and due.isoformat() == "2026-12-25"
+    assert explicit_assignment(quote, roster + [{"first": "Анна", "last": "Петрова"}])[0] is None
+    assert explicit_assignment("Анна проверит договор?", roster) == (None, None)
+    assert explicit_assignment("Анна не проверит договор до 31.02.2026", roster) == (None, None)
+
+
+def test_local_protocol_binds_actions_to_original_audio_and_rejects_invented_dates(monkeypatch):
+    monkeypatch.setattr(
+        meeting_summary,
+        "settings",
+        lambda: SimpleNamespace(local_ai=True, llm_protocol_max_output_tokens=2048),
+    )
+    rows = [
+        dict(
+            text="Обсудили запуск. Решили начать в мае, Анна подготовит план, Иван проверит договор.",
+            sources=["a"],
+            start=7,
+        )
+    ]
+
+    async def completion(prompt, payload, *, output_budget):
+        if "sources" in payload:
+            data = {
+                "items": [
+                    {"kind": kind, "id": i, "text": "Выдуманный исполнитель"}
+                    for i, kind in enumerate(("topic", "decision", "action", "action"), 1)
+                ]
+            }
+        else:
+            data = {
+                "sentences": [
+                    {"id": 1, "text": "Участники обсудили начало проекта."},
+                    {"id": 2, "text": "Запуск назначен на 15 мая."},
+                ]
+            }
+        yield SimpleNamespace(text=json.dumps(data))
+
+    monkeypatch.setattr(meeting_summary, "completions", completion)
+    doc = asyncio.run(build_protocol([rows], ["Краткое содержание", "Поручения", "Решения"]))
+    assert doc.partial and not doc.fields["Краткое содержание"]
+    assert doc.fields["Поручения"] == "Анна подготовит план\nИван проверит договор."
+    assert doc.fields["Решения"] == "Решили начать в мае"
+    assert [(ref["source"], ref["start"]) for ref in doc.refs["Поручения"]] == [("a", 7), ("a", 7)]
 
 
 def example():

@@ -26,12 +26,13 @@ def recognizer(root, variant, language=""):
     )
 
 
-def timed_phrases(result, start, end):
+def timed_phrases(result, start, end, *, fallback_bounds=None):
     """Keep the original decode if timestamps are incomplete or change its text."""
     text = result.text.strip()
     if not text:
         return []
-    fallback = [Segment(start, end, text)]
+    first, last = fallback_bounds or (start, end)
+    fallback = [Segment(first, last, text)]
     chunks = result.segment_texts
     offsets = result.segment_timestamps
     durations = result.segment_durations
@@ -108,8 +109,14 @@ class LocalWhisper:
                     self.checkpoint()
                 wav.setpos(start)
                 samples = np.frombuffer(wav.readframes(end - start), dtype="<i2").astype("float32") / 32768
-                if not samples.any():
+                active = samples != 0
+                if not active.any():
                     continue
+                # Tiny/Base return one segment per window. Skip digital silence when
+                # seeking, but keep the decoder input and its timestamp origin intact.
+                padding = rate // 4
+                first = start + max(0, int(active.argmax()) - padding)
+                last = end - max(0, int(active[::-1].argmax()) - padding)
                 with _lock:
                     model = recognizer(self.root, self.variant, self.language_hint)
                     stream = model.create_stream()
@@ -117,5 +124,9 @@ class LocalWhisper:
                     model.decode_stream(stream)
                     result = stream.result
                     language = self.language_hint or result.lang.strip("<|>") or language
-                    parts.extend(timed_phrases(result, start / rate, end / rate))
+                    parts.extend(
+                        timed_phrases(
+                            result, start / rate, end / rate, fallback_bounds=(first / rate, last / rate)
+                        )
+                    )
         return language, parts

@@ -228,6 +228,84 @@ test('первая запись: разрешение после прослуш�
   expect(uploaded).toBe(false)
 })
 
+test('после перезагрузки диктофон собирает 3600 фрагментов по порядку и сохраняет отметку',async({page})=>{
+  await page.addInitScript(()=>{
+    localStorage.setItem('openlife.session',JSON.stringify({token:'fixture'}))
+    // Accelerate one hour of one-second data events without a real microphone.
+    window.MediaRecorder = class extends MediaRecorder {
+      override start() {
+        let next=0
+        const emit=()=>{
+          for(let i=0;i<60;i++,next++){
+            const data=new Blob([new Uint32Array([next])],{type:'audio/webm'})
+            this.dispatchEvent(new BlobEvent('dataavailable',{data}))
+          }
+          if(next<3600)setTimeout(emit,10)
+        }
+        setTimeout(emit,0)
+      }
+    }
+  })
+  await page.route('**/api/**',route=>{
+    const url=new URL(route.request().url()).pathname
+    return route.fulfill({json:url.endsWith('/settings/profile')?{id:'00000000-0000-4000-8000-000000000001'}:
+      url.endsWith('/settings/privacy')?{accepted:true}:[]})
+  })
+  const count=()=>page.evaluate(()=>new Promise<number>((resolve,reject)=>{
+    const req=indexedDB.open('openlife')
+    req.onsuccess=()=>{
+      const db=req.result
+      if(!db.objectStoreNames.contains('pending-recordings')){db.close();return resolve(0)}
+      const rows=db.transaction('pending-recordings').objectStore('pending-recordings').count()
+      rows.onsuccess=()=>{db.close();resolve(rows.result)}
+      rows.onerror=()=>reject(rows.error)
+    }
+  }))
+  await page.goto(origin+'/app/record')
+  await page.getByRole('button',{name:'Начать запись'}).click()
+  await page.getByPlaceholder('например: договорились о сроках').fill('Контрольный момент')
+  await page.getByRole('button',{name:'Отметить момент'}).click()
+  await expect.poll(count,{timeout:15000}).toBe(3601)
+  await page.reload()
+  await expect(page.getByRole('button',{name:/Контрольный момент/})).toBeVisible()
+  const bytes=await page.locator('audio[controls]').evaluate(async el=>{
+    const data=await (await fetch((el as HTMLAudioElement).src)).arrayBuffer()
+    return Array.from(new Uint32Array(data))
+  })
+  expect(bytes).toEqual(Array.from({length:3600},(_,i)=>i))
+  page.once('dialog',dialog=>dialog.accept())
+  await page.getByRole('button',{name:'Удалить',exact:true}).click()
+  await expect.poll(count).toBe(0)
+})
+
+test('диктофон открывает старый черновик с отметками только у владельца',async({page})=>{
+  const owner='00000000-0000-4000-8000-000000000001'
+  let profile='00000000-0000-4000-8000-000000000002'
+  await page.addInitScript(()=>localStorage.setItem('openlife.session',JSON.stringify({token:'fixture'})))
+  await page.route('**/api/**',route=>route.fulfill({json:route.request().url().endsWith('/settings/profile')?{id:profile}:[]}))
+  await page.goto(origin+'/app/record')
+  await page.evaluate(id=>new Promise<void>((resolve,reject)=>{
+    const req=indexedDB.open('openlife',1)
+    req.onupgradeneeded=()=>req.result.createObjectStore('pending-recordings')
+    req.onsuccess=()=>{
+      const db=req.result
+      const tx=db.transaction('pending-recordings','readwrite')
+      const store=tx.objectStore('pending-recordings')
+      const key=`${id}.1700000000000.fixture`
+      store.put(new Blob(['fixture'],{type:'audio/webm'}),key)
+      store.put(new Blob([JSON.stringify([{at:1,label:'Старая отметка'}])]),key+':marks')
+      tx.oncomplete=()=>{db.close();resolve()}
+      tx.onabort=()=>reject(tx.error)
+    }
+  }),owner)
+  await page.reload()
+  await expect(page.getByRole('button',{name:'Начать запись'})).toBeVisible()
+  profile=owner
+  await page.reload()
+  await expect(page.getByRole('button',{name:/Старая отметка/})).toBeVisible()
+  await expect(page.locator('audio[controls]')).toBeVisible()
+})
+
 test('capture retains audio across a failed upload and retry',async({page})=>{
   await page.setViewportSize({width:320,height:740})
   await page.addInitScript(()=>localStorage.setItem('openlife.session',JSON.stringify({token:'fixture'})))

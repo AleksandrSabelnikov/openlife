@@ -9,8 +9,8 @@ from typing import Literal
 import httpx
 from pydantic import BaseModel, Field, ValidationError
 
+from .config import BUILTIN_AI, valid_provider_base
 from .config import model_settings as settings
-from .config import valid_provider_base
 
 
 class ProviderError(Exception):
@@ -162,6 +162,18 @@ async def completions(
     }
     started = False
     last_usage = None
+    if cfg.local_ai and base == BUILTIN_AI:
+        from .local_ai import complete
+
+        try:
+            async with asyncio.timeout(cfg.llm_timeout_seconds):
+                text = await complete(
+                    cfg.builtin_ai_dir, system, body["messages"][1]["content"], body["max_tokens"]
+                )
+        except (ValueError, OSError, TimeoutError):
+            raise ProviderError("model_unavailable") from None
+        yield ProviderEvent(kind="delta", text=text)
+        return
     try:
         async with asyncio.timeout(cfg.llm_timeout_seconds):
             for attempt in range(cfg.llm_retries + 1):

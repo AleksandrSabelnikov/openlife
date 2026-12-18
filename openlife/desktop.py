@@ -157,7 +157,7 @@ def application(url, dist, shutdown, updates):
     from starlette.middleware.trustedhost import TrustedHostMiddleware
     from starlette.responses import Response
 
-    from . import local_models
+    from . import local_ai, local_models
     from .api import app
     from .auth import Owner
     from .config import model_settings
@@ -203,6 +203,40 @@ def application(url, dist, shutdown, updates):
         else:
             raise HTTPException(404, "unknown_action")
         return updates.snapshot()
+
+    @app.get("/api/v2/desktop/ai")
+    def ai_status(user: Owner):
+        root = local_ai.directory(model_settings(), user)
+        return {
+            "installed": local_ai.installed(root),
+            "partial": local_ai.partial_size(root),
+            "size": local_ai.SIZE + (local_ai.BUILD[1] if local_ai.BUILD else 0),
+            "job": local_models.download_status(root),
+        }
+
+    @app.post("/api/v2/desktop/ai", status_code=202)
+    def ai_download(user: Owner):
+        try:
+            local_ai.start(local_ai.directory(model_settings(), user))
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from None
+        return {"accepted": True}
+
+    @app.delete("/api/v2/desktop/ai/download")
+    def ai_cancel(user: Owner):
+        local_models.cancel(local_ai.directory(model_settings(), user))
+        return {"cancelled": True}
+
+    @app.delete("/api/v2/desktop/ai")
+    def remove_ai(user: ModelOwner):
+        cfg = model_settings()
+        if cfg.builtin_ai_dir:
+            raise HTTPException(409, "model_active")
+        try:
+            local_models.remove_inactive(local_ai.directory(cfg, user))
+        except (ValueError, OSError):
+            raise HTTPException(409, "busy") from None
+        return {"removed": True}
 
     @app.get("/api/v2/desktop/whisper")
     def whisper_models(user: ModelOwner):

@@ -132,7 +132,7 @@ export function FreeUsage({token,modelsOnly=false}: { token: string; modelsOnly?
         <p>{u.mode === 'community' ? 'Community · самостоятельная установка' : 'Cloud Free · бесплатный план'}</p>}
         {u?.mode === 'cloud' && <Counters u={u}/>}
         {consent?.external_consent_scope && <>
-            {consent.host && <p>Сервис · {consent.local_ai?'Ollama на этом компьютере':consent.host}<br/>Анализ и протоколы · {consent.analysis_model}</p>}
+            {consent.host && <p>Сервис · {consent.local_ai?'На этом компьютере':consent.host}<br/>Анализ и протоколы · {consent.analysis_model}</p>}
             {!!consent.models?.length && <p className="muted small">Модели для вопросов по памяти: {consent.models.join(', ')}</p>}
             <p className="muted small">При уточнении ответа модель получит до двух предыдущих вопросов из этого диалога и выбранные фрагменты подтверждённых реплик</p>
             {!privacy?.accepted ? <>

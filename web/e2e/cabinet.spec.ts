@@ -212,6 +212,39 @@ test('загрузка Whisper не переключает модель и не 
   expect(calls.filter(path=>path.endsWith('/consent'))).toEqual([])
 })
 
+test('Desktop возобновляет загрузку Qwen, выбор и разрешения остаются отдельными',async({page})=>{
+  const calls=await fixture(page)
+  let state='idle',active=false
+  await page.route('**/api/v2/desktop/whisper',route=>route.fulfill({json:{models:[]}}))
+  await page.route('**/api/v2/model-key',route=>{
+    if(route.request().method()==='PUT'){
+      expect(route.request().postDataJSON()).toEqual({provider:'builtin',key:''})
+      active=true
+    }
+    return route.fulfill({json:{desktop:true,builtin:true,enabled:true,provider:active?'builtin':null,models:[]}})
+  })
+  await page.route('**/api/v2/desktop/ai**',route=>{
+    if(route.request().method()==='POST')state=state==='paused'?'done':'downloading'
+    if(route.request().method()==='DELETE')state='paused'
+    return route.fulfill({json:{installed:state==='done',size:2520000000,partial:state==='paused'?42:0,
+      job:state==='downloading'?{state,received:1260000000}:null}})
+  })
+  await page.setViewportSize({width:360,height:800})
+  await page.goto(`${origin}/app/settings?section=models`)
+  const card=page.locator('.builtin-ai')
+  const click=(name:string)=>card.getByRole('button',{name,exact:true}).click()
+  await click('Скачать')
+  await expect(card).toContainText('50 %')
+  await click('Отменить')
+  await click('Продолжить')
+  await expect(card.getByRole('button',{name:'Использовать'})).toBeVisible()
+  expect(active).toBe(false)
+  await click('Использовать')
+  await expect(card).toContainText('Выбрана')
+  expect(calls.filter(path=>path.endsWith('/consent'))).toEqual([])
+  expect(await card.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true)
+})
+
 test('Desktop подключает Ollama без ключа и не выдаёт разрешения при подключении',async({page})=>{
   const calls=await fixture(page)
   let attempts=0

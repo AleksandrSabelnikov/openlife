@@ -69,6 +69,10 @@ def check(command, state, audio, expect_speech, dialog=False):
     credentials = {"username": "demo", "password": secrets.token_urlsafe(24)}
     with launch(command, state) as c:
         catalog = "/api/v2/desktop/whisper"
+        ai = "/api/v2/desktop/ai"
+        assert c.get(ai).status_code == 401
+        assert c.post(ai).status_code == 401
+        assert c.delete(ai).status_code == 401
         updates = "/api/v2/desktop/updates"
         assert c.get(updates).status_code == 401
         assert c.post(updates + "/enable").status_code == 401
@@ -79,6 +83,10 @@ def check(command, state, audio, expect_speech, dialog=False):
         token = c.post("/api/v1/auth/register", json=credentials).raise_for_status().json()["access_token"]
         c.headers["Authorization"] = "Bearer " + token
         assert c.get(catalog).raise_for_status().json()["active"] == "tiny"
+        setup = c.get(ai).raise_for_status().json()
+        assert not setup["installed"] and not setup["partial"] and not setup["job"]
+        assert c.put("/api/v2/model-key", json={"provider": "builtin"}).status_code == 409
+        assert not c.get("/api/v2/chat/config").raise_for_status().json()["local_ai"]
         info = c.get(updates).raise_for_status().json()
         assert not info["automatic"] and info["state"] == "idle" and info["current"]
         assert c.post(updates + "/unknown").status_code == 404

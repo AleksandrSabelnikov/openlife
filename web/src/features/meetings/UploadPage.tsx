@@ -343,7 +343,7 @@ export function UploadPage({token, initialFiles = []}: {
                 <input type="checkbox" checked={enableAutoProtocol} disabled={transferring}
                        onChange={e => setEnableAutoProtocol(e.target.checked)}/>
                 {protocolConsent?.local_ai
-                    ? `Разрешаю анализировать стенограммы новых записей в Ollama на этом компьютере для автоматического протокола · ${protocolConsent.analysis_model}`
+                    ? `Разрешаю анализировать стенограммы новых записей на этом компьютере для автоматического протокола · ${protocolConsent.analysis_model}`
                     : 'Разрешаю передавать стенограммы новых записей настроенной AI-модели для автоматического протокола'}
             </label>
     )

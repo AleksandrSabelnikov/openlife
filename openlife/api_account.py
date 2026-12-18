@@ -196,7 +196,9 @@ def delete_account(current: LoginSession, session: DB):
     session.delete(row)
     session.commit()
     if settings().desktop_dir:
+        from . import local_ai
         from .local_models import cancel, directory
 
         cancel(directory(settings(), user_id), purge=True)
+        cancel(local_ai.directory(settings(), user_id), purge=True)
     return Response(status_code=204)

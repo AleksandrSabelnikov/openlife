@@ -1,5 +1,7 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
+mod system_audio;
+
 use std::{
     io::{BufRead, BufReader},
     process::{Child, Command, Stdio},
@@ -291,11 +293,17 @@ fn main() {
         }))
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(Layout::default())
-        .invoke_handler(tauri::generate_handler![desktop_mode])
+        .manage(system_audio::Capture::default())
+        .invoke_handler(tauri::generate_handler![desktop_mode, system_audio::system_audio])
         .setup(move |app| {
             let (service, url) = Service::start(smoke)?;
             app.manage(service);
             let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
+                .on_page_load(|window, payload| {
+                    if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
+                        window.state::<system_audio::Capture>().stop();
+                    }
+                })
                 .title("OpenLife")
                 .inner_size(1180., 800.)
                 .min_inner_size(760., 560.)
@@ -389,6 +397,7 @@ fn main() {
             let handle = app.handle().clone();
             thread::spawn(move || loop {
                 thread::sleep(Duration::from_secs(1));
+                handle.state::<system_audio::Capture>().expire();
                 if handle
                     .state::<Service>()
                     .child
@@ -414,7 +423,10 @@ fn main() {
             api.prevent_exit();
             show(handle, "finish");
         }
-        RunEvent::Exit => handle.state::<Service>().stop(),
+        RunEvent::Exit => {
+            handle.state::<system_audio::Capture>().stop();
+            handle.state::<Service>().stop();
+        }
         #[cfg(target_os = "macos")]
         RunEvent::Reopen { .. } => show(handle, "main"),
         _ => {}

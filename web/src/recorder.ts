@@ -8,9 +8,11 @@ import { makeId } from './activity'
 import { loadSession } from './session'
 import { toast } from './toast-store'
 import { LiveCaptions, type Caption } from './live-captions'
+import { SystemMix } from './system-audio'
 
 export type MarkDraft = { at: number; label: string }
 export type RecSnapshot = {
+  systemAudio: boolean
   state: 'idle' | 'recording' | 'paused' | 'review' | 'uploading'
   preview: Blob | null
   captions: Caption[]
@@ -96,11 +98,12 @@ async function ownerKeys(token:string) {
 
 class Recorder {
   snapshot: RecSnapshot = {
-    state: 'idle', seconds: 0, marks: [], preview: null, captions: [], captionStatus: '',
+    state: 'idle', systemAudio: false, seconds: 0, marks: [], preview: null, captions: [], captionStatus: '',
     progress: null, uncertain: false, error: null, pendingId: null, pendingSize: 0,
   }
   private listeners = new Set<Listener>()
   private stream: MediaStream | null = null
+  private mix?: SystemMix
   private captions?: LiveCaptions
   private recorder: MediaRecorder | null = null
   private chunks: Blob[] = []
@@ -170,6 +173,18 @@ class Recorder {
   }
 
   private starting = false
+  selectSystemAudio(enabled:boolean) {
+    if (window.__OPENLIFE_DESKTOP__ && !this.starting && this.snapshot.state==='idle')
+      this.set({systemAudio:enabled,error:null})
+  }
+
+  private releaseAudio() {
+    if (this.mix) this.mix.close()
+    else this.stream?.getTracks().forEach(track=>track.stop())
+    this.mix = undefined
+    this.stream = null
+  }
+
   async start(deviceId?: string, live = false) {
     if (this.starting || this.snapshot.state !== 'idle') return
     this.starting = true
@@ -178,6 +193,7 @@ class Recorder {
   }
 
   private async capture(deviceId:string|undefined, live:boolean) {
+    let connectingSystem = false
     try {
       // The microphone only exists in a secure context (localhost or HTTPS).
       // Any other plain-HTTP address — a Tailnet IP, a LAN host — has no mic
@@ -191,14 +207,40 @@ class Recorder {
       this.captureToken = loadSession()?.token ?? ''
       const owner = await ownerId(this.captureToken)
       this.key = `${owner}.${Date.now()}.${makeId()}`
-      const constraints: MediaStreamConstraints = { audio: deviceId ? { deviceId: { exact: deviceId } } : true }
+      const constraints: MediaStreamConstraints = { audio: {
+        ...(deviceId ? {deviceId:{exact:deviceId}} : {}),
+        ...(this.snapshot.systemAudio ? {echoCancellation:true} : {}),
+      } }
       this.stream = await navigator.mediaDevices.getUserMedia(constraints)
       if (this.captureToken !== loadSession()?.token || this.snapshot.state !== 'idle') {
-        this.stream.getTracks().forEach(track=>track.stop())
-        this.stream=null
+        this.releaseAudio()
         return
       }
+      if (this.snapshot.systemAudio) {
+        connectingSystem = true
+        this.mix = new SystemMix(this.stream,()=>{
+          if (this.snapshot.state==='idle') { this.releaseAudio(); return }
+          const error = 'Источник звука отключён — запись остановлена'
+          toast(error,{kind:'error',icon:'mic'})
+          this.set({error})
+          this.stop()
+        })
+        this.stream = await this.mix.start()
+        if (this.captureToken !== loadSession()?.token || this.snapshot.state !== 'idle') {
+          this.releaseAudio()
+          return
+        }
+      }
+      connectingSystem = false
+      const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'].find(m => MediaRecorder.isTypeSupported(m)) ?? ''
+      this.recorder = new MediaRecorder(this.stream, mime ? { mimeType: mime } : undefined)
+      this.chunks = []
+      this.recorder.ondataavailable = e => { if (e.data.size) { this.chunks.push(e.data); void this.persistChunks() } }
+      this.recorder.onstop = () => void this.finalize()
+      this.recorder.start(1000)
     } catch (e) {
+      this.releaseAudio()
+      if (this.captureToken !== loadSession()?.token) return
       const name = e instanceof Error ? e.name : ''
       // With an insecure origin every mic error is the same one: the browser
       // refuses the API itself. Safari reports that as NotAllowedError, so
@@ -206,7 +248,13 @@ class Recorder {
       // would be dead on arrival — there is no icon to click.
       const insecure = !window.isSecureContext
       let message = 'Микрофон недоступен — разрешите доступ в браузере'
-      if (insecure || name === 'NotSupportedError') {
+      if (connectingSystem) {
+        message = /Mac/.test(navigator.platform)
+          ? 'Разрешите OpenLife запись экрана и системного звука в настройках конфиденциальности macOS и перезапустите приложение'
+          : /Linux/.test(navigator.platform)
+            ? 'Не удалось подключить системный звук — проверьте PulseAudio и утилиту parec'
+            : 'Не удалось подключить системный звук — проверьте устройство вывода Windows'
+      } else if (insecure || name === 'NotSupportedError') {
         message = 'Чтобы включить микрофон, откройте OpenLife по HTTPS'
       } else if (name === 'NotAllowedError' || name === 'SecurityError') {
         message = window.__OPENLIFE_DESKTOP__
@@ -221,12 +269,6 @@ class Recorder {
       this.set({ error: message })
       return
     }
-    const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'].find(m => MediaRecorder.isTypeSupported(m)) ?? ''
-    this.recorder = new MediaRecorder(this.stream, mime ? { mimeType: mime } : undefined)
-    this.chunks = []
-    this.recorder.ondataavailable = e => { if (e.data.size) { this.chunks.push(e.data); void this.persistChunks() } }
-    this.recorder.onstop = () => void this.finalize()
-    this.recorder.start(1000)
     this.startedAt = Date.now()
     this.pausedTotal = 0
     this.set({ state: 'recording', seconds: 0, marks: [], error: null, progress: null, uncertain: false,
@@ -244,13 +286,15 @@ class Recorder {
 
   endSession() {
     this.captions?.cancel()
+    if (this.starting) this.releaseAudio()
     if (this.snapshot.state==='recording' || this.snapshot.state==='paused') this.stop()
-    this.set({captions:[],captionStatus:''})
+    this.set({captions:[],captionStatus:'',systemAudio:false})
   }
 
   pause() {
     if (this.snapshot.state !== 'recording' || !this.recorder || this.recorder.state !== 'recording') return
     this.recorder.pause()
+    this.mix?.pause(true)
     this.captions?.pause()
     this.pausedAt = Date.now()
     this.set({ state: 'paused' })
@@ -260,6 +304,7 @@ class Recorder {
   resume() {
     if (this.snapshot.state !== 'paused' || !this.recorder) return
     this.pausedTotal += (Date.now() - this.pausedAt) / 1000
+    this.mix?.pause(false)
     this.recorder.resume()
     this.captions?.resume()
     this.set({ state: 'recording', seconds: Math.floor(this.elapsed()) })
@@ -282,6 +327,7 @@ class Recorder {
     this.cancelled = false
     this.captions?.stop()
     try { rec.stop() } catch { /* onstop still fires */ }
+    this.mix?.close()
     this.emitLifecycle('stop')
   }
 
@@ -300,17 +346,18 @@ class Recorder {
     this.key = ''
     this.emitLifecycle('stop')
     try { rec?.stop() } catch { /* onstop still fires */ }
+    this.mix?.close()
     void idbDelete(key).catch(() => {})
     void idbDelete(`${key}:marks`).catch(() => {})
-    this.set({ state: 'idle', captions: [], pendingId: null, pendingSize: 0, error: null, progress: null, uncertain: false })
+    this.set({ state: 'idle', systemAudio:false, captions: [], pendingId: null, pendingSize: 0, error: null, progress: null, uncertain: false })
   }
 
   private async finalize() {
-    if (this.cancelled) { this.cancelled = false; this.stream?.getTracks().forEach(t => t.stop()); this.stream = null; this.emitLifecycle('done'); return }
+    if (this.cancelled) { this.cancelled = false; this.releaseAudio(); this.emitLifecycle('done'); return }
     const type = this.recorder?.mimeType || 'audio/webm'
     const size = this.chunks.reduce((n, c) => n + c.size, 0)
-    this.stream?.getTracks().forEach(t => t.stop())
-    this.stream = null
+    this.releaseAudio()
+    this.set({systemAudio:false})
     if (size === 0) {
       toast('Получить данные с микрофона не удалось — попробуйте ещё раз', { kind: 'error', icon: 'mic' })
       this.set({ state: 'idle', error: 'Получить данные с микрофона не удалось — попробуйте ещё раз' })

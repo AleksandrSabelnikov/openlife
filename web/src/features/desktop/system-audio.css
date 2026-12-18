@@ -1,0 +1,19 @@
+:is(.ol-mini,.record-room) button.system-audio {
+    display:inline-flex; align-items:center; justify-content:center; gap:8px;
+    color:var(--muted); background:none; border:none; box-shadow:none;
+    min-height:40px; font-size:14px; padding:0 10px; border-radius:12px;
+}
+:is(.ol-mini,.record-room) button.system-audio:hover {background:var(--fill-hover)}
+:is(.ol-mini,.record-room) .system-audio[aria-checked=true] {color:var(--ink)}
+.system-audio span {
+    display:block; width:32px; height:19px; border-radius:20px; background:var(--muted);
+    opacity:.55; padding:3px; margin-left:3px;
+}
+.system-audio span::after {
+    display:block; content:""; width:13px; height:13px; border-radius:50%;
+    background:var(--surface); transition:transform .18s ease;
+}
+.system-audio[aria-checked=true] span {background:var(--ink); opacity:1}
+.system-audio[aria-checked=true] span::after {transform:translateX(13px)}
+.ol-mini .system-audio {align-self:center; margin:-9px 0 -4px}
+.ol-mini[data-state=idle]:has(.system-audio) .mini-signal canvas {height:42px}

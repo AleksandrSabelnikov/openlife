@@ -1,6 +1,7 @@
 import hashlib
 import io
 import tarfile
+import wave
 from contextlib import nullcontext
 from types import SimpleNamespace
 from uuid import uuid4
@@ -9,6 +10,7 @@ import httpx
 import pytest
 
 from openlife import local_models
+from openlife.local_speech import speech_ranges
 from openlife.remote_asr import GROQ_URL, LOCAL_MODELS, consent_scope
 
 
@@ -81,3 +83,49 @@ def test_local_scopes_are_distinct_and_tiny_keeps_previous_consent(monkeypatch):
     assert set(LOCAL_MODELS.values()) == {"tiny", *local_models.ARCHIVES}
     assert consent_scope("local:whisper-tiny") == hashlib.sha256(b"local-asr-1|whisper-tiny").hexdigest()
     assert len({consent_scope(source) for source in (*LOCAL_MODELS, GROQ_URL)}) == 5
+
+
+def test_speaker_models_require_both_files_and_separate_opt_in(tmp_path):
+    root = tmp_path / "owner"
+    weights = root / "speakers"
+    weights.mkdir(parents=True)
+    (weights / "embedding.onnx").write_bytes(b"fixture")
+    with pytest.raises(ValueError, match="not_installed"):
+        local_models.enable_speakers(root, True)
+    (weights / "segmentation.onnx").write_bytes(b"fixture")
+    assert not local_models.speaker_options(root)
+    local_models.enable_speakers(root, True)
+    assert local_models.speaker_options(root)["diarization_embedding"] == str(weights / "embedding.onnx")
+    assert not local_models.speaker_options(tmp_path / "other")
+    local_models.enable_speakers(root, False)
+    assert not local_models.speaker_options(root)
+    assert local_models.speakers_installed(root)
+
+
+def test_failed_second_speaker_download_does_not_publish_partial_models(tmp_path, monkeypatch):
+    def download(path, *args):
+        if path.name == "embedding.onnx":
+            raise ValueError("checksum")
+        path.write_bytes(b"fixture")
+
+    monkeypatch.setattr(local_models, "fetch", download)
+    with pytest.raises(ValueError, match="checksum"):
+        local_models.install(tmp_path, "speakers", {})
+    assert not (tmp_path / "speakers").exists()
+    assert not (tmp_path / ".install").exists()
+
+
+def test_turn_boundaries_preserve_audio_and_skip_ambiguous_cuts():
+    rate = 16000
+    data = io.BytesIO()
+    with wave.open(data, "wb") as out:
+        out.setparams((1, 2, rate, 0, "NONE", ""))
+        out.writeframes(bytes(80 * rate * 2))
+    data.seek(0)
+    with wave.open(data, "rb") as wav:
+        turns = [(0, 2, "a"), (2, 4, "a"), (5, 9, "b"), (8, 11, "a"), (12, 80, "b")]
+        ranges = list(speech_ranges(wav, turns))
+    assert ranges[:2] == [(0, int(4.5 * rate)), (int(4.5 * rate), int(11.5 * rate))]
+    assert ranges[-1][1] == 80 * rate
+    assert all(end == start for (_, end), (start, _) in zip(ranges, ranges[1:]))
+    assert all(0 < end - start <= 25 * rate for start, end in ranges)

@@ -219,9 +219,12 @@ export function PublicSite() {
             <section id="questions" className="site-questions">
                 <div><div className="site-index">05 / Справка</div><h2>Частые <em>вопросы</em></h2></div>
                 <div>
-                <details><summary>Что появилось в OpenLife 0.4.0?<ChevronDown/></summary>
+                {desktopTag ? <details><summary>Что умеет OpenLife для компьютера?<ChevronDown/></summary>
+                    <p>Записывайте разговоры в Mini через меню macOS или системный трей. Для расшифровки без интернета уже установлена Whisper Tiny</p>
+                    <p>В настройках можно скачать другие модели Whisper и включить разделение голосов. Приложение для macOS, Windows и Linux работает без Docker</p>
+                </details> : <details><summary>Что появилось в OpenLife 0.4.0?<ChevronDown/></summary>
                     <p>Спросите «Что мне сегодня нужно сделать?» — увидите задачи, обещания и ближайшие встречи. В чате можно сравнить несколько разговоров и проверить, как менялись сроки</p>
-                    <p>На GitHub доступны архивы для macOS, Windows и Linux. Для запуска нужен Docker с Compose v2</p></details>
+                    <p>На GitHub доступны архивы для macOS, Windows и Linux. Для запуска нужен Docker с Compose v2</p></details>}
                 <details><summary>Как подключить свою модель?<ChevronDown/></summary>
                     <p>После установки откройте «Настройки → Модели AI». Добавьте ключ Groq, OpenAI, Gemini или OpenRouter либо выберите настроенную администратором Ollama</p>
                     <p>Для облачной расшифровки через Groq отдельно разрешите передачу аудио. Для поиска по памяти в режиме «Без AI» ключ не нужен</p></details>

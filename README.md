@@ -15,7 +15,7 @@ AI-помощник для встреч от [НЕШТАТ](https://neshtat.ru/r
 
 </div>
 
-**[Desktop и Mini · 0.5.0 Preview](NATIVE.md)** — собственное окно, запись из меню и локальный Whisper без Docker. [Тестовые сборки](https://github.com/NESHTAT/openlife/actions/workflows/native.yml) для macOS, Windows и Linux.
+**[Desktop и Mini · кандидат 0.5.0](NATIVE.md)** — запись из системного меню, четыре модели Whisper и разделение голосов без Docker. [Сборки для проверки](https://github.com/NESHTAT/openlife/actions/workflows/native.yml) на macOS, Windows и Linux.
 
 **[Стабильная версия 0.4.0](DESKTOP.md)** — для запуска готовых архивов требуется Docker с Compose v2. Интерфейс открывается в браузере, данные хранятся на компьютере.
 

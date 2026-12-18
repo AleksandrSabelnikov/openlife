@@ -1,21 +1,21 @@
 import {useEffect, useState} from 'react'
-import {recorder} from '../../recorder'
+import {recorder, type RecSnapshot} from '../../recorder'
 import {toast} from '../../toast-store'
 
-type Action = 'mini'|'main'|'hide'|'busy'|'idle'
+type Action = 'mini'|'main'|'hide'|RecSnapshot['state']
 declare global {
     interface Window {
         __OPENLIFE_DESKTOP__?: boolean
-        __TAURI_INTERNALS__?: {invoke:(command:string, payload:{action:Action})=>Promise<void>}
+        __TAURI_INTERNALS__?: {invoke:(command:string, payload:{action:Action;seconds?:number})=>Promise<void>}
     }
 }
 
 export const desktop = Boolean(window.__OPENLIFE_DESKTOP__ && window.__TAURI_INTERNALS__)
 
-export async function desktopMode(action:Action) {
+export async function desktopMode(action:Action, seconds?:number) {
     if (!desktop) return false
     try {
-        await window.__TAURI_INTERNALS__!.invoke('desktop_mode',{action})
+        await window.__TAURI_INTERNALS__!.invoke('desktop_mode',{action,seconds})
         return true
     } catch {
         toast('Не удалось переключить окно OpenLife')
@@ -32,10 +32,10 @@ export function useMini(token:string) {
     useEffect(()=>{
         if (!desktop) return
         let last = ''
-        return recorder.subscribe(({state})=>{
-            const action = state === 'idle' ? 'idle' : 'busy'
-            if (action !== last) void desktopMode(action)
-            last = action
+        return recorder.subscribe(({state,seconds})=>{
+            const tick = `${state}:${seconds}`
+            if (tick !== last) void desktopMode(state,seconds)
+            last = tick
         })
     },[])
     useEffect(()=>{
@@ -46,6 +46,20 @@ export function useMini(token:string) {
         }
         function change(event:Event) {
             const action = (event as CustomEvent).detail
+            const {state} = recorder.snapshot
+            if (action === 'toggle') {
+                if (state === 'recording') recorder.pause()
+                else if (state === 'paused') recorder.resume()
+                return
+            }
+            if (action === 'mark') {
+                if (state === 'recording') recorder.addMark()
+                return
+            }
+            if (action === 'stop') {
+                if (state !== 'recording' && state !== 'paused') return
+                recorder.stop()
+            }
             if (action === 'finish') toast('Сначала завершите запись и сохраните её или удалите черновик')
             const canShrink = token && !document.querySelector('dialog[open]')
             void resize(Boolean(canShrink && action !== 'main'))

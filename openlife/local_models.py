@@ -1,4 +1,4 @@
-"""Desktop-only Whisper catalog. Downloads are explicit and isolated by account."""
+"""Desktop audio models. Downloads are explicit and isolated by account."""
 
 import hashlib
 import os
@@ -17,6 +17,21 @@ ARCHIVES = {
     "medium": (1931372882, "614b1172557049069d846c29d9399640bce83a4dd6c580decebd9ce2a4f32c33"),
 }
 PARTS = ("encoder.int8.onnx", "decoder.int8.onnx", "tokens.txt")
+RELEASES = "https://github.com/k2-fsa/sherpa-onnx/releases/download"
+SEGMENTATION = "sherpa-onnx-pyannote-segmentation-3-0"
+SPEAKER_FILES = {
+    "segmentation.tar.bz2": (
+        f"speaker-segmentation-models/{SEGMENTATION}.tar.bz2",
+        6958444,
+        "24615ee884c897d9d2ba09bb4d30da6bb1b15e685065962db5b02e76e4996488",
+    ),
+    "embedding.onnx": (
+        "speaker-recongition-models/wespeaker_en_voxceleb_resnet34.onnx",
+        26534404,
+        "6928c40c3b5c695352998c261cb6f2250c4e52a991e324c0f63c2e10fe7c31f8",
+    ),
+}
+SPEAKER_SIZE = sum(row[1] for row in SPEAKER_FILES.values())
 _lock = threading.Lock()
 _jobs = {}
 
@@ -27,6 +42,29 @@ def directory(cfg, user):
 
 def installed(root, name):
     return name in ARCHIVES and all((root / name / f"{name}-{part}").is_file() for part in PARTS)
+
+
+def speakers_installed(root):
+    return all((root / "speakers" / file).is_file() for file in ("segmentation.onnx", "embedding.onnx"))
+
+
+def speaker_options(root):
+    if not (root / "speakers-enabled").is_file() or not speakers_installed(root):
+        return {}
+    return {
+        "diarization_segmentation": str(root / "speakers/segmentation.onnx"),
+        "diarization_embedding": str(root / "speakers/embedding.onnx"),
+    }
+
+
+def enable_speakers(root, enabled):
+    flag = root / "speakers-enabled"
+    if enabled:
+        if not speakers_installed(root):
+            raise ValueError("not_installed")
+        flag.touch()
+    else:
+        flag.unlink(missing_ok=True)
 
 
 def preference(cfg, user):
@@ -70,8 +108,45 @@ def unpack(archive, dest, name, job=None):
     raise ValueError("missing_weights")
 
 
+def fetch(path, asset, size, expected, job):
+    digest = hashlib.sha256()
+    with httpx.stream(
+        "GET", f"{RELEASES}/{asset}", follow_redirects=True, timeout=60, trust_env=False
+    ) as response:
+        response.raise_for_status()
+        with path.open("xb") as out:
+            for block in response.iter_bytes(256 * 1024):
+                if job.get("cancel"):
+                    return
+                if out.tell() + len(block) > size:
+                    raise ValueError("checksum")
+                digest.update(block)
+                out.write(block)
+                job["received"] = job.get("received", 0) + len(block)
+    if path.stat().st_size != size or digest.hexdigest() != expected:
+        raise ValueError("checksum")
+
+
+def install_speakers(staging, job):
+    weights = staging / "weights"
+    weights.mkdir()
+    for filename, asset in SPEAKER_FILES.items():
+        fetch(staging / filename, *asset, job)
+        if job.get("cancel"):
+            return
+    job["state"] = "extracting"
+    (staging / "embedding.onnx").rename(weights / "embedding.onnx")
+    with tarfile.open(staging / "segmentation.tar.bz2", "r:bz2") as bundle:
+        for src, dest in (("model.onnx", "segmentation.onnx"), ("LICENSE", "SEGMENTATION-LICENSE")):
+            item = bundle.getmember(f"{SEGMENTATION}/{src}")
+            if not item.isfile():
+                raise ValueError("invalid_asset")
+            with bundle.extractfile(item) as stream, (weights / dest).open("xb") as out:
+                shutil.copyfileobj(stream, out)
+
+
 def install(root, name, job):
-    size, expected = ARCHIVES[name]
+    size = SPEAKER_SIZE if name == "speakers" else ARCHIVES[name][0]
     root.mkdir(parents=True, exist_ok=True)
     # The desktop holds an exclusive profile lock; remove abandoned staging files.
     staging = root / ".install"
@@ -81,24 +156,15 @@ def install(root, name, job):
         raise ValueError("disk_full")
     staging.mkdir()
     try:
-        archive = staging / "model.tar.bz2"
-        url = f"https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-{name}.tar.bz2"
-        digest = hashlib.sha256()
-        with httpx.stream("GET", url, follow_redirects=True, timeout=60, trust_env=False) as response:
-            response.raise_for_status()
-            with archive.open("xb") as out:
-                for block in response.iter_bytes(256 * 1024):
-                    if job.get("cancel"):
-                        return
-                    if out.tell() + len(block) > size:
-                        raise ValueError("checksum")
-                    digest.update(block)
-                    out.write(block)
-                    job["received"] = out.tell()
-        if job["received"] != size or digest.hexdigest() != expected:
-            raise ValueError("checksum")
-        job["state"] = "extracting"
-        unpack(archive, staging / "weights", name, job)
+        if name == "speakers":
+            install_speakers(staging, job)
+        else:
+            archive = staging / "model.tar.bz2"
+            fetch(archive, f"asr-models/sherpa-onnx-whisper-{name}.tar.bz2", *ARCHIVES[name], job)
+            if job.get("cancel"):
+                return
+            job["state"] = "extracting"
+            unpack(archive, staging / "weights", name, job)
         if job.get("cancel"):
             return
         target = root / name
@@ -138,10 +204,11 @@ def cancel(root, *, purge=False):
 
 
 def start(root, name):
-    if name not in ARCHIVES:
+    if name not in ARCHIVES and name != "speakers":
         raise ValueError("unknown_model")
     with _lock:
-        if installed(root, name):
+        ready = speakers_installed(root) if name == "speakers" else installed(root, name)
+        if ready:
             return
         if any(job["state"] in ("downloading", "extracting") for job in _jobs.values()):
             raise ValueError("busy")
@@ -155,6 +222,11 @@ def catalog(root):
         job = _jobs.get(root, {}).copy()
     return {
         "job": job or None,
+        "speakers": {
+            "installed": speakers_installed(root),
+            "enabled": bool(speaker_options(root)),
+            "size": SPEAKER_SIZE,
+        },
         "models": [
             {"name": "tiny", "installed": True, "size": 0},
             *(

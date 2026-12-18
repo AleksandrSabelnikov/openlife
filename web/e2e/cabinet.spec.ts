@@ -123,11 +123,51 @@ test('напоминания откладываются отдельно от у
   await expect(page.locator('.personal-focus')).toContainText(goal.text)
 })
 
+test('обновления Desktop включаются явно и отменяются без выхода',async({page})=>{
+  await fixture(page)
+  await page.route('**/api/v2/asr/config',r=>r.fulfill({json:{desktop:true,available:false}}))
+  const actions:string[]=[]
+  const status={current:'0.5.0',automatic:false,can_install:true,state:'idle',size:178000000,latest:''}
+  await page.route('**/api/v2/desktop/updates**',r=>{
+    if(r.request().method()==='POST'){
+      const action=r.request().url().split('/').pop()!
+      actions.push(action)
+      if(action==='enable') Object.assign(status,{automatic:true,state:'ready',latest:'v0.5.1'})
+      if(action==='cancel') status.state='available'
+      if(action==='disable') status.automatic=false
+    }
+    return r.fulfill({json:status})
+  })
+  await page.goto(`${origin}/app/settings?section=voice`)
+  const panel=page.locator('.desktop-updates')
+  await expect(panel.getByText(/Проверка вручную/)).toBeVisible()
+  expect(actions).toEqual([])
+  await panel.getByRole('button',{name:'Включить автообновления'}).click()
+  await expect(panel.getByRole('status')).toContainText('установится при выходе')
+  if(process.env.OPENLIFE_UPDATE_SCREENSHOT)await panel.screenshot({path:process.env.OPENLIFE_UPDATE_SCREENSHOT})
+  await panel.getByRole('button',{name:'Отменить'}).click()
+  await expect(panel.getByRole('button',{name:/Скачать и установить/})).toBeVisible()
+  await panel.getByRole('button',{name:'Отключить автообновления'}).click()
+  await expect(panel.getByText(/Проверка вручную/)).toBeVisible()
+  expect(actions).toEqual(['enable','cancel','disable'])
+})
+
 test('загрузка Whisper не переключает модель и не выдаёт согласие',async({page})=>{
   const calls=await fixture(page)
   let active='tiny',installed=false
+  let downloaded=false,enabled=false
+  await page.route('**/api/v2/desktop/whisper/speakers',route=>{
+    expect(route.request().method()).toBe('POST')
+    downloaded=true
+    return route.fulfill({json:{accepted:true}})
+  })
+  await page.route('**/api/v2/desktop/speakers?*',route=>{
+    expect(route.request().method()).toBe('PUT')
+    enabled=new URL(route.request().url()).searchParams.get('enabled')==='true'
+    return route.fulfill({json:{enabled}})
+  })
   await page.route('**/api/v2/model-key',route=>route.fulfill({json:{desktop:true,enabled:true,models:[]}}))
-  await page.route('**/api/v2/desktop/whisper',route=>route.fulfill({json:{active,models:[
+  await page.route('**/api/v2/desktop/whisper',route=>route.fulfill({json:{active,speakers:{installed:downloaded,enabled,size:33492848},models:[
     {name:'tiny',installed:true,size:0},{name:'base',installed,size:207557382},
     {name:'small',installed:false,size:639387718},{name:'medium',installed:false,size:1931372882},
   ]}}))
@@ -148,6 +188,14 @@ test('загрузка Whisper не переключает модель и не 
   expect(active).toBe('tiny')
   await select.click()
   await expect(section.locator('.whisper-row').filter({hasText:'Whisper Base'})).toContainText('Выбрана')
+  const voices=section.locator('.whisper-speakers')
+  await voices.getByRole('button',{name:'Скачать'}).click()
+  await expect(voices.getByText('Выключено')).toBeVisible()
+  await voices.getByRole('button',{name:'Включить'}).click()
+  await expect(voices.getByText('Включено')).toBeVisible()
+  await voices.getByRole('button',{name:'Выключить'}).click()
+  await expect(voices.getByText('Выключено')).toBeVisible()
+  expect(active).toBe('base')
   expect(calls.filter(path=>path.endsWith('/consent'))).toEqual([])
 })
 

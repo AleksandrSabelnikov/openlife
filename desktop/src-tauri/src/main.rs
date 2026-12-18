@@ -12,7 +12,7 @@ use std::{
 };
 use tauri::{
     image::Image,
-    menu::{Menu, MenuItem},
+    menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     AppHandle, LogicalSize, Manager, PhysicalPosition, PhysicalSize, RunEvent, WebviewUrl,
     WebviewWindow, WebviewWindowBuilder, WindowEvent,
@@ -106,6 +106,67 @@ struct Layout {
     capturing: AtomicBool,
 }
 
+struct RecorderMenu {
+    state: Mutex<String>,
+    toggle: MenuItem<tauri::Wry>,
+    mark: MenuItem<tauri::Wry>,
+    stop: MenuItem<tauri::Wry>,
+}
+
+fn recorder_status(window: &WebviewWindow, state: &str, seconds: u32) -> tauri::Result<()> {
+    let active = matches!(state, "recording" | "paused");
+    let paused = state == "paused";
+    window
+        .state::<Layout>()
+        .capturing
+        .store(state != "idle", Ordering::Release);
+    let clock = if seconds >= 3600 {
+        format!(
+            "{}:{:02}:{:02}",
+            seconds / 3600,
+            seconds / 60 % 60,
+            seconds % 60
+        )
+    } else {
+        format!("{:02}:{:02}", seconds / 60, seconds % 60)
+    };
+    let label = match state {
+        "recording" => format!("Запись · {clock}"),
+        "paused" => format!("На паузе · {clock}"),
+        "review" => "Несохранённая запись".into(),
+        "uploading" => "Сохранение записи".into(),
+        _ => "Mini OpenLife".into(),
+    };
+    let Some(controls) = window.try_state::<RecorderMenu>() else {
+        return Ok(());
+    };
+    let mut previous = controls.state.lock().unwrap();
+    if *previous != state {
+        controls.toggle.set_text(if paused {
+            "Продолжить запись"
+        } else {
+            "Приостановить запись"
+        })?;
+        controls.toggle.set_enabled(active)?;
+        controls.mark.set_enabled(state == "recording")?;
+        controls.stop.set_enabled(active)?;
+        state.clone_into(&mut previous);
+    }
+    if let Some(tray) = window.app_handle().tray_by_id("openlife") {
+        let _ = tray.set_tooltip(Some(format!("OpenLife · {label}")));
+        #[cfg(target_os = "macos")]
+        {
+            let title = match state {
+                "recording" => format!("● {clock}"),
+                "paused" => format!("Ⅱ {clock}"),
+                _ => String::new(),
+            };
+            tray.set_title(Some(title))?;
+        }
+    }
+    Ok(())
+}
+
 fn display(window: &WebviewWindow, mini: bool) -> tauri::Result<()> {
     let layout = window.state::<Layout>();
     let mut previous = layout.main.lock().unwrap();
@@ -167,27 +228,17 @@ fn display(window: &WebviewWindow, mini: bool) -> tauri::Result<()> {
 }
 
 #[tauri::command]
-async fn desktop_mode(window: WebviewWindow, action: String) -> Result<(), String> {
+async fn desktop_mode(
+    window: WebviewWindow,
+    action: String,
+    seconds: Option<u32>,
+) -> Result<(), String> {
     match action.as_str() {
         "main" => display(&window, false),
         "mini" => display(&window, true),
         "hide" => window.hide(),
-        "busy" | "idle" => {
-            let busy = action == "busy";
-            window
-                .state::<Layout>()
-                .capturing
-                .store(busy, Ordering::Release);
-            if let Some(tray) = window.app_handle().tray_by_id("openlife") {
-                let _ = tray.set_tooltip(Some(if busy {
-                    "OpenLife · Запись"
-                } else {
-                    "OpenLife"
-                }));
-                #[cfg(target_os = "macos")]
-                let _ = tray.set_title(Some(if busy { "●" } else { "" }));
-            }
-            Ok(())
+        "idle" | "recording" | "paused" | "review" | "uploading" => {
+            recorder_status(&window, &action, seconds.unwrap_or_default())
         }
         _ => return Err("Unknown desktop action".into()),
     }
@@ -274,9 +325,14 @@ fn main() {
                 });
             }
             let mini = MenuItem::with_id(app, "mini", "Mini OpenLife", true, None::<&str>)?;
+            let toggle = MenuItem::with_id(app, "toggle", "Приостановить запись", false, None::<&str>)?;
+            let mark = MenuItem::with_id(app, "mark", "Добавить метку", false, None::<&str>)?;
+            let stop = MenuItem::with_id(app, "stop", "Завершить запись", false, None::<&str>)?;
+            let separator = PredefinedMenuItem::separator(app)?;
             let open = MenuItem::with_id(app, "main", "Открыть OpenLife", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Завершить OpenLife", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&mini, &open, &quit])?;
+            let menu = Menu::with_items(app, &[&mini, &toggle, &mark, &stop, &separator, &open, &quit])?;
+            app.manage(RecorderMenu { state: Mutex::new(String::new()), toggle, mark, stop });
             let icon = if cfg!(target_os = "macos") {
                 include_bytes!("../icons/tray.png").as_slice()
             } else {
@@ -289,6 +345,15 @@ fn main() {
                 .show_menu_on_left_click(cfg!(target_os = "linux"))
                 .on_menu_event(|app, event| match event.id().as_ref() {
                     "mini" => show(app, "mini"),
+                    "toggle" | "mark" => {
+                        if let Some(window) = app.get_webview_window("main") {
+                            let action = event.id().as_ref();
+                            let _ = window.eval(format!(
+                                "window.dispatchEvent(new CustomEvent('openlife:desktop',{{detail:'{action}'}}))"
+                            ));
+                        }
+                    }
+                    "stop" => show(app, "stop"),
                     "main" => show(app, "main"),
                     "quit" => app.exit(0),
                     _ => {}

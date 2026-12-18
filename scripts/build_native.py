@@ -2,6 +2,7 @@
 
 import argparse
 import hashlib
+import json
 import os
 import plistlib
 import shutil
@@ -15,6 +16,7 @@ import pgserver
 
 ROOT = Path(__file__).resolve().parents[1]
 SHELL = ROOT / "desktop/src-tauri"
+VERSION = json.loads((SHELL / "tauri.conf.json").read_bytes())["version"]
 WHISPER = "sherpa-onnx-whisper-tiny"
 MODEL_SHA = "c46116994e539aa165266d96b325252728429c12535eb9d8b6a2b10f129e66b1"
 RUNTIME_SHA = "617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46"
@@ -77,7 +79,7 @@ def package(work, folder, out, speech):
                     "CFBundleIdentifier": "ru.neshtat.openlife",
                     "CFBundleExecutable": "OpenLife",
                     "CFBundlePackageType": "APPL",
-                    "CFBundleShortVersionString": "0.5.0",
+                    "CFBundleShortVersionString": VERSION.split("-")[0],
                     "CFBundleVersion": "1",
                     "CFBundleIconFile": "icon.icns",
                     "NSMicrophoneUsageDescription": "OpenLife использует микрофон для записи разговоров",
@@ -117,7 +119,14 @@ def package(work, folder, out, speech):
             )
             smoke(stage / "server/OpenLife.exe")
             run(stage / "OpenLife.exe", "--smoke-window", timeout=180)
-        run("iscc", f"/DSourceDir={folder}", f"/O{out}", f"/F{result.stem}", "scripts/native.iss")
+        run(
+            "iscc",
+            f"/DSourceDir={folder}",
+            f"/DAppVersion={VERSION}",
+            f"/O{out}",
+            f"/F{result.stem}",
+            "scripts/native.iss",
+        )
     elif sys.platform.startswith("linux"):
         smoke(folder / "server/OpenLife")
         runtime = work / "runtime"
@@ -160,6 +169,9 @@ def build():
     parser.add_argument("--weights", type=Path)
     parser.add_argument("--synthetic-speech", type=Path)
     args = parser.parse_args()
+    public = os.getenv("OPENLIFE_UPDATE_PUBLIC_KEY", "").strip()
+    if public and len(bytes.fromhex(public)) != 32:
+        raise ValueError("Expected a hex Ed25519 public key")
     os.chdir(ROOT)
     run("cargo", "build", "--release", "--locked", "--manifest-path", SHELL / "Cargo.toml")
     out = ROOT / "dist/native"
@@ -208,6 +220,7 @@ def build():
         )
         folder = work / "dist/OpenLife"
         runtime = folder / "_internal"
+        (runtime / "desktop-update.json").write_text(json.dumps({"version": VERSION, "key": public}))
         pg = Path(pgserver.__file__).parent
         for source in (pg / "pginstall", pg / ".dylibs", pg.parent / "pgserver.libs"):
             if source.is_dir():

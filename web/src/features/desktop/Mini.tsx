@@ -6,6 +6,7 @@ import {navigate} from '../../router'
 import {createVoiceWave,type VoiceWave} from '../../motion/voice-wave'
 import {ProcessingPrefs} from '../meetings/ProcessingPrefs'
 import {desktopMode} from './bridge'
+import {SystemAudio} from './SystemAudio'
 import './mini.css'
 
 export default function Mini({token,expand}:{token:string;expand:()=>Promise<boolean>}) {
@@ -86,8 +87,9 @@ export default function Mini({token,expand}:{token:string;expand:()=>Promise<boo
                 <option value="">Основной микрофон</option>
                 {devices.map((d,i)=><option key={d.deviceId} value={d.deviceId}>{d.label||`Микрофон ${i+1}`}</option>)}
             </select><ChevronDown size={14}/></label>
-            : <span>{state==='paused'?'На паузе':live?'Запись идёт':state==='review'?'Запись готова':'Сохранение'}</span>}
+            : <span>{state==='paused'?'На паузе':live?snap.systemAudio?'Микрофон + системный звук':'Запись идёт':state==='review'?'Запись готова':'Сохранение'}</span>}
         </div>
+        {idle && <SystemAudio enabled={snap.systemAudio} disabled={starting}/>}
         <div className="mini-controls">{buttons}</div>
         {snap.error && <p role="alert">{snap.error}</p>}
         <div hidden={!idle}><ProcessingPrefs token={token} onReady={setPermitted}/></div>

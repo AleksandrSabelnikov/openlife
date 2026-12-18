@@ -59,6 +59,103 @@ test('Mini и кабинет управляют одной записью без
   await expect(page.locator('html')).toHaveAttribute('data-captures','1')
 })
 
+test('Desktop смешивает два источника в один черновик и освобождает микрофон при отказе',async({page})=>{
+  await page.addInitScript(()=>{
+    localStorage.setItem('openlife.session',JSON.stringify({token:'fixture'}))
+    let offset=0
+    let denied=true
+    Object.assign(window,{
+      __OPENLIFE_DESKTOP__:true,
+      __TAURI_INTERNALS__:{invoke:async(command:string,{action}:{action:string})=>{
+        if(command!=='system_audio')return
+        const data=document.documentElement.dataset
+        if(action!=='read')data.commands=(data.commands||'')+action+' '
+        if(action==='start' && denied){denied=false;throw Error('denied')}
+        if(action==='read' && data.disconnect)throw Error('disconnected')
+        const packet=new ArrayBuffer(4+1440*4)
+        new DataView(packet).setUint32(0,48000,true)
+        const samples=new Float32Array(packet,4)
+        for(let i=0;i<samples.length;i++)samples[i]=.35*Math.sin(2*Math.PI*960*offset++/48000)
+        return packet
+      }},
+    })
+    navigator.mediaDevices.getUserMedia=async()=>{
+      const data=document.documentElement.dataset
+      const ctx=new AudioContext()
+      const source=ctx.createOscillator()
+      source.frequency.value=440
+      const out=ctx.createMediaStreamDestination()
+      source.connect(out)
+      source.start()
+      const track=out.stream.getAudioTracks()[0]
+      const stop=track.stop.bind(track)
+      track.stop=()=>{stop();void ctx.close();data.released=String(Number(data.released||0)+1)}
+      return out.stream
+    }
+  })
+  await page.route('**/api/**',r=>{
+    const path=new URL(r.request().url()).pathname
+    const json=path.endsWith('/settings/profile')?{id:'00000000-0000-4000-8000-000000000001',onboarding:4}:
+      path.endsWith('/settings/privacy')?{accepted:true}:path.endsWith('/asr/config')?{enabled:false,available:false}:[]
+    return r.fulfill({json})
+  })
+  await page.goto(origin+'/app/record')
+  const button=(name:string)=>page.getByRole('button',{name,exact:true})
+  const system=page.getByRole('switch',{name:'Системный звук'})
+  await expect(system).not.toBeChecked()
+  await system.click()
+  if(process.env.OPENLIFE_SOUND_SCREENSHOT)await page.locator('.recorder-card').screenshot({path:process.env.OPENLIFE_SOUND_SCREENSHOT,animations:'disabled'})
+  await button('Начать запись').click()
+  await expect(page.locator('html')).toHaveAttribute('data-released','1')
+  await expect(button('Начать запись')).toBeEnabled()
+  await button('Mini OpenLife').click()
+  await expect(system).toBeChecked()
+  await button('Начать запись').click()
+  await expect(page.locator('.ol-mini output')).not.toHaveText('00:00:00')
+  await button('Пауза').click()
+  await button('Продолжить').click()
+  await button('Завершить').click()
+  await button('Открыть запись и сохранить').click()
+  await expect(page.locator('html')).toHaveAttribute('data-released','2')
+  await expect(page.locator('html')).toHaveAttribute('data-commands','start stop start pause resume stop ')
+  const audio=page.locator('audio[controls]')
+  await expect(audio).toHaveAttribute('src',/^blob:/)
+  const levels=await audio.evaluate(async(el:HTMLAudioElement)=>{
+    const ctx=new AudioContext({sampleRate:48000})
+    const file=await ctx.decodeAudioData(await (await fetch(el.src)).arrayBuffer())
+    const samples=file.getChannelData(0)
+    await ctx.close()
+    // Measure both tones in the encoded audio, not just at the mixer input.
+    return [440,960,1800].map(hz=>{
+      let peak=0
+      for(let start=0;start+4800<samples.length;start+=4800){
+        let x=0,y=0
+        for(let i=0;i<4800;i++){
+          const angle=2*Math.PI*i*hz/48000
+          x+=Math.cos(angle)*samples[start+i];y+=Math.sin(angle)*samples[start+i]
+        }
+        peak=Math.max(peak,Math.hypot(x,y)/2400)
+      }
+      return peak
+    })
+  })
+  expect(levels[0]).toBeGreaterThan(.1)
+  expect(levels[1]).toBeGreaterThan(.04)
+  expect(levels[2]).toBeLessThan(.03)
+
+  page.once('dialog',dialog=>dialog.accept())
+  await button('Удалить').click()
+  await expect(system).not.toBeChecked()
+  await system.click()
+  await button('Начать запись').click()
+  await expect(page.locator('.recorder-card')).toHaveAttribute('data-state','recording')
+  await expect(page.locator('.rec-timer')).toHaveText(/:0[1-9]$/)
+  await page.evaluate(()=>{document.documentElement.dataset.disconnect='1'})
+  await expect(page.locator('.recorder-card')).toHaveAttribute('data-state','review')
+  await expect(audio).toHaveAttribute('src',/^blob:/)
+  await expect(page.locator('html')).toHaveAttribute('data-released','3')
+})
+
 test('образец голоса остаётся в браузере до сохранения и удаляется при отмене', async ({page}) => {
   await page.setViewportSize({width:390,height:844})
   await page.addInitScript(() => localStorage.setItem('openlife.session',JSON.stringify({token:'fixture'})))

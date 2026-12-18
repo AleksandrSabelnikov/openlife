@@ -1,4 +1,5 @@
 import {ProcessingPrefs} from './ProcessingPrefs'
+import {SystemAudio} from '../desktop/SystemAudio'
 import {Selection} from '../../motion/Selection'
 import {memo, useEffect, useLayoutEffect, useRef, useState, type RefObject} from 'react'
 import {AnimatePresence, motion} from 'motion/react'
@@ -170,9 +171,10 @@ export function RecorderPage({token, onOpenRecorded}: { token: string; onOpenRec
                 : localSpeech ? 'Сохранение на компьютере' : 'Передача на сервер'
     const actionDesc = snap.state === 'idle'
         ? (insecure ? 'Чтобы включить микрофон, откройте OpenLife по HTTPS'
-            : starting ? 'Разрешите доступ в браузере' : 'Нажмите «Начать запись», когда участники будут готовы')
+            : snap.systemAudio ? 'Запишутся микрофон и звук всех приложений, включая уведомления. Используйте наушники, чтобы избежать эха'
+            : starting ? 'Разрешите доступ к микрофону' : 'Нажмите «Начать запись», когда участники будут готовы')
         : snap.state === 'review' ? 'Прослушайте запись перед обработкой' : snap.state === 'paused' ? 'Микрофон на паузе — нажмите «Продолжить», чтобы снова записывать звук'
-            : snap.state === 'recording' ? (silent ? 'Речь пока не обнаружена — запись продолжается' : 'Волна реагирует на ваш голос')
+                : snap.state === 'recording' ? (silent ? 'Речь пока не обнаружена — запись продолжается' : snap.systemAudio ? 'Волна реагирует на микрофон и звук приложений' : 'Волна реагирует на ваш голос')
                 : snap.progress != null ? `${localSpeech ? 'Сохранено' : 'Отправлено'} ${snap.progress}%` : 'Собираем файл…'
 
     const tap = {whileTap: {scale: 0.96}, transition: {duration: motionTokens.instant / 1000, ease: ease.out}}
@@ -201,6 +203,7 @@ export function RecorderPage({token, onOpenRecorded}: { token: string; onOpenRec
                                 ))}
                             </select>
                         </div>
+                        <SystemAudio enabled={snap.systemAudio} disabled={starting}/>
                     </div>
                 )}
 
@@ -208,7 +211,7 @@ export function RecorderPage({token, onOpenRecorded}: { token: string; onOpenRec
                     <div className="rec-top">
             <span className="rec-mic-state" aria-live="polite">
               <span className={'rec-dot' + (snap.state === 'paused' ? ' paused' : '')} aria-hidden="true"/>
-                {snap.state === 'paused' ? 'Пауза — микрофон активен' : 'Микрофон активен'}
+                {snap.state === 'paused' ? 'На паузе' : snap.systemAudio ? 'Микрофон + системный звук' : 'Микрофон активен'}
             </span>
                         <span className="rec-timer" role="status">{fmtClock(snap.seconds)}</span>
                         <div className="rec-device">

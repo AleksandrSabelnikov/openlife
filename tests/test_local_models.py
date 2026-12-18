@@ -10,8 +10,26 @@ import httpx
 import pytest
 
 from openlife import local_models
-from openlife.local_speech import speech_ranges
+from openlife.local_speech import speech_ranges, timed_phrases
 from openlife.remote_asr import GROQ_URL, LOCAL_MODELS, consent_scope
+
+
+def test_whisper_times_preserve_full_phrases_and_stay_inside_speaker_turn():
+    result = SimpleNamespace(
+        text="Мы решили продолжить. Какие сроки?",
+        segment_texts=[" Мы решили", " продолжить.", " Какие сроки?"],
+        segment_timestamps=[0.1, 1.0, 3.0],
+        segment_durations=[0.9, 1.5, 1.1],
+    )
+    parts = timed_phrases(result, 20, 24)
+    assert [(p.start, p.end, p.text) for p in parts] == [
+        (20.1, 22.5, "Мы решили продолжить."),
+        (23, 24, "Какие сроки?"),
+    ]
+    for offsets in ([0, 1], [0, 1, 2], [0, 1, float("nan")], [0, 1, 5]):
+        result.segment_timestamps = offsets
+        (whole,) = timed_phrases(result, 20, 24)
+        assert (whole.start, whole.end, whole.text) == (20, 24, result.text)
 
 
 def archive():

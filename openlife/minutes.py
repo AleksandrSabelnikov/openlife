@@ -195,7 +195,9 @@ def word_bytes(doc, style="classic"):
             continue
         paragraph(section["title"], "23" if compact else "27", True, keep_next=True)
         if section.get("highlight"):
-            paragraph("Коротко о встрече", "18", True, keep_next=True, band=True)
+            paragraph(
+                section.get("highlight_label", "Коротко о встрече"), "18", True, keep_next=True, band=True
+            )
             paragraph(section["highlight"], "22", True, band=True)
         if section.get("rows"):
             table(section["headers"], section["rows"], ["5100", "2700", "1600"])

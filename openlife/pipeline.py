@@ -207,10 +207,10 @@ def derive(session: Session, record: Recording, run: Attempt) -> int:
             asr = LocalWhisper() if local else TailnetWhisper(cfg.speech_source)
         else:
             asr = None if silent else asr_provider()
-        if meeting and isinstance(asr, TailnetWhisper) and meeting.info["language"] in ("ru", "en"):
-            asr.language_hint = meeting.info["language"]
         if isinstance(asr, (TailnetWhisper, LocalWhisper)):
             asr.checkpoint = run.checkpoint
+            if meeting and meeting.info["language"] in ("ru", "en"):
+                asr.language_hint = meeting.info["language"]
         count_hint = meeting.info.get("speaker_count") if meeting else None
 
         def identify():

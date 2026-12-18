@@ -59,8 +59,8 @@ async function fixture(page: Page, meetingTitle:string|null=record.title) {
       info:{description:'', analysis:true, tracks:[], template_spec:spec},
       participants:[], mapping:{}, tasks:[], analysis:[], comments:[], turns:[],
       rows:[{id:'row', text:quote, speaker:'Анна', start:2, end:6, sources:['row'], anchor:'row'}],
-      protocol:{status:'draft', fields:{'Краткое содержание':'Команда согласовала срок.', 'Решения':quote},
-        refs:{'Решения':[{text:quote, source:'row', start:2}]}}},
+      protocol:{status:'draft', fields:{'Краткое содержание':quote, 'Решения':quote},
+        refs:{'Краткое содержание':[{text:quote,source:'row',start:2}],'Решения':[{text:quote, source:'row', start:2}]}}},
     [`/v2/meetings/${id}/playback`]: {url:`/api/v2/meetings/${id}/audio`, ttl:900},
   }
   await page.addInitScript(() => localStorage.setItem('openlife.session', JSON.stringify({token:'fixture'})))
@@ -712,7 +712,8 @@ for (const width of [390, 1280]) {
     await page.getByLabel('Что скачать').selectOption('transcript')
     await expect(page.getByLabel('Формат экспорта')).toHaveValue('txt')
     await tools.click()
-    await sheet.getByRole('button',{name:/Источник.*0:02/}).click()
+    await expect(sheet.locator('.protocol-excerpt')).toContainText(quote)
+    await sheet.getByRole('button',{name:'Источник Краткое содержание, 0:02'}).click()
     await expect.poll(() => page.locator('audio').evaluate(el => el.currentTime)).toBeGreaterThan(2)
     await page.getByRole('tab',{name:'Протокол',exact:true}).focus()
     await page.keyboard.press('ArrowRight')

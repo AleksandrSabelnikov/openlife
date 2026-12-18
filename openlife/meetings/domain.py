@@ -11,7 +11,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
 from ..extract import SENTENCE_BOUNDARY
-from ..intelligence import analyze
+from ..intelligence import analyze, fingerprint
 from ..models import Task, TranscriptSegment
 from ..models_v2 import SpeakerTurn
 from .models import Meeting
@@ -367,7 +367,12 @@ def observations(rows):
             kind = ob.kind
             if kind in ("decision", "agreement") and (
                 ob.polarity == "negated"
-                or re.search(r"\b(?:если|может|предлагаю|if|might|propose)\b", ob.value, re.I)
+                or ob.value.rstrip().endswith("?")
+                or re.search(
+                    r"\b(?:если|может|предлагаю|предложили|возможно|if|might|propose|proposed)\b",
+                    ob.value,
+                    re.I,
+                )
             ):
                 kind = "discussion"
             out.append(
@@ -443,6 +448,7 @@ def attributed_protocol(m, rows, protocol):
             doc["fields"][section] = "\n".join(
                 f"{author(ref)}: {ref['text']}"
                 if ref.get("origin") not in ("summary", "protocol")
+                and not (section == "Краткое содержание" and author(ref) == "Спикер не определён")
                 and (line == ref["text"] or line.endswith(f": {ref['text']}"))
                 else line
                 for line, ref in zip(lines, refs)
@@ -488,11 +494,34 @@ def generate(m, rows, tasks, analysis=None):
         if "Краткое содержание" in data:
             highlights = []
             seen = set()
-            for kind in ("decision", "agreement", "goal", "open_question", "summary"):
+            sources = set()
+            for kind in (
+                "decision",
+                "agreement",
+                "goal",
+                "commitment",
+                "next_steps",
+                "risk",
+                "open_question",
+                "summary",
+            ):
                 for ob in evidence:
-                    if ob["kind"] == kind and ob["source"] not in seen and len(highlights) < 3:
-                        highlights.append(ob)
-                        seen.add(ob["source"])
+                    if len(highlights) == 3:
+                        break
+                    if ob["kind"] != kind or ob["source"] in sources:
+                        continue
+                    if kind == "summary" and re.fullmatch(
+                        r"(?:(?:всем|коллеги)[, ]+)?(?:привет|здравствуйте|добрый день|спасибо|да|нет|окей|hello|hi|thanks|yes|no|okay)[.!… ]*",
+                        ob["text"],
+                        re.I,
+                    ):
+                        continue
+                    identity = fingerprint(ob["text"])
+                    if identity in seen:
+                        continue
+                    highlights.append(ob)
+                    sources.add(ob["source"])
+                    seen.add(identity)
             refs["Краткое содержание"] = sorted(highlights, key=lambda r: r["start"])
             data["Краткое содержание"] = "\n".join(r["text"] for r in refs["Краткое содержание"])
         for ob in evidence:

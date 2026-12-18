@@ -1,5 +1,6 @@
 """Offline Whisper on the CPU. No network or weight downloads at runtime."""
 
+import math
 import threading
 import wave
 from functools import lru_cache
@@ -12,16 +13,59 @@ _lock = threading.Lock()
 
 
 @lru_cache(maxsize=1)
-def recognizer(root, variant):
+def recognizer(root, variant, language=""):
     import sherpa_onnx
 
     return sherpa_onnx.OfflineRecognizer.from_whisper(
         encoder=str(root / f"{variant}-encoder.int8.onnx"),
         decoder=str(root / f"{variant}-decoder.int8.onnx"),
         tokens=str(root / f"{variant}-tokens.txt"),
-        language="",
+        language=language,
+        enable_segment_timestamps=variant in ("small", "medium"),
         num_threads=2,
     )
+
+
+def timed_phrases(result, start, end):
+    """Keep the original decode if timestamps are incomplete or change its text."""
+    text = result.text.strip()
+    if not text:
+        return []
+    fallback = [Segment(start, end, text)]
+    chunks = result.segment_texts
+    offsets = result.segment_timestamps
+    durations = result.segment_durations
+    if not chunks or not len(chunks) == len(offsets) == len(durations):
+        return fallback
+    if "".join(chunks).strip() != text:
+        return fallback
+
+    phrases = []
+    pending = ""
+    previous = start
+    for chunk, offset, duration in zip(chunks, offsets, durations, strict=True):
+        if not math.isfinite(offset) or not math.isfinite(duration) or offset < 0 or duration <= 0:
+            return fallback
+        # Whisper uses 20 ms frames. Float rounding can put adjacent edges slightly out of order.
+        if start + offset < previous - 0.001 or not chunk.strip():
+            return fallback
+        begin = max(previous, start + offset)
+        stop = min(end, start + offset + duration)
+        if stop <= begin:
+            return fallback
+        if not pending:
+            phrase_start = begin
+        pending += chunk
+        previous = stop
+        # The decoder can insert a boundary mid-sentence or even mid-word.
+        if pending.rstrip().endswith((".", "!", "?", "…")):
+            phrases.append(Segment(phrase_start, stop, pending.strip()))
+            pending = ""
+    if pending:
+        phrases.append(Segment(phrase_start, previous, pending.strip()))
+    if " ".join(p.text for p in phrases) != text:
+        return fallback
+    return phrases
 
 
 def speech_ranges(wav, turns):
@@ -42,6 +86,7 @@ def speech_ranges(wav, turns):
 
 class LocalWhisper:
     checkpoint = None
+    language_hint = ""
 
     def __init__(self):
         cfg = model_settings()
@@ -66,13 +111,11 @@ class LocalWhisper:
                 if not samples.any():
                     continue
                 with _lock:
-                    model = recognizer(self.root, self.variant)
+                    model = recognizer(self.root, self.variant, self.language_hint)
                     stream = model.create_stream()
                     stream.accept_waveform(rate, samples)
                     model.decode_stream(stream)
                     result = stream.result
-                    text = result.text.strip()
-                    language = result.lang.strip("<|>") or language
-                if text:
-                    parts.append(Segment(start / rate, end / rate, text))
+                    language = self.language_hint or result.lang.strip("<|>") or language
+                    parts.extend(timed_phrases(result, start / rate, end / rate))
         return language, parts

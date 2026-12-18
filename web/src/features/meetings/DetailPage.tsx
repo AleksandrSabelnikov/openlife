@@ -739,7 +739,9 @@ function ProtocolReadout({ws, seek}: {ws: WS; seek: (t: number, p?: boolean) => 
     const lines = (name: string) => (fields[name] || '').split('\n').map(s => s.trim()).filter(Boolean)
     const summary = lines('Краткое содержание')
     const summaryRefs = refs['Краткое содержание'] ?? []
-    const prose = summary.length > 0 && summaryRefs.every(ref => ref.origin === 'summary')
+    const excerpts = summaryRefs.some(ref => ref.origin !== 'summary')
+    const linked = excerpts && summary.length === summaryRefs.length && summary.every((line,i) =>
+        line === summaryRefs[i].text || line.endsWith(`: ${summaryRefs[i].text}`))
     const decisions = lines('Решения')
     const questions = lines('Открытые вопросы')
     const count = (name: string, value: number) => <div><dt>{name}</dt><dd>{String(value).padStart(2, '0')}</dd></div>
@@ -771,9 +773,14 @@ function ProtocolReadout({ws, seek}: {ws: WS; seek: (t: number, p?: boolean) => 
                     <b>{`${p.first} ${p.last}`.trim()}</b><small>{[p.position, p.role].filter(Boolean).join(' · ')}</small></li>
             )}</ul> : <p className="protocol-meta">Участники не указаны</p>)}
         {section('02', 'Краткое содержание', <>
-            {prose ? <aside className="protocol-highlight"><small>КОРОТКО О ВСТРЕЧЕ</small><p className="protocol-text">{summary.join('\n')}</p></aside>
+            {summary.length ? <aside className="protocol-highlight">
+                <small>{excerpts ? 'КЛЮЧЕВЫЕ РЕПЛИКИ' : 'КОРОТКО О ВСТРЕЧЕ'}</small>
+                {linked ? summary.map((line,i)=><div className="protocol-excerpt" key={i}>
+                    {source(summaryRefs[i],'Краткое содержание')}<p className="protocol-text">{line}</p>
+                </div>) : <p className="protocol-text">{summary.join('\n')}</p>}
+            </aside>
                 : <p className="protocol-meta">Краткое описание ещё не сформировано</p>}
-            {sources('Краткое содержание')}
+            {!linked && sources('Краткое содержание')}
             <dl className="protocol-metrics">{count('Решения', decisions.length)}{count('Поручения', tasks.length)}{count('Открытые вопросы', questions.length)}</dl>
         </>)}
         {section('03', 'Принятые решения', decisions.length ? <>

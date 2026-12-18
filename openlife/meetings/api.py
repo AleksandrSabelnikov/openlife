@@ -362,7 +362,7 @@ def export(
     doc = {**doc, "fields": {k: doc["fields"].get(k, "") for k in m.info["template_spec"]["sections"]}}
     payload, mime = render(
         fmt,
-        r.title,
+        r.title or m.info.get("title") or "Разговор",
         rid,
         rows,
         doc,

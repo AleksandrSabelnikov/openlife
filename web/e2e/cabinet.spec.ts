@@ -18,7 +18,7 @@ function silentWav() {
   return file
 }
 
-async function fixture(page: Page) {
+async function fixture(page: Page, meetingTitle:string|null=record.title) {
   const calls: string[] = []
   const api: Record<string, unknown> = {
     '/v1/settings/profile': {name: 'Алексей', email: 'demo@example.test', onboarding: 4},
@@ -55,7 +55,7 @@ async function fixture(page: Page) {
     ],
     [`/v2/activity/${id}`]: {record, run_id:'fixture', generation:1, sequence:1, events:[]},
     [`/v2/conversations/${id}`]: {...record, speakers:[], tasks:[], insights:[]},
-    [`/v2/meetings/${id}`]: {...record, date, duration:8, version:1,
+    [`/v2/meetings/${id}`]: {...record, title:meetingTitle, date, duration:8, version:1,
       info:{description:'', analysis:true, tracks:[], template_spec:spec},
       participants:[], mapping:{}, tasks:[], analysis:[], comments:[], turns:[],
       rows:[{id:'row', text:quote, speaker:'Анна', start:2, end:6, sources:['row'], anchor:'row'}],
@@ -78,6 +78,19 @@ async function fixture(page: Page) {
   })
   return calls
 }
+
+test('запись без названия получает заголовок и имя файла при скачивании протокола',async({page})=>{
+  await fixture(page,null)
+  await page.route(`**/api/v2/activity/${id}`,route=>route.fulfill({json:{
+    record:{...record,title:null},run_id:'fixture',generation:1,sequence:1,events:[]
+  }}))
+  await page.route(`**/api/v2/meetings/${id}/export/docx*`,route=>route.fulfill({body:'fixture'}))
+  await page.goto(`${origin}/app/conversations/${id}`)
+  await expect(page.locator('.protocol-title')).toContainText('Разговор от')
+  const download=page.waitForEvent('download')
+  await page.getByRole('button',{name:'Скачать',exact:true}).click()
+  expect((await download).suggestedFilename()).toMatch(/^Разговор от .+ — Протокол\.docx$/)
+})
 
 test('хронология переключает месяц, сохраняет фильтр и открывает таймкод',async ({page})=>{
   await fixture(page)

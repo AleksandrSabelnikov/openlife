@@ -22,13 +22,13 @@ export function Welcome({token, done}: { token?: string; done: () => void }) {
         return () => el.close()
     }, [])
 
-    async function finish(setupVoice = false) {
+    async function finish(destination?: string) {
         if (busy) return
         setBusy(true)
         try {
             if (token) await request('/settings/onboarding', token, json('PUT', {step: 4}))
             done()
-            if (setupVoice) navigate('/app/settings?section=voice')
+            if (destination) navigate(destination)
         } catch {
             setError(true)
             setBusy(false)
@@ -48,11 +48,13 @@ export function Welcome({token, done}: { token?: string; done: () => void }) {
                 onClick={() => void finish()}><Icon name="close" size={16}/></button>
         <div className="welcome-copy">
             <h2 id="welcome-title">Добро пожаловать в OpenLife</h2>
-            <p>Записывайте разговоры, находите важные моменты и возвращайтесь к ним в протоколе встречи</p>
+            <p>{token ? 'Откройте диктофон и запишите несколько фраз. После остановки вы сможете прослушать запись и сформировать протокол' :
+                'Записывайте разговоры, находите важные моменты и возвращайтесь к ним в протоколе встречи'}</p>
             {error && <p role="alert">Не удалось сохранить выбор — попробуйте ещё раз</p>}
             <div className="welcome-actions">
-                <button className="solid" disabled={busy} onClick={() => void finish()}>Открыть кабинет</button>
-                {voice && <button disabled={busy} onClick={() => void finish(true)}>Настроить распознавание моего голоса</button>}
+                {token && <button className="solid" disabled={busy} onClick={() => void finish('/app/record')}>Открыть диктофон</button>}
+                <button className={token ? undefined : 'solid'} disabled={busy} onClick={() => void finish()}>Открыть кабинет</button>
+                {voice && <button disabled={busy} onClick={() => void finish('/app/settings?section=voice')}>Настроить распознавание моего голоса</button>}
             </div>
         </div>
     </dialog>

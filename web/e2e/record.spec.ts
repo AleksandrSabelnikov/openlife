@@ -201,6 +201,33 @@ test('capture links open the microphone without starting it automatically', asyn
   }
 })
 
+test('первая запись: разрешение после прослушивания не отправляет файл автоматически',async({page})=>{
+  await page.addInitScript(()=>localStorage.setItem('openlife.session',JSON.stringify({token:'fixture'})))
+  let uploaded=false
+  const consent={available:true,local:true,scope:'local',model:'Whisper Tiny',enabled:false}
+  await page.route('**/api/**',r=>{
+    const path=new URL(r.request().url()).pathname
+    if(path.endsWith('/recordings') && r.request().method()==='POST')uploaded=true
+    if(path.endsWith('/asr/consent'))consent.enabled=true
+    const json=path.endsWith('/settings/profile')?{id:'00000000-0000-4000-8000-000000000001',onboarding:0}:
+      path.endsWith('/settings/privacy')?{accepted:true,retention_days:30}:
+      path.endsWith('/asr/config')||path.endsWith('/asr/consent')?consent:[]
+    return r.fulfill({json})
+  })
+  const button=(name:string)=>page.getByRole('button',{name,exact:true})
+  await page.goto(origin+'/app')
+  await button('Открыть диктофон').click()
+  await expect(page.locator('.recorder-card')).toHaveAttribute('data-state','idle')
+  await button('Начать запись').click()
+  await expect(page.locator('.rec-timer')).toHaveText(/:0[1-9]$/)
+  await button('Остановить запись').click()
+  await expect(page.locator('audio[controls]')).toBeVisible()
+  await expect(button('Сформировать протокол')).toBeHidden()
+  await button('Разрешить обработку').click()
+  await expect(button('Сформировать протокол')).toBeEnabled()
+  expect(uploaded).toBe(false)
+})
+
 test('capture retains audio across a failed upload and retry',async({page})=>{
   await page.setViewportSize({width:320,height:740})
   await page.addInitScript(()=>localStorage.setItem('openlife.session',JSON.stringify({token:'fixture'})))

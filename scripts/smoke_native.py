@@ -15,6 +15,8 @@ from array import array
 from contextlib import contextmanager
 from pathlib import Path
 from uuid import uuid4
+from xml.etree import ElementTree
+from zipfile import ZipFile
 
 import httpx
 
@@ -127,6 +129,16 @@ def check(command, state, audio, expect_speech, dialog=False):
         assert transcript["provider"] == "local:whisper-tiny"
         if expect_speech:
             assert transcript["segments"]
+        # Recorder uploads have no explicit title. Open the workspace just as the UI does.
+        meeting = f"/api/v2/meetings/{rid}"
+        workspace = c.get(meeting).raise_for_status().json()
+        title = workspace["title"] or workspace["info"]["title"]
+        word = c.get(f"{meeting}/export/docx").raise_for_status()
+        with ZipFile(io.BytesIO(word.content)) as archive:
+            document = ElementTree.fromstring(archive.read("word/document.xml"))
+            assert title in "".join(document.itertext())
+        markdown = c.get(f"{meeting}/export/md").raise_for_status()
+        assert markdown.text.startswith(f"# {title}\n")
         if dialog:
             result = c.get(f"/api/v2/conversations/{rid}").raise_for_status().json()
             labels = [s["speaker"] for s in result["segments"]]

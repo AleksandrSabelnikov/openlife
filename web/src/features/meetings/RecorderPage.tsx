@@ -166,14 +166,14 @@ export function RecorderPage({token, onOpenRecorded}: { token: string; onOpenRec
 
     const actionName = snap.state === 'idle'
         ? (insecure ? 'Запись недоступна' : starting ? 'Запрашиваем доступ к микрофону' : 'Готово к записи')
-        : snap.state === 'review' ? 'Файл встречи готов' : snap.state === 'paused' ? 'Пауза'
+        : snap.state === 'review' ? 'Запись готова' : snap.state === 'paused' ? 'Пауза'
             : snap.state === 'recording' ? 'Запись идёт'
                 : localSpeech ? 'Сохранение на компьютере' : 'Передача на сервер'
     const actionDesc = snap.state === 'idle'
         ? (insecure ? 'Чтобы включить микрофон, откройте OpenLife по HTTPS'
             : snap.systemAudio ? 'Запишутся микрофон и звук всех приложений, включая уведомления. Используйте наушники, чтобы избежать эха'
             : starting ? 'Разрешите доступ к микрофону' : 'Нажмите «Начать запись», когда участники будут готовы')
-        : snap.state === 'review' ? 'Прослушайте запись перед обработкой' : snap.state === 'paused' ? 'Микрофон на паузе — нажмите «Продолжить», чтобы снова записывать звук'
+        : snap.state === 'review' ? 'Прослушайте запись или скачайте аудиофайл' : snap.state === 'paused' ? 'Микрофон на паузе — нажмите «Продолжить», чтобы снова записывать звук'
                 : snap.state === 'recording' ? (silent ? 'Речь пока не обнаружена — запись продолжается' : snap.systemAudio ? 'Волна реагирует на микрофон и звук приложений' : 'Волна реагирует на ваш голос')
                 : snap.progress != null ? `${localSpeech ? 'Сохранено' : 'Отправлено'} ${snap.progress}%` : 'Собираем файл…'
 
@@ -185,7 +185,6 @@ export function RecorderPage({token, onOpenRecorded}: { token: string; onOpenRec
                 <h1>Записать разговор</h1>
                 <p className="muted">Запишите встречу, чтобы получить текст и протокол</p></div>
 
-            <ProcessingPrefs token={token} onReady={setPermitted} onLocal={setLocalSpeech}/>
             <div className="recorder-card" data-state={snap.state}>
                 {snap.state === 'idle' && (
                     <div className="rec-top">
@@ -332,20 +331,28 @@ export function RecorderPage({token, onOpenRecorded}: { token: string; onOpenRec
                                 }}><time>{fmtClock(mark.at)}</time>{mark.label || 'Важный момент'}</button>)}
                             </div>}
                             <a href={audioUrl} download={`Встреча.${snap.preview.type.includes('mp4') ? 'm4a' : snap.preview.type.includes('ogg') ? 'ogg' : 'webm'}`}>Скачать аудиофайл</a></>}
+                    </div>
+                )}
+
+                <div className="rec-footnote muted">
+                    <div hidden={busy || snap.state==='uploading'}>
+                        <ProcessingPrefs token={token} onReady={setPermitted} onLocal={setLocalSpeech}/>
+                    </div>
+                    {snap.state==='review' ? <>
+                        {permitted && <p>{localSpeech ? 'Whisper расшифрует запись на этом компьютере' :
+                            'Для расшифровки запись будет отправлена на сервер'}</p>}
                         <div className="rec-controls">
-                            <button className="solid" disabled={!permitted} onClick={() => void recorder.retryPending()}>Сформировать протокол
-                            </button>
+                            {permitted && <button className="solid" onClick={() => void recorder.retryPending()}>Сформировать протокол</button>}
                             <button onClick={() => {
                                 if (window.confirm('Удалить локальную запись и все её отметки?')) void recorder.discardPending()
                             }}>Удалить</button>
                         </div>
-                    </div>
-                )}
-
-                <p className="rec-footnote muted">
-                    {permitted && localSpeech ? 'Whisper расшифровывает речь на этом компьютере без интернета' : permitted ? 'Во время записи фрагменты аудио отправляются на сервер распознавания — текст появляется по ходу разговора, а голоса различаются локально при наличии моделей' : 'Можно записать звук локально — для расшифровки разрешите обработку перед началом записи'}
-                    <br/>{localSpeech ? 'После остановки нажмите «Сформировать протокол»' : 'Протокол формируется только после отправки записи'}
-                </p>
+                    </> : snap.state!=='uploading' && <p>
+                        {permitted ? localSpeech ? 'Whisper расшифровывает речь на этом компьютере без интернета' :
+                            'Во время записи фрагменты аудио отправляются на сервер распознавания' :
+                            'Можно записать только звук и разрешить расшифровку после остановки'}
+                    </p>}
+                </div>
             </div>
 
             <div className="line-actions" style={{justifyContent: 'center', marginTop: '1rem'}}>

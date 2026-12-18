@@ -53,7 +53,7 @@ export function RegistrationForm({verifying, email, cancel, local, ...props}: Pr
         return () => el.close()
     }, [verifying])
     if (!verifying) return <Form {...props} title="Создайте аккаунт"
-                                 hint={local ? 'Логин от 3 до 32 символов: буквы, цифры, дефис и подчёркивание — начните с буквы или цифры' : 'Укажите почту и придумайте пароль — на следующем шаге мы попросим код из письма'}
+                                 hint={local ? 'Придумайте логин от 3 до 32 символов и пароль. Почта не нужна' : 'Укажите почту и придумайте пароль — на следующем шаге мы попросим код из письма'}
                                  action="Зарегистрироваться"/>
     return <dialog ref={dialog} className="entryVerification" aria-label="Подтвердите почту"
                    onCancel={e => {

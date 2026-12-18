@@ -25,6 +25,12 @@ if (location.pathname === '/register' && document.querySelector('[name=username]
         ;(async () => {
             for (const action of ['recording','paused','review','idle']) {
                 await window.__TAURI_INTERNALS__.invoke('desktop_mode',{action,seconds:3661})
+                if (action === 'recording') {
+                    await window.__TAURI_INTERNALS__.invoke('desktop_mode',{action:'hide'})
+                }
+                if (action === 'paused') {
+                    await window.__TAURI_INTERNALS__.invoke('desktop_mode',{action:'main'})
+                }
             }
             document.title = 'OpenLife IPC OK'
         })()

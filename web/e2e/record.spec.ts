@@ -59,6 +59,49 @@ test('Mini и кабинет управляют одной записью без
   await expect(page.locator('html')).toHaveAttribute('data-captures','1')
 })
 
+test('при потере микрофона Mini останавливает таймер и восстанавливает прерванную запись',async({page})=>{
+  await page.clock.install()
+  await page.addInitScript(()=>{
+    localStorage.setItem('openlife.session',JSON.stringify({token:'fixture'}))
+    Object.assign(window,{__OPENLIFE_DESKTOP__:true,__TAURI_INTERNALS__:{invoke:async()=>{}}})
+    const get=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
+    navigator.mediaDevices.getUserMedia=async constraints=>{
+      const stream=await get(constraints)
+      window.addEventListener('disconnect-mic',()=>stream.getTracks().forEach(t=>t.stop()),{once:true})
+      return stream
+    }
+  })
+  await page.route('**/api/**',route=>{
+    const path=new URL(route.request().url()).pathname
+    const json=path.endsWith('/settings/profile')?{id:'00000000-0000-4000-8000-000000000001',onboarding:4}:
+      path.endsWith('/settings/privacy')?{accepted:true,retention_days:30}:path.endsWith('/asr/config')?{local:true,available:true,enabled:false}:[]
+    return route.fulfill({json})
+  })
+  await page.goto(origin+'/app/record')
+  const button=(name:string)=>page.getByRole('button',{name,exact:true})
+  await button('Mini OpenLife').click()
+  await button('Начать запись').click()
+  const clock=page.locator('.ol-mini output')
+  await expect(clock).not.toHaveText('00:00:00')
+  await page.evaluate(()=>window.dispatchEvent(new Event('disconnect-mic')))
+  await expect(page.locator('.ol-mini')).toContainText('Запись прервалась')
+  const stopped=await clock.innerText()
+  await page.clock.fastForward(5000)
+  await expect(clock).toHaveText(stopped)
+  await page.reload()
+  await expect(page.locator('.rec-action')).toContainText('Запись прервалась')
+  await expect(page.locator('audio[controls]')).toHaveAttribute('src',/^blob:/)
+  const duration=await page.locator('audio[controls]').evaluate(async (audio:HTMLAudioElement)=>{
+    const ctx=new AudioContext()
+    try { return (await ctx.decodeAudioData(await (await fetch(audio.src)).arrayBuffer())).duration }
+    finally { await ctx.close() }
+  })
+  expect(duration).toBeGreaterThan(.5)
+  await expect(page.locator('.recorder-state')).toContainText('КиБ')
+  await expect(page.getByRole('link',{name:'Скачать аудиофайл'})).toBeVisible()
+  if(process.env.OPENLIFE_RECOVERY_SCREENSHOT)await page.locator('.recorder-card').screenshot({path:process.env.OPENLIFE_RECOVERY_SCREENSHOT,animations:'disabled'})
+})
+
 test('Desktop смешивает два источника в один черновик и освобождает микрофон при отказе',async({page})=>{
   await page.addInitScript(()=>{
     localStorage.setItem('openlife.session',JSON.stringify({token:'fixture'}))
@@ -154,6 +197,7 @@ test('Desktop смешивает два источника в один черн�
   await expect(page.locator('.recorder-card')).toHaveAttribute('data-state','review')
   await expect(audio).toHaveAttribute('src',/^blob:/)
   await expect(page.locator('html')).toHaveAttribute('data-released','3')
+  await expect(page.locator('.rec-action')).toContainText('Запись прервалась')
 })
 
 test('образец голоса остаётся в браузере до сохранения и удаляется при отмене', async ({page}) => {
@@ -267,6 +311,7 @@ test('после перезагрузки диктофон собирает 3600
   await page.getByRole('button',{name:'Отметить момент'}).click()
   await expect.poll(count,{timeout:15000}).toBe(3601)
   await page.reload()
+  await expect(page.locator('.rec-action')).toContainText('Запись прервалась')
   await expect(page.getByRole('button',{name:/Контрольный момент/})).toBeVisible()
   const bytes=await page.locator('audio[controls]').evaluate(async el=>{
     const data=await (await fetch((el as HTMLAudioElement).src)).arrayBuffer()
@@ -356,4 +401,5 @@ test('capture retains audio across a failed upload and retry',async({page})=>{
   await page.reload()
   await expect(page.getByRole('button',{name:'Сформировать протокол'})).toBeVisible()
   await expect(page.getByRole('button',{name:/Срок сдачи/})).toBeVisible()
+  await expect(page.locator('.rec-action')).toContainText('Запись готова')
 })

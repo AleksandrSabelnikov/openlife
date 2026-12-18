@@ -10,7 +10,7 @@
         "identifier": "openlife-window",
         "windows": ["main"],
         "remote": { "urls": ["http://127.0.0.1:18083/*"] },
-        "permissions": ["allow-desktop-mode", "allow-system-audio"]
+        "permissions": ["allow-desktop-mode", "allow-system-audio", "allow-background"]
       }]
     }
   },

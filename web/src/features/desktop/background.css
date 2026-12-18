@@ -1,0 +1,20 @@
+.background-settings h3,.call-hint {display:flex;align-items:center;gap:8px}
+.background-settings button[role=switch] {
+    display:flex;justify-content:space-between;align-items:center;padding:0 8px;
+    background:none;color:var(--ink);border:0;box-shadow:none;min-height:44px;
+    margin-inline:-8px;width:calc(100% + 16px);
+}
+.background-settings button[role=switch]::after {
+    content:"";width:34px;height:20px;border-radius:20px;background:
+        radial-gradient(circle at 10px 50%,var(--surface) 6.5px,transparent 7px) var(--muted);
+}
+.background-settings button[aria-checked=true]::after {
+    background:radial-gradient(circle at 24px 50%,var(--surface) 6.5px,transparent 7px) var(--ink);
+}
+.call-hint {
+    position:fixed;z-index:110;top:12px;left:50%;transform:translateX(-50%);
+    max-width:calc(100vw - 20px);padding:6px 8px 6px 14px;border:1px solid var(--border);
+    border-radius:16px;background:var(--surface);color:var(--ink);font-size:14px;
+    box-shadow:0 6px 30px #0002;white-space:nowrap;
+}
+.call-hint button {min-height:38px;padding:0 8px}

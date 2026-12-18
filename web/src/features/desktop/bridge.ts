@@ -9,6 +9,7 @@ declare global {
         __TAURI_INTERNALS__?: {
             invoke(command:'desktop_mode', payload:{action:Action;seconds?:number}):Promise<void>
             invoke(command:'system_audio', payload:{action:string;id:string}):Promise<ArrayBuffer>
+            invoke(command:'background', payload:{action:'status'|'enable'|'disable'|'activity'|'notify'}):Promise<boolean>
         }
     }
 }

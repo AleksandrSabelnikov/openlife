@@ -23,6 +23,8 @@ if (location.pathname === '/register' && document.querySelector('[name=username]
     } else if (!mini && window.probing === 'closing') {
         window.probing = 'menu'
         ;(async () => {
+            const enabled = await window.__TAURI_INTERNALS__.invoke('background',{action:'status'})
+            if (typeof enabled !== 'boolean') throw Error('Autostart status unavailable')
             for (const action of ['recording','paused','review','idle']) {
                 await window.__TAURI_INTERNALS__.invoke('desktop_mode',{action,seconds:3661})
             }

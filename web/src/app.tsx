@@ -3,6 +3,7 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useSta
 import { motion } from 'motion/react'
 import { AudioLines, Moon, Plus, Sun, Minimize2 } from 'lucide-react'
 import {desktop, openMini, useMini} from './features/desktop/bridge'
+import {CallHint} from './features/desktop/Background'
 import './workspace.css'
 import { fmtClock, request, v2, type NotificationItem, type Profile } from './api'
 import { clearSession, loadSession, saveSession, watchSession } from './session'
@@ -214,6 +215,7 @@ export function App() {
 
   return (
     <>
+      {desktop && profile?.id && <CallHint key={profile.id} owner={profile.id}/>}
       {mini && <Suspense fallback={null}><Mini token={token} expand={expand}/></Suspense>}
       <div inert={mini} style={mini?{display:'none'}:undefined} className={'app-shell' + (navOpen && !phone ? ' sidebar-open' : '')}>
         {!phone && <Sidebar

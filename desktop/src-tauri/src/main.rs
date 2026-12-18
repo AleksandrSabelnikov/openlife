@@ -1,5 +1,6 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
+mod background;
 mod system_audio;
 
 use std::{
@@ -20,6 +21,7 @@ use tauri::{
     WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+use tauri_plugin_notification::NotificationExt;
 
 const ORIGIN: &str = "http://127.0.0.1:18083";
 
@@ -262,6 +264,9 @@ fn show(app: &AppHandle, mode: &str) {
 }
 
 fn main() {
+    let hidden = std::env::args_os()
+        .nth(1)
+        .is_some_and(|s| s == "--background");
     let smoke = std::env::args_os()
         .nth(1)
         .is_some_and(|s| s == "--smoke-window");
@@ -288,16 +293,22 @@ fn main() {
         }
     });
     let app = builder
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            show(app, "main")
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            if !args.iter().any(|arg| arg == "--background") {
+                show(app, "main")
+            }
         }))
+        .plugin(tauri_plugin_autostart::Builder::new().app_name("OpenLife").arg("--background").build())
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(Layout::default())
         .manage(system_audio::Capture::default())
-        .invoke_handler(tauri::generate_handler![desktop_mode, system_audio::system_audio])
+        .invoke_handler(tauri::generate_handler![desktop_mode, system_audio::system_audio, background::background])
         .setup(move |app| {
             let (service, url) = Service::start(smoke)?;
             app.manage(service);
+            let handle = app.handle().clone();
+            app.notification().on_action(move |_| show(&handle, "mini"))?;
             let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
                 .on_page_load(|window, payload| {
                     if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
@@ -305,6 +316,8 @@ fn main() {
                     }
                 })
                 .title("OpenLife")
+                .visible(!hidden)
+                .focused(!hidden)
                 .inner_size(1180., 800.)
                 .min_inner_size(760., 560.)
                 .center()

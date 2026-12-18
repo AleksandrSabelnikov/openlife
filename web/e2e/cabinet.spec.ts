@@ -123,6 +123,50 @@ test('напоминания откладываются отдельно от у
   await expect(page.locator('.personal-focus')).toContainText(goal.text)
 })
 
+test('фоновый режим Desktop предлагает Mini один раз и не включает запись',async({page})=>{
+  await fixture(page)
+  await page.route('**/api/v1/settings/profile',r=>r.fulfill({json:{id:'fixture-owner',onboarding:4}}))
+  await page.addInitScript(()=>{
+    let launch=false
+    Object.assign(window,{__OPENLIFE_DESKTOP__:true,__TAURI_INTERNALS__:{
+      invoke:async(command:string,{action}:{action:string})=>{
+        const data=document.documentElement.dataset
+        if(command==='desktop_mode'){data.mode=action;return}
+        if(command!=='background')throw Error()
+        if(action==='enable'||action==='disable')launch=action==='enable'
+        if(action==='activity'){data.probes=String(Number(data.probes||0)+1);return true}
+        if(action==='notify')data.notifications=String(Number(data.notifications||0)+1)
+        return launch
+      }
+    }})
+    navigator.mediaDevices.getUserMedia=async()=>{document.documentElement.dataset.mic='opened';throw Error()}
+  })
+  await page.goto(`${origin}/app/settings?section=voice`)
+  const launch=page.getByRole('switch',{name:'Автозапуск'})
+  const hints=page.getByRole('switch',{name:'Напоминать о записи'})
+  const html=page.locator('html')
+  await expect(launch).toBeEnabled()
+  await expect(launch).not.toBeChecked()
+  await launch.click()
+  await expect(launch).toBeChecked()
+  await expect(hints).not.toBeChecked()
+  await expect(html).not.toHaveAttribute('data-probes',/.+/)
+  await launch.click()
+  await expect(launch).not.toBeChecked()
+  await hints.click()
+  await expect(hints).toBeChecked()
+  if(process.env.OPENLIFE_BACKGROUND_SCREENSHOT)await page.locator('.background-settings').screenshot({path:process.env.OPENLIFE_BACKGROUND_SCREENSHOT,animations:'disabled'})
+  await expect(html).toHaveAttribute('data-notifications','1',{timeout:8000})
+  await page.locator('.call-hint').getByRole('button',{name:'Открыть Mini'}).click()
+  await expect(page.locator('.ol-mini')).toHaveAttribute('data-state','idle')
+  await expect(html).toHaveAttribute('data-probes','4',{timeout:8000})
+  await expect(html).toHaveAttribute('data-notifications','1')
+  await expect(html).not.toHaveAttribute('data-mic','opened')
+  await page.locator('.mini-expand').click()
+  await hints.click()
+  await expect(hints).not.toBeChecked()
+})
+
 test('обновления Desktop включаются явно и отменяются без выхода',async({page})=>{
   await fixture(page)
   await page.route('**/api/v2/asr/config',r=>r.fulfill({json:{desktop:true,available:false}}))

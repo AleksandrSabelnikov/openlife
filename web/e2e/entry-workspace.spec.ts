@@ -81,7 +81,7 @@ test('на телефоне можно сверить решение и откр
   await scene.getByRole('button',{name:'Фрагмент 02:36'}).click()
   await expect(scene).toContainText('Давайте решим завтра')
   await page.getByRole('button',{name:'Меню сайта'}).click()
-  await page.getByRole('link',{name:'Аудиоблокнот'}).click()
+  await page.getByRole('navigation',{name:'О сервисе'}).getByRole('link',{name:'Аудиоблокнот'}).click()
   await expect(page.getByRole('button',{name:'Выбрать аудиофайл'})).toBeInViewport()
   await expect(page.getByRole('navigation',{name:'О сервисе'})).toBeHidden()
 })

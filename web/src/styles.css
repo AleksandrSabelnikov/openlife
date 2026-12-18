@@ -286,7 +286,8 @@ h1, h2, h3, h4, p {
 }
 
 ::selection {
-    background: color-mix(in srgb, var(--accent) 35%, transparent);
+    background-color: #2463bd;
+    color: #fff;
 }
 
 .muted {

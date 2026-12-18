@@ -40,6 +40,22 @@ def test_spoken_assignment_requires_one_matching_participant_and_one_real_date()
     assert explicit_assignment("Анна не проверит договор до 31.02.2026", roster) == (None, None)
 
 
+def test_scheduled_meeting_is_a_decision_only_when_explicit():
+    rows = [
+        dict(text=t, sources=[str(i)], start=i)
+        for i, t in enumerate(
+            [
+                "Мы решили провести встречу в пятницу.",
+                "Мы решили провести встречу в среду?",
+                "Следующая встреча в пятницу в 10 часов.",
+            ]
+        )
+    ]
+    payload = {"items": [{"kind": "next_step", "id": i} for i in range(1, 4)]}
+    facts = parse_facts(meeting_summary.local_citations(payload, rows, "items"), rows)
+    assert [(kind, ref["start"]) for kind, _, ref in facts] == [("decision", 0), ("next_step", 2)]
+
+
 def test_long_turn_preserves_decision_across_window_boundary():
     decision = "Решили перенести запуск сайта на 20 марта."
     text = "Обсуждаем запуск. " * 27 + decision

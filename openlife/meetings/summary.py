@@ -209,6 +209,10 @@ def local_citations(payload, rows, key):
         if key == "items":
             if item.get("kind") == "skip" or not 8 <= len(quote) <= 350:
                 continue
+            # Scheduling can be both a next step and a decision. Prefer an explicit
+            # decision marker; parse_facts still checks questions and conditions.
+            if item.get("kind") == "next_step" and re.match(r"^(?:мы\s+)?решили\s+", quote, re.I):
+                item = {**item, "kind": "decision"}
             item = {**item, "text": quote}
         elif isinstance(item.get("text"), str):
             if re.match(r"^(привет|здравствуйте|hello|hi)\b", item["text"].strip(), re.I):

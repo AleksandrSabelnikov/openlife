@@ -1,7 +1,17 @@
-import {expect, test} from '@playwright/test'
+import {readFile} from 'node:fs/promises'
+import {expect, test, type Page} from '@playwright/test'
 
 const origin = process.env.OPENLIFE_E2E_URL ?? 'http://127.0.0.1:8080'
 test.use({launchOptions:{args:['--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream']},permissions:['microphone']})
+
+// Desktop permits blob playback and downloads, but blocks fetch(blob:) by CSP.
+async function downloadAudio(page:Page) {
+  const pending=page.waitForEvent('download')
+  await page.getByRole('link',{name:'Скачать аудиофайл'}).click()
+  const download=await pending
+  try { return await readFile(await download.path()) }
+  finally { await download.delete() }
+}
 
 test('Mini и кабинет управляют одной записью без повторного доступа к микрофону', async ({page})=>{
   await page.addInitScript(()=>{
@@ -91,11 +101,11 @@ test('при потере микрофона Mini останавливает т�
   await page.reload()
   await expect(page.locator('.rec-action')).toContainText('Запись прервалась')
   await expect(page.locator('audio[controls]')).toHaveAttribute('src',/^blob:/)
-  const duration=await page.locator('audio[controls]').evaluate(async (audio:HTMLAudioElement)=>{
+  const duration=await page.evaluate(async bytes=>{
     const ctx=new AudioContext()
-    try { return (await ctx.decodeAudioData(await (await fetch(audio.src)).arrayBuffer())).duration }
+    try { return (await ctx.decodeAudioData(new Uint8Array(bytes).buffer)).duration }
     finally { await ctx.close() }
-  })
+  },Array.from(await downloadAudio(page)))
   expect(duration).toBeGreaterThan(.5)
   await expect(page.locator('.recorder-state')).toContainText('КиБ')
   await expect(page.getByRole('link',{name:'Скачать аудиофайл'})).toBeVisible()
@@ -163,9 +173,9 @@ test('Desktop смешивает два источника в один черн�
   await expect(page.locator('html')).toHaveAttribute('data-commands','start stop start pause resume stop ')
   const audio=page.locator('audio[controls]')
   await expect(audio).toHaveAttribute('src',/^blob:/)
-  const levels=await audio.evaluate(async(el:HTMLAudioElement)=>{
+  const levels=await page.evaluate(async bytes=>{
     const ctx=new AudioContext({sampleRate:48000})
-    const file=await ctx.decodeAudioData(await (await fetch(el.src)).arrayBuffer())
+    const file=await ctx.decodeAudioData(new Uint8Array(bytes).buffer)
     const samples=file.getChannelData(0)
     await ctx.close()
     // Measure both tones in the encoded audio, not just at the mixer input.
@@ -181,7 +191,7 @@ test('Desktop смешивает два источника в один черн�
       }
       return peak
     })
-  })
+  },Array.from(await downloadAudio(page)))
   expect(levels[0]).toBeGreaterThan(.1)
   expect(levels[1]).toBeGreaterThan(.04)
   expect(levels[2]).toBeLessThan(.03)
@@ -313,10 +323,8 @@ test('после перезагрузки диктофон собирает 3600
   await page.reload()
   await expect(page.locator('.rec-action')).toContainText('Запись прервалась')
   await expect(page.getByRole('button',{name:/Контрольный момент/})).toBeVisible()
-  const bytes=await page.locator('audio[controls]').evaluate(async el=>{
-    const data=await (await fetch((el as HTMLAudioElement).src)).arrayBuffer()
-    return Array.from(new Uint32Array(data))
-  })
+  const data=await downloadAudio(page)
+  const bytes=Array.from(new Uint32Array(data.buffer,data.byteOffset,data.byteLength/4))
   expect(bytes).toEqual(Array.from({length:3600},(_,i)=>i))
   page.once('dialog',dialog=>dialog.accept())
   await page.getByRole('button',{name:'Удалить',exact:true}).click()

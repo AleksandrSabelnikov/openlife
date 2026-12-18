@@ -25,7 +25,7 @@ from .connections import directory, preparation
 from .extract import PROMISE_VERBS, promise_recipient, promise_text
 from .llm import ProviderError, authorization, endpoint
 from .meetings.models import Meeting
-from .memory_v2 import INJECTION, hybrid, search_terms, terms
+from .memory_v2 import INJECTION, case_variants, hybrid, search_terms, terms
 from .model_keys import ModelOwner
 from .models import (
     Bookmark,
@@ -241,7 +241,9 @@ def open_promises(
             Meeting.info["transcript_deleted"].astext.is_distinct_from("true"),
             Task.meeting_assignee_id.is_(None),
             seg.tsv.bool_op("@@")(
-                func.to_tsquery(literal_column("'simple'::regconfig"), " | ".join(PROMISE_VERBS))
+                func.to_tsquery(
+                    literal_column("'simple'::regconfig"), " | ".join(case_variants(PROMISE_VERBS))
+                )
             ),
             Task.status.is_(None) | Task.status.in_(("accepted", "in_progress", "suggested")),
         )

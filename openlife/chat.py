@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from . import free
 from .config import model_settings as settings
 from .db import engine
+from .extract import promise_text
 from .intelligence import NEGATION, opposition_key
 from .llm import ProviderError, Usage, completions
 from .memory_v2 import INJECTION, concepts, hybrid, period, terms
@@ -83,6 +84,13 @@ class ChatQuery(SearchQuery):
     )
     mode: Literal["llm", "extractive"] = "llm"
     model: str | None = Field(None, min_length=1, max_length=256)
+
+    def asks_for_promises(self):
+        return (
+            not self.connection
+            and not self.recording_id
+            and PROMISE_QUERY.fullmatch(self.search_text().strip()) is not None
+        )
 
     def search_text(self):
         return " ".join([self.query, *reversed(self.previous_questions)])
@@ -214,6 +222,44 @@ SPOKEN_DATE = re.compile(
     r"сентября|октября|ноября|декабря)\b(?:\s+\d{4}\b)?",
     re.I,
 )
+DEADLINE_QUERY = re.compile(r"\b(?:срок\w*|дедлайн\w*|дат[ауые]|когда|какого числа)\b", re.I)
+PROMISE_QUERY = re.compile(r"(?:что я (?:по)?обещал[а]?|мои обещания)[?!. ]*", re.I)
+
+
+def dated_sources(query, sources):
+    """Keep the original evidence for a named deadline, including later proposals."""
+    if not DEADLINE_QUERY.search(query):
+        return []
+    topic = [
+        word
+        for word in terms(DEADLINE_QUERY.sub("", RECENT_MEETINGS.sub("", query)))
+        if not word.startswith(
+            ("измен", "менял", "сравн", "како", "каки", "поменял", "теперь", "наш", "последн")
+        )
+    ]
+    if not topic:
+        return []
+
+    def matches(text):
+        tokens = terms(text)
+        return all(
+            relevant(word, text)
+            or any(
+                min(len(t), len(word)) == 4 and t[:4] == word[:4] and max(len(t), len(word)) <= 6
+                for t in tokens
+            )
+            for word in topic
+        )
+
+    selected = [
+        s
+        for s in sources
+        if any(
+            matches(part) and (SPOKEN_DATE.search(part) or not SPOKEN_DATE.search(s.quote))
+            for part in re.split(r"[,;.!?]\s+", s.quote)
+        )
+    ]
+    return selected if any(SPOKEN_DATE.search(s.quote) for s in selected) else []
 
 
 def decision_stage(text: str):
@@ -252,6 +298,8 @@ def deadline_summary(claims: list[Claim]) -> str | None:
         return None
     stage, date = events[-1]
     if claims[-1].stage == "proposal":
+        if len(events) >= 2 and stage == "move" and events[-2][1] != date:
+            return f"Срок перенесли с {events[-2][1]} на {date}. Позже прозвучало предложение, но его подтверждения не нашёл"
         return f"Ранее договорились на {date}. Позже прозвучало предложение, но его подтверждения не нашёл"
     if len(events) < 2 or len(events) != len(claims):
         return None
@@ -278,7 +326,7 @@ def comparison_note(claims: list[Claim], requested: int, question: str) -> str:
                 and bool(NEGATION.search(claim.text)) != bool(NEGATION.search(earlier.text))
             ):
                 return note + ". В репликах есть возможное противоречие — сверьте их с записью"
-    if re.search(r"\b(?:срок|дедлайн|дат[ауые]|когда)", question, re.I):
+    if DEADLINE_QUERY.search(question):
         summary = deadline_summary(claims)
         if summary:
             return summary if count == requested else f"{summary}. Источники: {count} из {requested} встреч"
@@ -317,6 +365,25 @@ def prepare(user: UUID, body: ChatQuery):
             scope = list(group["records"])
         count = meeting_count(body.query)
         query = body.search_text()
+        if body.asks_for_promises():
+            from .api_product import open_promises
+            from .memory_v2 import source as segment_source
+
+            items = open_promises(user, session, body.since, body.until, min(body.limit, 8))["items"]
+            segments = {
+                s.id: s
+                for s in session.scalars(
+                    select(TranscriptSegment).where(
+                        TranscriptSegment.user_id == user,
+                        TranscriptSegment.id.in_([item["segment_id"] for item in items]),
+                    )
+                )
+            }
+            return [
+                segment_source(segments[item["segment_id"]])
+                for item in items
+                if item["segment_id"] in segments
+            ]
         if count:
             recent = period(
                 select(Recording.id).where(Recording.user_id == user, Recording.status == "ready"),
@@ -506,7 +573,12 @@ async def run_chat(
         milestone("composing", len(sources))
     usage = None
     answer = None
-    if body.mode == "extractive":
+    dated = dated_sources(body.query, sources)
+    if dated:
+        claims = [Claim(text=s.quote, source=s, stage=decision_stage(s.quote)) for s in dated]
+    elif body.asks_for_promises():
+        claims = [Claim(text=text, source=s) for s in sources if (text := promise_text(s.quote))]
+    elif body.mode == "extractive":
         claims = [Claim(text=item.quote, source=item) for item in sources[:4]]
     else:
         parts = []
@@ -558,7 +630,18 @@ async def run_chat(
     current = await asyncio.to_thread(still_current, user, claims, for_llm=body.mode == "llm")
     if not current or len(current) != len(claims):
         answer = None
-    if current and (count := meeting_count(body.query)):
+    count = meeting_count(body.query)
+    if current and dated and not count:
+        current.sort(key=lambda c: (c.recorded_at, c.source.start))
+        answer = deadline_summary(current)
+        if not answer:
+            last = current[-1]
+            dates = SPOKEN_DATE.findall(last.text)
+            if last.stage in {"decision", "confirmation", "move"} and len(dates) == 1:
+                answer = f"Последний подтверждённый срок — {dates[0]}"
+            else:
+                answer = "По этим репликам не удалось подтвердить срок"
+    elif current and count:
         current.sort(key=lambda c: (c.recorded_at, c.source.start))
         for claim in current:
             # Check the whole original, even if a model selected only part of a question.

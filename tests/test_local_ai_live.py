@@ -74,3 +74,22 @@ def test_builtin_protocol_keeps_decision_and_assigns_only_confirmed_action():
             assert ref["text"] in texts[index] and ref["start"] == rows[index]["start"]
     (task,) = protocol_action_rows(vars(doc), [{"first": "Анна", "last": "Иванова"}])
     assert (task["assignee"], task["deadline"]) == ("Анна Иванова", "2026-12-25")
+
+
+def test_builtin_summary_tracks_final_decision_across_batches():
+    texts = [
+        "Обсуждаем запуск нового сайта.",
+        "Мы решили запустить сайт 15 марта.",
+        *[f"На странице {i} есть описание товара и фотографии." for i in range(1, 13)],
+        "Анна подготовит презентацию.",
+        *[f"В каталоге есть раздел номер {i} с новинками." for i in range(1, 12)],
+        "Мы решили перенести запуск сайта на 20 марта.",
+        "Предлагаю перенести запуск сайта на 25 марта.",
+    ]
+    rows = [dict(text=text, sources=[str(i)], start=10 * i) for i, text in enumerate(texts)]
+    doc = asyncio.run(build_protocol([rows], ["Краткое содержание", "Решения", "Поручения"]))
+    assert texts[14] in doc.fields["Поручения"]
+    assert texts[-2] in doc.fields["Решения"] and "25 марта" not in doc.fields["Решения"]
+    summary = doc.fields["Краткое содержание"]
+    assert "20 марта" in summary and "15 марта" not in summary and "25 марта" not in summary
+    assert doc.refs["Краткое содержание"][-1]["start"] == 260

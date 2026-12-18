@@ -40,6 +40,53 @@ def test_spoken_assignment_requires_one_matching_participant_and_one_real_date()
     assert explicit_assignment("Анна не проверит договор до 31.02.2026", roster) == (None, None)
 
 
+def test_long_turn_preserves_decision_across_window_boundary():
+    decision = "Решили перенести запуск сайта на 20 марта."
+    text = "Обсуждаем запуск. " * 27 + decision
+    chunks = transcript_chunks([dict(text=text, sources=["a"], start=80)])
+    parts = [row for batch in meeting_summary.local_chunks(chunks) for row in batch]
+    assert parts[-1] == dict(text=decision, sources=["a"], start=80)
+    assert "".join(row["text"] for batch in chunks for row in batch) == text
+
+
+def test_local_summary_falls_back_to_final_decision_if_model_drops_date(monkeypatch):
+    monkeypatch.setattr(
+        meeting_summary,
+        "settings",
+        lambda: SimpleNamespace(local_ai=True, llm_protocol_max_output_tokens=2048),
+    )
+    texts = [
+        "Обсуждаем запуск сайта.",
+        "Решили запустить сайт 15 марта.",
+        "Решили перенести запуск сайта на 20 марта.",
+    ]
+    rows = [dict(text=t, sources=[str(i)], start=10 * i) for i, t in enumerate(texts)]
+
+    async def completion(prompt, payload, *, output_budget):
+        if "sources" in payload:
+            data = {
+                "items": [
+                    {"id": 3, "kind": "decision"},
+                    {"id": 1, "kind": "topic"},
+                    {"id": 2, "kind": "decision"},
+                ]
+            }
+        else:
+            data = {
+                "sentences": [
+                    {"id": 1, "text": "Участники обсудили запуск сайта."},
+                    {"id": 2, "text": "Команда решила перенести запуск сайта."},
+                ]
+            }
+        yield SimpleNamespace(text=json.dumps(data))
+
+    monkeypatch.setattr(meeting_summary, "completions", completion)
+    doc = asyncio.run(build_protocol([rows], ["Краткое содержание", "Решения"]))
+    assert doc.fields["Краткое содержание"] == texts[0] + "\n" + texts[2]
+    assert [r["start"] for r in doc.refs["Краткое содержание"]] == [0, 20]
+    assert doc.fields["Решения"] == "\n".join(texts[1:])
+
+
 def test_local_protocol_binds_actions_to_original_audio_and_rejects_invented_dates(monkeypatch):
     monkeypatch.setattr(
         meeting_summary,

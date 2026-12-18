@@ -3,8 +3,14 @@ from types import SimpleNamespace
 from xml.etree import ElementTree
 from zipfile import ZipFile
 
-from openlife.meetings.domain import BUILTINS, attributed_protocol, generate
+from openlife.meetings.domain import BUILTINS, attributed_protocol, generate, observations
 from openlife.meetings.export import docx
+
+
+def test_decision_not_to_move_launch_is_distinct_from_no_decision():
+    text = "Мы не решили дату. Решили не переносить запуск. Мы решили увеличить бюджет?"
+    evidence = observations([dict(text=text, sources=["s"], start=2, speaker=None)])
+    assert [r["text"] for r in evidence if r["kind"] == "decision"] == ["Решили не переносить запуск."]
 
 
 def test_local_highlights_keep_evidence_without_promoting_questions_to_decisions():

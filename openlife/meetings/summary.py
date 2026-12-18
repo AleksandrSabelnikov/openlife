@@ -4,7 +4,7 @@ import re
 from dataclasses import dataclass
 
 from ..config import model_settings as settings
-from ..extract import ASSIGNMENT_VERB, SENTENCE_BOUNDARY, promise_text
+from ..extract import ASSIGNMENT_VERB, SENTENCE_BOUNDARY, TENTATIVE, promise_text, unconfirmed_action
 from ..llm import ProviderError, completions
 
 SUMMARY_FIELD = "Краткое содержание"
@@ -129,12 +129,15 @@ def parse_facts(payload, rows):
             raise ValueError("invalid fact or citation")
         row = rows[index - 1]
         quote = quote.strip()
-        if kind == "decision" and (
-            not DECISION.search(quote) or UNCERTAIN.search(row["text"]) or row["text"].rstrip().endswith("?")
-        ):
-            continue
-        if kind == "action" and (UNCERTAIN.search(row["text"]) or row["text"].rstrip().endswith("?")):
-            continue
+        if kind in {"decision", "action", "commitment"}:
+            # A selected substring can omit a condition, cancellation or question mark.
+            context = [s for s in SENTENCE_BOUNDARY.split(row["text"]) if quote in s] or [row["text"]]
+            if any(UNCERTAIN.search(s) or TENTATIVE.search(s) for s in context):
+                continue
+            if kind == "decision" and not DECISION.search(quote):
+                continue
+            if kind != "decision" and any(unconfirmed_action(s) for s in context):
+                continue
         # A citation proves what was said, not the model's paraphrase. Keep consequential
         # statements verbatim rather than adding an invented date, owner or commitment.
         statement = (

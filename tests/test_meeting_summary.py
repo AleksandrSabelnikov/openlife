@@ -12,6 +12,24 @@ from openlife.meetings.export import render
 from openlife.meetings.summary import build_protocol, parse_facts, parse_summary, transcript_chunks
 
 
+@pytest.mark.parametrize("kind", ["action", "commitment"])
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "Если согласуют бюджет, Анна подготовит презентацию.",
+        "Анна подготовит презентацию?",
+        "Задача: Анна подготовит презентацию — отменена.",
+    ],
+)
+def test_shortened_quote_does_not_hide_unconfirmed_action(kind, sentence):
+    quote = "Анна подготовит презентацию"
+    payload = {"items": [dict(kind=kind, text=quote, id=1, quote=quote)]}
+    row = dict(text=sentence, sources=["s"], start=2)
+    assert not parse_facts(payload, [row])
+    row["text"] = quote + ". Кто проверит документы?"
+    assert parse_facts(payload, [row])[0][1] == quote
+
+
 def test_spoken_assignment_requires_one_matching_participant_and_one_real_date():
     roster = [{"first": "Анна", "last": "Иванова"}]
     quote = "Анна подготовит презентацию до 25.12.2026."

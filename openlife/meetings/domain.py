@@ -10,7 +10,7 @@ from fastapi import HTTPException
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
-from ..extract import ASSIGNMENT_VERB, SENTENCE_BOUNDARY
+from ..extract import ASSIGNMENT_VERB, SENTENCE_BOUNDARY, TENTATIVE, unconfirmed_action
 from ..intelligence import analyze, fingerprint
 from ..models import Task, TranscriptSegment
 from ..models_v2 import SpeakerTurn
@@ -379,14 +379,15 @@ def observations(rows):
             if ob.kind in ("topic", "project"):
                 continue
             kind = ob.kind
+            if kind in ("task", "commitment") and unconfirmed_action(ob.value):
+                kind = "discussion"
             if kind in ("decision", "agreement") and (
-                ob.polarity == "negated"
-                or ob.value.rstrip().endswith("?")
-                or re.search(
-                    r"\b(?:если|может|предлагаю|предложили|возможно|if|might|propose|proposed)\b",
-                    ob.value,
-                    re.I,
+                (
+                    ob.polarity == "negated"
+                    and not re.match(r"^(?:мы )?(?:решили|договорились) не \w+", ob.value, re.I)
                 )
+                or TENTATIVE.search(ob.value)
+                or re.search(r"\bможет\b", ob.value, re.I)
             ):
                 kind = "discussion"
             out.append(

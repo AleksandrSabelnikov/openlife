@@ -12,6 +12,14 @@ from openlife.extract import extract, promise_recipient
 from openlife.models_gateway import vectors
 
 
+def test_cancelled_and_conditional_actions_are_not_tasks():
+    assert extract("Задача: отправить отчёт отменена.").task is None
+    assert extract("Надо отправить отчёт?").task is None
+    assert extract("Я подготовлю план, если будет время.").task is None
+    assert extract("Надо согласовать договор? Задача: отменить встречу.").task == "отменить встречу"
+    assert extract("Задача: отправить отчёт до 25.12.2026.").task == "отправить отчёт до 25.12.2026"
+
+
 def test_promise_recipient_requires_explicit_delivery():
     roster = [{"first": "Анна"}, {"first": "Иван"}]
     assert promise_recipient("Я отправлю Анне макет", roster) == "Анне"

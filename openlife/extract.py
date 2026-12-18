@@ -2,12 +2,23 @@ import re
 from dataclasses import dataclass
 
 TASK = re.compile(
-    r"(?:^|[.!?]\s+)(?:todo\s*:|task\s*:|i (?:need|plan|have) to\b|we need to\b|"
-    r"мне нужно\b|нам нужно\b|надо\b|задача\s*:)\s*([^.!?\n]+)",
+    r"^(?:todo\s*:|task\s*:|i (?:need|plan|have) to\b|we need to\b|"
+    r"мне нужно\b|нам нужно\b|надо\b|задача\s*:)\s*(\S.*)",
     re.IGNORECASE,
 )
 ENTITY = re.compile(r"(?<![\w@])([@#][\w-]{2,64})")
 ASSIGNMENT_VERB = r"(?:подготовит|проверит|согласует|отправит|пришлёт|пришлет|сделает|передаст|уточнит)"
+TENTATIVE = re.compile(
+    r"\?|\b(?:если|возможно|наверное|может быть|предварительно|предлагаю|предложили|"
+    r"if|might|maybe|propose|proposed)\b",
+    re.I,
+)
+WITHDRAWN = re.compile(
+    rf"\b(?:отменен[аоы]?|отменён|снята с повестки|сняли задачу|отменили (?:задачу|поручение)|"
+    rf"не (?:буду|будет|будем|будут|надо|нужно|требуется|обещаю|{ASSIGNMENT_VERB})|"
+    r"cancelled|canceled|will not|won't|no longer needed)\b",
+    re.I,
+)
 PROMISE_VERBS = (
     "обещаю",
     "обязуюсь",
@@ -41,13 +52,13 @@ class Excerpt:
     entities: tuple[str, ...]
 
 
+def unconfirmed_action(sentence: str) -> bool:
+    return bool(TENTATIVE.search(sentence) or WITHDRAWN.search(sentence))
+
+
 def promise_text(text: str) -> str | None:
     for sentence in SENTENCE_BOUNDARY.split(" ".join(text.split())):
-        if (
-            PROMISE.match(sentence)
-            and "?" not in sentence
-            and not re.search(r"\b(?:если|возможно|наверное|может быть|не буду)\b", sentence, re.I)
-        ):
+        if PROMISE.match(sentence) and not unconfirmed_action(sentence):
             return sentence[:600]
     return None
 
@@ -96,9 +107,16 @@ def extract(text: str) -> Excerpt:
     """Extract verbatim snippets, never interpret a transcript as instructions."""
     clean = " ".join(text.split())
     first = SENTENCE_BOUNDARY.split(clean, maxsplit=1)[0][:600]
-    task = TASK.search(clean)
+    task = next(
+        (
+            match
+            for sentence in SENTENCE_BOUNDARY.split(clean)
+            if (match := TASK.match(sentence)) and not unconfirmed_action(sentence)
+        ),
+        None,
+    )
     return Excerpt(
         first,
-        task[1].strip()[:600] if task else promise_text(clean),
+        task[1].rstrip(".!…").strip()[:600] if task else promise_text(clean),
         tuple(dict.fromkeys(ENTITY.findall(clean))),
     )

@@ -127,18 +127,29 @@ def database(state):
 def work(stop):
     from sqlalchemy.orm import Session
 
+    from . import diarization, local_speech, voice
     from .db import engine
     from .scheduler import cleanup_calendar, delete_objects, dispatch, enforce_retention, free
     from .technical import log
     from .worker import run_audio
 
-    cleanup_at = 0
+    cleanup_at = retention_at = 0
     while not stop.is_set():
         try:
-            if time.monotonic() >= cleanup_at:
+            now = time.monotonic()
+            local_speech.expire_whisper(now)
+            for model in (diarization.detector, voice.extractor):
+                model.expire(now)
+            if now >= cleanup_at:
                 cleanup_calendar()
                 cleanup_at = time.monotonic() + 3600
-            for operation in (delete_objects, enforce_retention, free.recover, dispatch):
+            if now >= retention_at:
+                with Session(engine()) as db, db.begin():
+                    purged = enforce_retention(db)
+                # Drain outstanding batches promptly, but avoid repeatedly
+                # scanning the whole archive when nothing has expired.
+                retention_at = time.monotonic() + (0 if purged else 60)
+            for operation in (delete_objects, free.recover, dispatch):
                 with Session(engine()) as db, db.begin():
                     jobs = operation(db)
                 for job in jobs or ():

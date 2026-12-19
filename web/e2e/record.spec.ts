@@ -102,6 +102,74 @@ test('Mini и кабинет управляют одной записью без
   await expect(page.locator('html')).toHaveAttribute('data-captures','1')
 })
 
+test('Mini показывает личный план и продолжает только выбранный диалог',async({page})=>{
+  await page.addInitScript(()=>{
+    localStorage.setItem('openlife.session',JSON.stringify({token:'fixture'}))
+    Object.assign(window,{__OPENLIFE_DESKTOP__:true,__TAURI_INTERNALS__:{invoke:async()=>{}}})
+  })
+  const bodies:Record<string,unknown>[]=[]
+  let historyRequests=0
+  await page.route('**/api/**',route=>{
+    const req=route.request()
+    const path=new URL(req.url()).pathname
+    if(path.endsWith('/chat/history')){
+      historyRequests++
+      return route.fulfill({json:['Когда сдаём макет?','Где встречаемся?'].map((question,i)=>({
+        id:`entry-${i}`,thread_id:`thread-${i}`,created_at:'2026-03-15T12:00:00Z',question,kind:'grounded',
+        context:{connection:`project-${i}`},claims:[{text:i?'В офисе':'В пятницу',source:{segment_id:'s1',recording_id:'one',start:42}}],
+      }))})
+    }
+    if(path.endsWith('/chat')) bodies.push(req.postDataJSON())
+    const json=path.endsWith('/settings/profile')?{id:'00000000-0000-4000-8000-000000000001',onboarding:4,name:'Анна Иванова'}:
+      path.endsWith('/settings/privacy')?{accepted:true}:
+      path.endsWith('/chat/config')?{models:[],allowed:false}:
+      path.endsWith('/briefing/today')?{today:'2026-03-15',appointments:[],pending:[],reminders:[
+        {id:'task',description:'Согласовать макет',recording_id:'one',start:42,deadline:'2026-03-15'}]}:
+      path.endsWith('/memory/commitments')?{items:[]}:
+      path.endsWith('/chat')?{kind:'insufficient',claims:[]}:[]
+    return route.fulfill({json})
+  })
+  await page.goto(origin+'/app/record')
+  const button=(name:string)=>page.getByRole('button',{name,exact:true})
+  await button('Mini OpenLife').click()
+  await page.setViewportSize({width:360,height:520})
+  await button('Спросить OpenLife').click()
+  const chat=page.locator('.mini-assistant')
+  const field=chat.getByRole('textbox')
+  await expect(chat.locator('h1')).toHaveText(/, Анна$/)
+  await expect(button('Мои обещания')).toBeInViewport({ratio:1})
+  const screenshot=process.env.OPENLIFE_PERSONAL_SCREENSHOT
+  if(screenshot)await page.screenshot({path:`${screenshot}.png`,animations:'disabled'})
+  await button('План на сегодня').click()
+  await expect(chat.getByRole('link',{name:/Согласовать макет/})).toHaveAttribute('href','/app/conversations/one?tab=transcript&t=42')
+  if(screenshot)await page.screenshot({path:`${screenshot}-plan.png`,animations:'disabled'})
+  await button('Новый чат').click()
+  await button('Мои обещания').click()
+  await expect(chat.getByRole('log')).toContainText('не нашёл открытых обещаний')
+  expect(bodies).toHaveLength(0)
+  expect(historyRequests).toBe(0)
+  await button('История').click()
+  await expect(chat.getByRole('dialog')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(chat.getByRole('dialog')).toHaveCount(0)
+  await button('История').click()
+  await chat.locator('summary').filter({hasText:'Когда сдаём макет?'}).click()
+  await button('Продолжить диалог').click()
+  await expect(chat.getByRole('log')).toContainText('В пятницу')
+  await expect(chat.getByRole('log')).not.toContainText('В офисе')
+  await field.fill('А кто отвечает?')
+  await field.press('Enter')
+  await expect.poll(()=>bodies.length).toBe(1)
+  expect(bodies[0]).toMatchObject({connection:'project-0',thread_id:'thread-0',previous_questions:['Когда сдаём макет?']})
+  await button('Новый чат').click()
+  await field.fill('А кто отвечает?')
+  await field.press('Enter')
+  await expect.poll(()=>bodies.length).toBe(2)
+  expect(bodies[1].thread_id).not.toBe('thread-0')
+  expect(bodies[1].connection).toBeUndefined()
+  expect(bodies[1].previous_questions).toBeUndefined()
+})
+
 test('Mini разделяет диктовку и голосовой диалог и отключает микрофон при выходе',async({page})=>{
   await page.addInitScript(()=>{
     localStorage.setItem('openlife.session',JSON.stringify({token:'fixture'}))

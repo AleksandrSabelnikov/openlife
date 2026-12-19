@@ -1,5 +1,6 @@
 import {memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode} from 'react'
-import {ArrowUp, AudioLines, Check, ChevronDown, Square} from 'lucide-react'
+import {ArrowUp, AudioLines, CalendarDays, Check, ChevronDown, ListChecks, Square} from 'lucide-react'
+import {greeting} from './Briefing'
 import {chatEvents, fmtClock, v2, type Conversation, type Source} from '../../api'
 import {promisesOverview} from './commitments'
 import {asksForPlan,todayPlan} from './todayPlan'
@@ -191,8 +192,8 @@ async function overview(token:string, question:string, period:string, signal:Abo
     return {message:summary,links}
 }
 
-export default function AskPage({token,draft,miniBack,voiceEnabled}: {
-    token:string; draft:string; miniBack?:ReactNode; voiceEnabled:boolean
+export default function AskPage({token,draft,name,miniBack,voiceEnabled}: {
+    token:string; draft:string; name?:string|null; miniBack?:ReactNode; voiceEnabled:boolean
 }) {
     const params = new URLSearchParams(miniBack ? '' : location.search)
     const raw = params.get('date') ?? ''
@@ -240,7 +241,7 @@ export default function AskPage({token,draft,miniBack,voiceEnabled}: {
     useLayoutEffect(() => {
         const el = thread.current
         if (el && turns.length) el.scrollTop = (el.lastElementChild as HTMLElement).offsetTop
-    }, [turns.length])
+    }, [turns.length,chatId])
     useEffect(() => {
         const c = new AbortController()
         void v2<ChatConfig>(token,'/chat/config',{signal:c.signal})
@@ -351,6 +352,7 @@ export default function AskPage({token,draft,miniBack,voiceEnabled}: {
     }
 
     const mini=!!miniBack
+    const welcome=mini && name?.trim() ? greeting(new Date().getHours(),name) : 'Что хотите вспомнить?'
     return <section className="ask-page" aria-label="Спросить OpenLife" data-speaking={mini && handsFree}>
         <div className="ask-head">
             {miniBack}
@@ -358,15 +360,18 @@ export default function AskPage({token,draft,miniBack,voiceEnabled}: {
             {voice && <HandsFree mini={mini} token={token} disabled={busy||manual||!!query.trim()} model={model} ask={ask}
                 onActive={value=>{setHandsFree(value);setOpen(false)}} cancel={()=>request.current?.abort()}/>}
             {(connection || saved?.recording_id) && <small>Выбранные разговоры</small>}
-            {!miniBack && <ChatHistory token={token} busy={busy||dictating} onResume={resume} onSelect={text => {setQuery(text); field.current?.focus()}}/>}
+            <ChatHistory mini={mini} token={token} busy={busy||dictating} onResume={resume} onSelect={text => {setQuery(text); field.current?.focus()}}/>
         </div>
         <div className="ask-thread" ref={thread} role="log" aria-label="Диалог">
             {!turns.length && <div className="ask-start">
                 <Wave playing={handsFree}/>
-                <h1>{mini && handsFree?'Задайте вопрос вслух':'Что хотите вспомнить?'}</h1>
+                <h1>{mini && handsFree?'Задайте вопрос вслух':welcome}</h1>
                 <p>{mini && handsFree?'Сделайте паузу в конце вопроса, чтобы я мог ответить':'Поиск по репликам, которые вы подтвердили для памяти'}</p>
-                <div className="ask-examples">{(miniBack ? ['Что у меня нового?', 'Что я обещал на этой неделе?'] : connection ? ['О чём договорились?', 'Что перенесли?', 'Какие сроки обсуждали?'] : examples).map(text =>
-                    <button key={text} disabled={dictating} onClick={() => {setQuery(text); field.current?.focus()}}>{text}</button>)}</div>
+                {mini ? <div className="ask-examples mini-shortcuts">
+                    <button disabled={dictating||!!query.trim()} onClick={()=>void ask('Что у меня сегодня?')}><CalendarDays size={16}/>План на сегодня</button>
+                    <button disabled={dictating||!!query.trim()} onClick={()=>void ask('Мои обещания')}><ListChecks size={16}/>Мои обещания</button>
+                </div> : <div className="ask-examples">{(connection ? ['О чём договорились?', 'Что перенесли?', 'Какие сроки обсуждали?'] : examples).map(text =>
+                    <button key={text} disabled={dictating} onClick={() => {setQuery(text); field.current?.focus()}}>{text}</button>)}</div>}
             </div>}
             {turns.map((turn,i) => <div key={`${chatId}-${i}`} className="ask-turn">
                 <div className="ask-user" title={turn.period}>{turn.question}</div>

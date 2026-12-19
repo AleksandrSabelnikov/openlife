@@ -10,7 +10,7 @@ import {desktopMode} from './bridge'
 import {SystemAudio} from './SystemAudio'
 import './mini.css'
 
-export default function Mini({token,expand}:{token:string;expand:()=>Promise<boolean>}) {
+export default function Mini({token,name,expand}:{token:string;name?:string|null;expand:()=>Promise<boolean>}) {
     const [snap,setSnap] = useState(recorder.snapshot)
     const [permitted,setPermitted] = useState(false)
     const [starting,setStarting] = useState(false)
@@ -41,9 +41,12 @@ export default function Mini({token,expand}:{token:string;expand:()=>Promise<boo
     },[state])
     useEffect(()=>{
         if (chat==='open') assistant.current?.querySelector('textarea')?.focus()
-        if (chat==='hidden') trigger.current?.focus({preventScroll:true})
+        if (chat==='hidden') {
+            assistant.current?.querySelector<HTMLDialogElement>('dialog[open]')?.close()
+            trigger.current?.focus({preventScroll:true})
+        }
         const escape=(event:KeyboardEvent)=>{
-            if (event.key!=='Escape' || event.defaultPrevented || event.isComposing) return
+            if (event.key!=='Escape' || event.defaultPrevented || event.isComposing || assistant.current?.querySelector('dialog[open]')) return
             if (chat==='open') setChat('hidden')
             else void desktopMode('hide')
         }
@@ -126,7 +129,7 @@ export default function Mini({token,expand}:{token:string;expand:()=>Promise<boo
             event.stopPropagation()
             void open(href)
         }}>
-        <AskPage token={token} draft="" voiceEnabled={chat==='open' && idle && !starting} miniBack={
+        <AskPage token={token} draft="" name={name} voiceEnabled={chat==='open' && idle && !starting} miniBack={
             <button className="mini-back" onClick={()=>setChat('hidden')} aria-label="К диктофону">
                 <ArrowLeft size={16}/>{live ? <>{state==='paused'?<Pause size={14}/>:<AudioLines size={16}/>}{clock}</> : 'Диктофон'}
             </button>

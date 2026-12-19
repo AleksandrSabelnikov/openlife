@@ -34,7 +34,7 @@ jobs:
       - name: Verify Apple Silicon target
         if: runner.os == 'macOS'
         run: test "$(uname -m)" = arm64
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v7
         with:
           version: "0.11.5"
       - uses: actions/setup-node@v4

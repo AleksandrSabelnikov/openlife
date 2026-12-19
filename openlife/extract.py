@@ -58,8 +58,19 @@ def unconfirmed_action(sentence: str) -> bool:
 
 def promise_text(text: str) -> str | None:
     for sentence in SENTENCE_BOUNDARY.split(" ".join(text.split())):
-        if PROMISE.match(sentence) and not unconfirmed_action(sentence):
+        if unconfirmed_action(sentence):
+            continue
+        if PROMISE.match(sentence):
             return sentence[:600]
+        # Whisper can join a decision and a first-person promise with a comma.
+        # Keep the whole sentence for uncertainty checks, not just the suffix.
+        if re.search(
+            r"\b(?:что|сказал[аи]?|ответил[аи]?|цитирую|будто|чтобы|пока|когда|бы)\b|[«»\"]", sentence, re.I
+        ):
+            continue
+        for clause in re.split(r"[,;]\s+(?=я\s)", sentence, flags=re.I)[1:]:
+            if PROMISE.match(clause):
+                return clause[:600]
     return None
 
 

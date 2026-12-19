@@ -22,10 +22,11 @@ from .api_activity import owned_activity
 from .auth import DB, Owner
 from .config import model_settings as settings
 from .connections import directory, preparation
+from .day_points import distinct_points, local_points, visible_recordings
 from .extract import PROMISE_VERBS, promise_recipient, promise_text
 from .llm import ProviderError, authorization, endpoint
 from .meetings.models import Meeting
-from .memory_v2 import INJECTION, case_variants, hybrid, search_terms, terms
+from .memory_v2 import INJECTION, case_variants, current_excerpt, hybrid, search_terms, terms
 from .model_keys import ModelOwner
 from .models import (
     Bookmark,
@@ -156,8 +157,13 @@ def day_highlights(session, user, ids, *, digest=False):
         rows = (
             select(model, seg)
             .join(seg, seg.id == model.segment_id)
+            .join(Recording, Recording.id == seg.recording_id)
+            .outerjoin(Meeting, (Meeting.recording_id == seg.recording_id) & (Meeting.user_id == user))
+            .where(Recording.user_id == user, Recording.status == "ready")
             .where(model.user_id == user, seg.user_id == user, seg.recording_id.in_(ids))
         )
+        edits = Meeting.edits[func.concat("s:", seg.id)]
+        rows = rows.where(edits.is_(None) | (edits[0]["text"].astext == seg.text))
         if model is Insight:
             decisions = Insight.kind.in_(("decision", "agreement")) & (Insight.polarity == "stated")
             rows = rows.where(decisions | (Insight.kind == "open_question") if digest else decisions)
@@ -177,7 +183,7 @@ def day_highlights(session, user, ids, *, digest=False):
             .label("rank"),
         ).subquery()
         query = select(ranked).order_by(ranked.c.rank, ranked.c.recording_id)
-        query = query.limit(101) if digest else query.where(ranked.c.rank <= 3)
+        query = query.limit(501) if digest else query.where(ranked.c.rank <= 3)
         for row in session.execute(query).mappings():
             item = {key: value for key, value in row.items() if key != "rank"}
             item["kind"] = "question" if row["status"] == "open_question" else kind
@@ -315,9 +321,7 @@ def day(
     plan: bool = False,
 ):
     start, stop = period_bounds(date_value, tz, period)
-    stmt = select(Recording).where(
-        Recording.user_id == user, Recording.recorded_at >= start, Recording.recorded_at < stop
-    )
+    stmt = visible_recordings(user, start, stop)
     records = session.scalars(stmt.order_by(Recording.recorded_at.desc(), Recording.id)).all()
     ids = [r.id for r in records]
     audio_seconds = sum(r.duration_seconds or 0 for r in records)
@@ -366,11 +370,14 @@ def day(
         if ids
         else {}
     )
+    summary = day_digest(session, user, ids, period) if digest else {}
+    if digest and not summary["truncated"]:
+        task_counts = Counter(p["status"] for p in summary["digest"] if p["kind"] == "task")
     return {
         "date": date_value.isoformat(),
         "timezone": tz,
         **({"plan": commitments(user, session, until=stop, limit=5)} if plan else {}),
-        **(day_digest(session, user, ids) if digest else {}),
+        **summary,
         **(recurring_themes(session, user, ids) if digest and period != "day" else {}),
         **({"highlights": day_highlights(session, user, ids) if ids else []} if highlights else {}),
         "stats": {
@@ -395,10 +402,16 @@ def day(
     }
 
 
-def day_digest(session, user, ids):
+def day_digest(session, user, ids, period="day"):
     from .chat import allowed
 
     points = day_highlights(session, user, ids, digest=True) if ids else []
+    truncated = any(n >= 501 for n in Counter(p["kind"] == "task" for p in points).values())
+    if ids and period == "day" and can_process(session, user):
+        extra, partial = local_points(session, user, ids)
+        points.extend(extra)
+        truncated |= partial
+    points = distinct_points(points)
     counts = Counter()
     items = []
     for point in points:
@@ -408,8 +421,10 @@ def day_digest(session, user, ids):
             items.append(point)
     return {
         "digest": items,
-        "truncated": len(points) > len(items),
-        "ai_allowed": settings().llm_mode != "off" and allowed(session, user),
+        "truncated": truncated or len(points) > len(items),
+        "ai_allowed": settings().llm_mode != "off"
+        and allowed(session, user)
+        and any(not p.get("local_only") for p in items),
     }
 
 
@@ -429,15 +444,11 @@ async def day_focus(
 
     def snapshot():
         with Session(engine()) as session:
-            ids = session.scalars(
-                select(Recording.id).where(
-                    Recording.user_id == user, Recording.recorded_at >= start, Recording.recorded_at < stop
-                )
-            ).all()
-            data = day_digest(session, user, ids)
+            ids = session.scalars(visible_recordings(user, start, stop).with_only_columns(Recording.id)).all()
+            data = day_digest(session, user, ids, period)
             if not data["ai_allowed"]:
                 raise HTTPException(403, "ai_not_allowed")
-            return data["digest"]
+            return [p for p in data["digest"] if not p.get("local_only")]
 
     points = await asyncio.to_thread(snapshot)
     selected = await select_focus(user, points)
@@ -482,38 +493,19 @@ def briefing(user: Owner, session: DB, tz: str = "UTC"):
     tomorrow = today + timedelta(days=1)
     day = today - timedelta(days=1) if local.hour < 12 else today
     start, stop = tz_bounds(day, tz)
-    scope = (
-        Recording.user_id == user,
-        Recording.status == "ready",
-        Recording.recorded_at >= start,
-        Recording.recorded_at < min(stop, local),
-    )
-    count = session.scalar(select(func.count()).select_from(Recording).where(*scope))
-    decisions = session.scalar(
-        select(func.count())
-        .select_from(Insight)
-        .join(TranscriptSegment, TranscriptSegment.id == Insight.segment_id)
-        .join(Recording, Recording.id == TranscriptSegment.recording_id)
-        .where(
-            *scope,
-            TranscriptSegment.user_id == user,
-            Insight.user_id == user,
-            Insight.kind.in_(("decision", "agreement")),
-            Insight.polarity == "stated",
-        )
-    )
+    ids = session.scalars(
+        visible_recordings(user, start, min(stop, local))
+        .where(Recording.status == "ready")
+        .with_only_columns(Recording.id)
+    ).all()
+    points = day_digest(session, user, ids)["digest"] if ids else []
     rows = priority_tasks(session, user, today)
     sunday = today - timedelta(days=today.weekday() + 1)
     week_start, week_stop = period_bounds(sunday, tz, "week")
     weekly = session.scalar(
-        select(func.count())
-        .select_from(Recording)
-        .where(
-            Recording.user_id == user,
-            Recording.status == "ready",
-            Recording.recorded_at >= week_start,
-            Recording.recorded_at < week_stop,
-        )
+        visible_recordings(user, week_start, week_stop)
+        .where(Recording.status == "ready")
+        .with_only_columns(func.count())
     )
     pending = commitments(user, session, until=local - timedelta(days=3), limit=3)["items"]
     personal = notes(session, user, active=True) if can_process(session, user) else []
@@ -526,8 +518,8 @@ def briefing(user: Owner, session: DB, tz: str = "UTC"):
         "tomorrow": tomorrow,
         "day": day,
         "hour": local.hour,
-        "conversations": count,
-        "decisions": decisions,
+        "conversations": len(ids),
+        "decisions": sum(p["kind"] == "decision" for p in points),
         "reminders": [dict(row) for row in rows[:3]],
         "more": len(rows) > 3,
     }
@@ -1052,6 +1044,7 @@ def chat_history(user: Owner, session: DB, limit: int = Query(50, ge=1, le=200))
                 Memory.user_id == user,
                 Memory.evidence == "asr_excerpt",
                 TranscriptSegment.id.in_(ids),
+                current_excerpt(user),
             )
         )
     }

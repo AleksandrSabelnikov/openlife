@@ -8,6 +8,7 @@ import {createVoiceWave,type VoiceWave} from '../../motion/voice-wave'
 import {ProcessingPrefs} from '../meetings/ProcessingPrefs'
 import {desktopMode} from './bridge'
 import {SystemAudio} from './SystemAudio'
+import {LockButton} from './Lock'
 import './mini.css'
 
 export default function Mini({token,name,expand}:{token:string;name?:string|null;expand:()=>Promise<boolean>}) {
@@ -94,6 +95,7 @@ export default function Mini({token,name,expand}:{token:string;name?:string|null
         <header><svg width="26" height="24" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" aria-hidden="true">
             {[3,11,18,7,13,3].map((h,i)=><line key={i} x1={2+i*4} x2={2+i*4} y1={12-h/2} y2={12+h/2}/>)}
         </svg><strong>OpenLife</strong>
+            <LockButton/>
             <button aria-label="Настройки" onClick={()=>void open('/app/settings')}><Settings2 size={17}/></button>
             <button aria-label="Скрыть Mini" onClick={()=>void desktopMode('hide')}><Minus size={18}/></button>
         </header>

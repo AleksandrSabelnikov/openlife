@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 
 import pgserver
@@ -57,9 +58,76 @@ def model_files(archive, dest):
         raise ValueError("Missing Whisper weights")
 
 
+def windows_read_access(stage):
+    # PostgreSQL drops administrator privileges when starting on hosted Windows runners.
+    run(
+        "icacls",
+        stage,
+        "/grant",
+        f"{os.environ['USERNAME']}:(OI)(CI)RX",
+        "/T",
+        "/Q",
+        stdout=subprocess.DEVNULL,
+    )
+
+
+@contextmanager
+def previous_server(work):
+    """Unpack the pinned stable installer on disposable hosted runners only."""
+    assets = {
+        "darwin": (
+            "OpenLife-macOS-arm64.dmg",
+            "59cc0f16726678fff14d8987d28ef2c3f5e9b810c83d4a1c978b9c91c8bbedf9",
+        ),
+        "win32": (
+            "OpenLife-Windows-x64.exe",
+            "7d6169b2b9ad0e516f081feb6a8fe9b7c1eaceb1f70110b2f85124a4ffbee125",
+        ),
+        "linux": (
+            "OpenLife-Linux-x64.AppImage",
+            "5adde9a283ea6bc312c9832b153e9f505bfe8a784bdf4f05ed71c3b16c09abf5",
+        ),
+    }
+    name, checksum = assets[sys.platform]
+    installer = work.resolve() / name
+    fetch(installer, f"https://github.com/NESHTAT/openlife/releases/download/v0.6.0/{name}", checksum)
+    if sys.platform == "darwin":
+        mount = work.resolve() / "previous"
+        run("hdiutil", "attach", "-readonly", "-nobrowse", "-mountpoint", mount, installer)
+        try:
+            yield mount / "OpenLife.app/Contents/MacOS/server/OpenLife"
+        finally:
+            run("hdiutil", "detach", mount)
+    elif os.name == "nt":
+        programs = Path(os.environ["LOCALAPPDATA"]) / "Programs"
+        with tempfile.TemporaryDirectory(dir=programs) as dest:
+            stage = Path(dest) / "OpenLife"
+            run(installer, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", f"/DIR={stage}", timeout=180)
+            windows_read_access(stage)
+            yield stage / "server/OpenLife.exe"
+    else:
+        installer.chmod(0o700)
+        run(installer, "--appimage-extract", cwd=work, stdout=subprocess.DEVNULL)
+        yield work.resolve() / "squashfs-root/server/OpenLife"
+
+
 def package(work, folder, out, speech):
     def smoke(binary):
         run(sys.executable, "scripts/smoke_native.py", "--binary", binary, *speech, timeout=240)
+        if os.getenv("OPENLIFE_CHECK_UPGRADE_060") == "1":
+            if os.getenv("RUNNER_ENVIRONMENT") != "github-hosted":
+                raise RuntimeError("Installer upgrade test requires a disposable GitHub-hosted runner")
+            with previous_server(work) as old:
+                run(
+                    sys.executable,
+                    "scripts/smoke_native.py",
+                    "--binary",
+                    binary,
+                    "--previous-binary",
+                    old,
+                    *speech,
+                    timeout=300,
+                )
 
     ext = ".exe" if os.name == "nt" else ""
     launcher = SHELL / "target/release" / f"openlife-desktop{ext}"
@@ -71,6 +139,15 @@ def package(work, folder, out, speech):
         (app / "Resources").mkdir()
         shutil.copy(SHELL / "icons/icon.icns", app / "Resources")
         shutil.copy(launcher, app / "MacOS/OpenLife")
+        run(
+            "swiftc",
+            "-O",
+            "-target",
+            "arm64-apple-macos13.0",
+            "desktop/OpenLifeLock.swift",
+            "-o",
+            app / "MacOS/OpenLifeLock",
+        )
         run(
             "swiftc",
             "-O",
@@ -120,15 +197,7 @@ def package(work, folder, out, speech):
         with tempfile.TemporaryDirectory(dir=programs) as installed:
             stage = Path(installed) / "OpenLife"
             shutil.copytree(folder, stage)
-            run(
-                "icacls",
-                stage,
-                "/grant",
-                f"{os.environ['USERNAME']}:(OI)(CI)RX",
-                "/T",
-                "/Q",
-                stdout=subprocess.DEVNULL,
-            )
+            windows_read_access(stage)
             smoke(stage / "server/OpenLife.exe")
             run(stage / "OpenLife.exe", "--smoke-window", timeout=180)
         run(

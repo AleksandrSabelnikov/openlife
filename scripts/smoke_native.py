@@ -80,8 +80,10 @@ def hourly_fixture(audio):
     return out.getvalue()
 
 
-def check(command, state, audio, expect_speech, dialog=False, hour=False, previous=None):
+def check(command, state, audio, expect_speech, dialog=False, hour=False, previous=None, protect=False):
     credentials = {"username": "demo", "password": secrets.token_urlsafe(24)}
+    protection = "/api/v2/desktop/protection"
+    secret = {"password": secrets.token_urlsafe(24)}
     with launch([str(previous.resolve())] if previous else command, state) as c:
         catalog = "/api/v2/desktop/whisper"
         ai = "/api/v2/desktop/ai"
@@ -94,6 +96,8 @@ def check(command, state, audio, expect_speech, dialog=False, hour=False, previo
         assert c.put(speakers, params={"enabled": True}).status_code == 401
         token = c.post("/api/v1/auth/register", json=credentials).raise_for_status().json()["access_token"]
         c.headers["Authorization"] = "Bearer " + token
+        if protect and not previous:
+            assert c.post(protection).raise_for_status().json()["state"] == "enabled"
         assert c.get(catalog).raise_for_status().json()["active"] == "tiny"
         info = c.get(updates).raise_for_status().json()
         assert not info["automatic"] and info["state"] == "idle" and info["current"]
@@ -162,7 +166,8 @@ def check(command, state, audio, expect_speech, dialog=False, hour=False, previo
         if previous:
             current = c.get(updates).raise_for_status().json()
             config = Path(__file__).resolve().parents[1] / "desktop/src-tauri/tauri.conf.json"
-            assert current["current"] == json.loads(config.read_bytes())["version"] != info["current"]
+            assert current["current"] == json.loads(config.read_bytes())["version"]
+            assert current["current"] != info["current"]
             assert not current["automatic"]
             assert c.get("/api/v1/settings/profile").raise_for_status().json()["id"] == owner
             assert c.get("/api/v2/asr/config").raise_for_status().json()["enabled"]
@@ -197,14 +202,139 @@ def check(command, state, audio, expect_speech, dialog=False, hour=False, previo
             c.put(speakers, params={"enabled": False}).raise_for_status()
             assert not c.get("/api/v2/voice").json()["available"]
             print("Two alternating speakers, four segments, no voice enrollment OK")
+        if protect:
+            if previous:
+                result = c.post(protection, json=secret).raise_for_status().json()
+                assert (state / "backups" / result["filename"]).exists()
+            assert c.get(protection).json()["state"] == "enabled"
+            for path in (state / "objects").iterdir():
+                with path.open("rb") as src:
+                    assert src.read(8) == b"OLAudio\x01"
+            if len(audio) > 262200:
+                response = c.get(url, headers={"Range": "bytes=262113-262199"})
+                assert response.status_code == 206 and response.content == audio[262113:262200]
+            assert c.get(f"/api/v2/media/{rid}/source").content == audio
+            print("System vault, encrypted objects and original export OK")
         response = c.get(url, headers={"Range": "bytes=20-128"})
         assert response.status_code == 206 and response.content == audio[20:129]
         assert c.get(url).content == audio
         playback = c.post(f"/api/v2/meetings/{rid}/playback").raise_for_status().json()
+        lock = "/api/v2/desktop/lock"
+        assert c.post(lock).raise_for_status().json()["locked"]
+        assert c.get(meeting).status_code == 423
+        assert c.get("/api/v2/desktop/backup").status_code == 423
+        assert c.get(url).status_code == 423
+        assert c.post(lock + "/activity").json()["locked"]
+        assert c.post(lock + "/unlock", json={"password": "wrong"}).status_code == 401
+        assert c.post(lock + "/unlock", json={}).status_code == 403
+        assert c.get("/api/v2/chat/history").status_code == 423
         del c.headers["Authorization"]
+        assert c.get(playback["url"], headers={"Range": "bytes=-100"}).status_code == 423
+        auth = {"Authorization": "Bearer " + token}
+        password = {"password": credentials["password"]}
+        other = {"username": "second", "password": secrets.token_urlsafe(24)}
+        second = c.post("/api/v1/auth/register", json=other).raise_for_status().json()["access_token"]
+        second_auth = {"Authorization": "Bearer " + second}
+        assert not c.get(lock, headers=second_auth).raise_for_status().json()["locked"]
+        assert c.get(meeting, headers=second_auth).status_code == 404
+        wrong_owner = {"password": other["password"]}
+        assert c.post(lock + "/unlock", headers=auth, json=wrong_owner).status_code == 401
+        assert c.get(meeting, headers=auth).status_code == 423
+        assert not c.post(lock + "/unlock", headers=auth, json=password).raise_for_status().json()["locked"]
         assert c.get(playback["url"], headers={"Range": "bytes=-100"}).content == audio[-100:]
-        c.post("/api/v2/desktop/stop", headers={"Authorization": "Bearer " + token}).raise_for_status()
+        c.put(
+            lock + "/options", headers=auth, json={**password, "minutes": 5, "biometric": False}
+        ).raise_for_status()
+        c.post("/api/v2/desktop/stop", headers=auth).raise_for_status()
         print("Offline transcription, restart, original audio and media cookie OK")
+    with launch(command, state) as c:
+        c.headers.update(auth)
+        assert c.get(meeting).status_code == 423
+        assert c.get(lock).json()["minutes"] == 5
+        c.post(lock + "/unlock", json=password).raise_for_status()
+        assert c.get(url).content == audio
+        print("Desktop lock, playback protection and password unlock after restart OK")
+        if hour:
+            if protect:
+                c.delete("/api/v1/auth/account").raise_for_status()
+            return
+        backup = "/api/v2/desktop/backup"
+        marks = f"/api/v2/conversations/{rid}/marks"
+        if not previous:
+            c.post(marks, json={"start": 1, "end": 1, "label": "Контрольная точка"}).raise_for_status()
+        saved = c.get(marks).raise_for_status().json()
+        if expect_speech:
+            segment = transcript["segments"][0]
+            query = {"query": segment["text"][:500]}
+            hits = c.post("/api/v2/search/global", json=query).raise_for_status().json()["transcripts"]
+            hit = next(item for item in hits if item["recording_id"] == rid)
+            c.post(
+                f"/api/v2/conversations/{rid}/memory",
+                json={"segment_id": hit["segment_id"], "quote": segment["text"]},
+            ).raise_for_status()
+        before = c.get(meeting).raise_for_status().json()
+        md = c.get(meeting + "/export/md").raise_for_status().text.replace(str(c.base_url), "")
+        assert c.get(backup).raise_for_status().json()["counts"]["recordings"] == 1
+        assert c.get(backup, headers=second_auth).raise_for_status().json()["counts"]["recordings"] == 0
+        result = c.post(backup, json=secret).raise_for_status().json()
+        archive = (state / "backups" / result["filename"]).read_bytes()
+        assert len(archive) == result["bytes"] and secret["password"].encode() not in archive
+        assert saved[0]["label"].encode() not in archive
+        if protect:
+            c.delete("/api/v1/auth/account").raise_for_status()
+            assert not list((state / "audio-keys").iterdir())
+    with launch(command, state / "clean") as c:
+        fresh = {"username": "restored", "password": secrets.token_urlsafe(24)}
+        new_token = c.post("/api/v1/auth/register", json=fresh).raise_for_status().json()["access_token"]
+        c.headers["Authorization"] = "Bearer " + new_token
+        c.put(
+            "/api/v1/settings/consent", json={"accepted": True, "policy_version": privacy["policy_version"]}
+        ).raise_for_status()
+
+        def restore(data, key=secret):
+            return c.post(backup + "/restore", content=json.dumps(key).encode() + b"\n" + data)
+
+        assert restore(archive, {"password": secrets.token_urlsafe(24)}).status_code == 422
+        assert restore(archive[:-1]).status_code == 422
+        assert restore(archive[:8] + b"\x7f" + archive[9:]).json()["detail"] == "backup_version"
+        assert restore(archive[:-1] + bytes([archive[-1] ^ 1])).status_code == 422
+        assert c.get(backup).json()["counts"]["recordings"] == 0
+        restore(archive).raise_for_status()
+        if protect:
+            assert c.get(protection).json()["state"] == "enabled"
+            for path in (state / "clean/objects").iterdir():
+                with path.open("rb") as src:
+                    assert src.read(8) == b"OLAudio\x01"
+        assert restore(archive).status_code == 409
+        assert c.get(url).content == audio
+        assert c.get(marks).json() == saved
+        assert c.get(f"/api/v2/activity/{rid}").raise_for_status().json()["record"]["status"] == "ready"
+        assert c.get(meeting).json() == before
+        assert c.get(meeting + "/export/md").raise_for_status().text.replace(str(c.base_url), "") == md
+        if expect_speech:
+            assert c.get(backup).json()["counts"]["memories"] >= 1
+            assert c.post("/api/v2/search/global", json=query).json()["transcripts"] == hits
+        assert c.get(meeting + "/export/docx").content.startswith(b"PK")
+        assert c.get(f"/api/v1/recordings/{rid}/transcript").json()["segments"] == transcript["segments"]
+        assert not c.get("/api/v2/asr/config").json()["enabled"]
+        assert c.get(backup, headers=auth).status_code == 401
+        if protect:
+            c.delete("/api/v1/auth/account").raise_for_status()
+            assert not list((state / "clean/audio-keys").iterdir())
+        print("Encrypted backup, clean profile restore, transcript, marks, audio and exports OK")
+
+
+@contextmanager
+def temporary_keys(root, enabled):
+    try:
+        yield
+    finally:
+        if enabled:
+            from openlife.audio_vault import SERVICE, backend
+
+            for path in root.glob("**/audio-keys/*"):
+                if path.is_file() and not path.suffix:
+                    backend().delete_password(SERVICE, path.read_text("ascii").split(":")[0])
 
 
 if __name__ == "__main__":
@@ -214,13 +344,14 @@ if __name__ == "__main__":
         "--previous-binary", type=Path, help="Create the temporary profile in an earlier Desktop release"
     )
     parser.add_argument("--model-dir", type=Path)
+    parser.add_argument("--protect", action="store_true", help="Exercise the real OS keychain")
     parser.add_argument("--synthetic-speech", type=Path)
     parser.add_argument("--hour", action="store_true", help="Repeat a short synthetic WAV once per minute")
     parser.add_argument(
         "--dialog", action="store_true", help="Download speaker models and check A-B-A-B speech"
     )
     args = parser.parse_args()
-    if args.previous_binary and (not args.binary or args.hour):
+    if args.previous_binary and (not (args.binary or args.protect) or args.hour):
         parser.error("--previous-binary requires --binary and cannot be combined with --hour")
     if args.dialog and not args.synthetic_speech:
         parser.error("--dialog requires --synthetic-speech")
@@ -229,7 +360,10 @@ if __name__ == "__main__":
     cmd = [str(args.binary.resolve())] if args.binary else [sys.executable, "-m", "openlife.desktop"]
     if args.model_dir:
         cmd.extend(["--model-dir", str(args.model_dir.resolve())])
-    with tempfile.TemporaryDirectory(prefix="OpenLife test ", dir=os.environ.get("LOCALAPPDATA")) as temp:
+    with (
+        tempfile.TemporaryDirectory(prefix="OpenLife test ", dir=os.environ.get("LOCALAPPDATA")) as temp,
+        temporary_keys(Path(temp), args.protect),
+    ):
         audio = args.synthetic_speech.read_bytes() if args.synthetic_speech else tone()
         check(
             cmd,
@@ -239,4 +373,5 @@ if __name__ == "__main__":
             args.dialog,
             args.hour,
             args.previous_binary,
+            args.protect,
         )

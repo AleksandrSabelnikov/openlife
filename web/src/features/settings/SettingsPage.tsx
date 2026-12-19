@@ -2,6 +2,9 @@ import {recorder} from '../../recorder'
 import {DevicesPage} from './Devices'
 import {DesktopUpdates} from './DesktopUpdates'
 import {BackgroundSettings} from '../desktop/Background'
+import {LockSettings} from '../desktop/Lock'
+import {Backup} from '../desktop/Backup'
+import {Protection} from '../desktop/Protection'
 import {desktop} from '../desktop/bridge'
 import {Selection} from '../../motion/Selection'
 import {FreeUsage} from './Usage'
@@ -194,9 +197,11 @@ export function SettingsPage({phone, token, onLogout, profile, onProfile, profil
                         </div>}
 
                         {profile?.is_admin && <div className="setting"><a href="/admin">Администрирование</a></div>}
+                        {desktop && <Backup key={token} token={token}/>}
                         <DevicesPage token={token} onLogout={onLogout}/>
                     </div>}
                     {category === 'Безопасность' && <div className="settings-group">
+                        {desktop && <Protection key={token} token={token}/>}
                         <ChangePassword token={token}/>
                         <Sessions token={token}/>
                         <DeleteAccount token={token} onLogout={onLogout}/>
@@ -247,6 +252,7 @@ export function SettingsPage({phone, token, onLogout, profile, onProfile, profil
                         </div>}
 
                         <section className="setting"><h3>Персональная память</h3><a href="/app/settings/memory">Цели, привычки, предпочтения и источники воспоминаний</a></section>
+                        {desktop && profile?.id && <LockSettings token={token}/>}
                         {desktop && profile?.id && <BackgroundSettings key={profile.id} owner={profile.id}/>}
                         {gpu?.desktop && <DesktopUpdates token={token}/>}
                         {gpu?.desktop && <section className="setting"><h3>OpenLife на компьютере</h3>

@@ -12,15 +12,17 @@ if (location.pathname === '/register' && document.querySelector('[name=username]
     })
 } else if (location.pathname === '/app/record') {
     const mini = document.querySelector('.ol-mini')
-    if (!mini && window.probing !== 'closing' && document.querySelector('button[aria-label="Mini OpenLife"]')) {
+    const openMini = document.querySelector('button[aria-label="Mini OpenLife"]')
+    if (!mini && !window.probing && openMini) {
         document.title = 'OpenLife probe: opening'
         window.probing = 'opening'
-        window.dispatchEvent(new CustomEvent('openlife:desktop',{detail:'mini'}))
+        openMini.click()
     } else if (mini && window.probing === 'opening') {
         document.title = 'OpenLife probe: closing'
         window.probing = 'closing'
         mini.querySelector('.mini-expand').click()
     } else if (!mini && window.probing === 'closing') {
+        document.title = 'OpenLife probe: menu'
         window.probing = 'menu'
         ;(async () => {
             const enabled = await window.__TAURI_INTERNALS__.invoke('background',{action:'status'})
@@ -34,8 +36,17 @@ if (location.pathname === '/register' && document.querySelector('[name=username]
                     await window.__TAURI_INTERNALS__.invoke('desktop_mode',{action:'main'})
                 }
             }
-            document.title = 'OpenLife IPC OK'
+            window.probing = 'locking'
+            document.title = 'OpenLife probe: locking'
+            document.querySelector('button[aria-label="Заблокировать OpenLife"]').click()
         })()
+    } else if (window.probing === 'locking' && document.querySelector('.desktop-lock input[type=password]')) {
+        document.title = 'OpenLife probe: locked'
+        window.probing = 'locked'
+        window.dispatchEvent(new CustomEvent('openlife:desktop',{detail:'mini'}))
+    } else if (window.probing === 'locked' && !mini && !document.querySelector('.app-shell') &&
+        document.querySelector('[data-desktop-mode="mini"] .desktop-lock input[type=password]')) {
+        document.title = 'OpenLife IPC OK'
     } else if (!window.probing) {
         document.title = window.__TAURI_INTERNALS__ ? 'OpenLife probe: loading' : 'OpenLife probe: no bridge'
     }

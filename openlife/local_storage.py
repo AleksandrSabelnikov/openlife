@@ -6,16 +6,19 @@ import re
 import shutil
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from botocore.exceptions import ClientError
 from botocore.response import StreamingBody
 
+from . import audio_vault as vault
+
 
 class LocalObjects:
     def __init__(self, directory: Path):
+        self.directory = directory
         self.root = directory / "objects"
         self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
 
@@ -27,44 +30,78 @@ class LocalObjects:
         if not self.root.is_dir():
             raise FileNotFoundError
 
+    def secret(self, key):
+        user = key.split("/")[1]
+        if vault.marker(self.directory, user).with_suffix(".pending").exists():
+            raise vault.Unavailable
+        return vault.owner_key(self.directory, user)
+
+    def reader(self, key):
+        src = self.path(key).open("rb")
+        try:
+            secret = self.secret(key)
+            if secret or src.peek(len(vault.MAGIC)).startswith(vault.MAGIC):
+                reader = vault.AudioReader(src, key, secret)
+                return reader, reader.size
+            return src, os.fstat(src.fileno()).st_size
+        except BaseException:
+            src.close()
+            raise
+
     def put_object(self, *, Bucket, Key, Body, ContentType):
+        secret = self.secret(Key)
+        size = os.fstat(Body.fileno()).st_size
+        self.write(Key, size, iter(lambda: Body.read(vault.BLOCK), b""), secret)
+
+    def write(self, key, size, parts, secret, expected=None):
         with NamedTemporaryFile(dir=self.root, delete=False) as tmp:
             try:
-                shutil.copyfileobj(Body, tmp)
+                if secret:
+                    vault.seal(tmp, key, secret, size, parts)
+                else:
+                    tmp.writelines(parts)
                 tmp.flush()
                 os.fsync(tmp.fileno())
                 tmp.close()
-                os.replace(tmp.name, self.path(Key))
+                if expected:
+                    with open(tmp.name, "rb") as check:
+                        if vault.digest(vault.AudioReader(check, key, secret)) != expected:
+                            raise OSError("audio_mismatch")
+                os.replace(tmp.name, self.path(key))
             finally:
                 tmp.close()
                 Path(tmp.name).unlink(missing_ok=True)
 
     def download_file(self, bucket, key, target):
-        shutil.copyfile(self.path(key), target)
+        with closing(self.reader(key)[0]) as src, open(target, "wb") as dst:
+            shutil.copyfileobj(src, dst)
 
     def delete_object(self, *, Bucket, Key):
         self.path(Key).unlink(missing_ok=True)
 
     def head_object(self, *, Bucket, Key):
         try:
-            return {"ContentLength": self.path(Key).stat().st_size}
+            src, size = self.reader(Key)
+            src.close()
+            return {"ContentLength": size}
         except OSError:
             raise ClientError({"Error": {"Code": "NoSuchKey"}}, "HeadObject") from None
 
     def get_object(self, *, Bucket, Key, Range=None):
-        size = self.head_object(Bucket=Bucket, Key=Key)["ContentLength"]
+        try:
+            src, size = self.reader(Key)
+        except OSError:
+            raise ClientError({"Error": {"Code": "NoSuchKey"}}, "GetObject") from None
         start, end = 0, size - 1
         if Range:
             match = re.fullmatch(r"bytes=(\d+)-(\d+)", Range)
             if not match:
+                src.close()
                 raise ValueError("invalid range")
             start, end = map(int, match.groups())
             if not 0 <= start <= end < size:
+                src.close()
                 raise ValueError("invalid range")
-        try:
-            src = self.path(Key).open("rb")
-        except OSError:
-            raise ClientError({"Error": {"Code": "NoSuchKey"}}, "GetObject") from None
         src.seek(start)
         length = end - start + 1
         return {"ContentLength": length, "Body": StreamingBody(Window(src, length), length)}

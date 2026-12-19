@@ -4,6 +4,14 @@ on:
     paths:
       - .github/workflows/native.yml
       - openlife/desktop.py
+      - openlife/desktop_lock.py
+      - openlife/desktop_backup.py
+      - openlife/backup_archive.py
+      - openlife/desktop_protection.py
+      - openlife/audio_vault.py
+      - openlife/audio_work.py
+      - web/src/draft-vault.ts
+      - web/src/recorder.ts
       - openlife/desktop_updates.py
       - scripts/native.iss
       - desktop/**
@@ -56,6 +64,7 @@ jobs:
       - name: Build, transcribe and reopen the same recording
         env:
           OPENLIFE_UPDATE_PUBLIC_KEY: ${{ vars.OPENLIFE_UPDATE_PUBLIC_KEY }}
+          OPENLIFE_CHECK_UPGRADE_060: "1"
         run: uv run --locked --managed-python --python 3.12 --group desktop --extra intelligence python scripts/build_native.py
       - uses: actions/upload-artifact@v4
         with:

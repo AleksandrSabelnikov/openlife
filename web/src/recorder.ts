@@ -9,6 +9,7 @@ import { loadSession } from './session'
 import { toast } from './toast-store'
 import { LiveCaptions, type Caption } from './live-captions'
 import { SystemMix } from './system-audio'
+import {draftKey,draftWriteError,sealDraft,unsealDraft,vaultError,type Sealed} from './draft-vault'
 
 export type MarkDraft = { at: number; label: string }
 export type RecSnapshot = {
@@ -49,20 +50,27 @@ function idb(): Promise<IDBDatabase> {
 type Take = { count:number; size:number; type:string; marks:MarkDraft[]; interrupted?:boolean; seconds?:number }
 const partsOf = (key:string) => IDBKeyRange.bound([key,0], [key,Infinity])
 
-async function idbAppend(key: string, take: Take, parts: Blob[]): Promise<void> {
+async function idbAppend(key: string, take: Take, parts: Blob[], secret:CryptoKey|null, replace=false): Promise<void> {
+  const first=take.count-parts.length
+  const values:(Blob|Sealed)[]=[]
+  for(const [i,part] of parts.entries()){
+    values.push(secret?await sealDraft(secret,`${key}:${first+i}`,await part.arrayBuffer()):part)
+  }
+  const metadata=secret?await sealDraft(secret,key,new TextEncoder().encode(JSON.stringify(take)).buffer):take
   const db = await idb()
   return new Promise((resolve, reject) => {
     const tx = db.transaction(IDB_STORE, 'readwrite')
     const store = tx.objectStore(IDB_STORE)
     // Readers see either the previous complete prefix or all the new parts and marks.
-    parts.forEach((part, i) => store.put(part, [key, take.count - parts.length + i]))
-    store.put(take, key)
+    if(replace){store.delete(partsOf(key));store.delete(`${key}:marks`)}
+    values.forEach((part, i) => store.put(part, [key, first+i]))
+    store.put(metadata, key)
     tx.oncomplete = () => resolve()
     tx.onabort = () => reject(tx.error)
   })
 }
 
-async function idbRead(key: string): Promise<({blob:Blob} & Pick<Take,'marks'|'interrupted'|'seconds'>) | null> {
+async function idbRead(key: string,secret:CryptoKey|null): Promise<({blob:Blob} & Pick<Take,'marks'|'interrupted'|'seconds'>) | null> {
   const db = await idb()
   return new Promise((resolve, reject) => {
     const tx = db.transaction(IDB_STORE, 'readonly')
@@ -71,18 +79,32 @@ async function idbRead(key: string): Promise<({blob:Blob} & Pick<Take,'marks'|'i
     const legacy = store.get(`${key}:marks`)
     const parts = store.getAll(partsOf(key))
     tx.onabort = () => reject(tx.error)
-    tx.oncomplete = () => {
-      const take: Take | Blob | undefined = req.result
-      if (!take) return resolve(null)
-      if (take instanceof Blob) {
-        // Drafts from previous releases are one blob plus a JSON sidecar.
-        const meta: Blob | undefined = legacy.result
-        return resolve(meta ? meta.text().then(text => ({blob:take, marks:JSON.parse(text)})) : {blob:take, marks:[]})
+    tx.oncomplete = () => resolve((async()=>{
+      const meta: Take | Blob | Sealed | undefined = req.result
+      if (!meta) return null
+      let take:Take
+      let chunks:BlobPart[]=parts.result
+      if(meta instanceof Blob){
+        const marks=legacy.result?JSON.parse(await legacy.result.text()):[]
+        take={count:1,size:meta.size,type:meta.type,marks}
+        chunks=[meta]
+      }else if('version' in meta){
+        if(!secret)throw Error(vaultError)
+        take=JSON.parse(new TextDecoder().decode(await unsealDraft(secret,key,meta)))
+        chunks=[]
+        for(const [i,value] of parts.result.entries()){
+          chunks.push(await unsealDraft(secret,`${key}:${i}`,value))
+        }
+      }else take=meta
+      const blob=new Blob(chunks,{type:take.type})
+      if(chunks.length!==take.count||blob.size!==take.size)throw Error(vaultError)
+      if(secret && !('version' in meta)){
+        const parts:Blob[]=[]
+        for(let i=0;i<blob.size;i+=1024*1024)parts.push(blob.slice(i,i+1024*1024))
+        await idbAppend(key,{...take,count:parts.length},parts,secret,true)
       }
-      const blob = new Blob(parts.result, {type:take.type})
-      resolve(parts.result.length === take.count && blob.size === take.size
-        ? {blob, marks:take.marks, interrupted:take.interrupted, seconds:take.seconds} : null)
-    }
+      return {blob,marks:take.marks,interrupted:take.interrupted,seconds:take.seconds}
+    })())
   })
 }
 
@@ -123,6 +145,20 @@ async function ownerKeys(token:string) {
 }
 
 class Recorder {
+  private secret:CryptoKey|null=null
+  private migrating=false
+  async protectDrafts(token:string,enable:()=>Promise<{filename?:string}>){
+    if(this.starting||this.migrating||this.snapshot.state!=='idle')throw Error(vaultError)
+    this.migrating=true
+    try{
+      const keys=await ownerKeys(token)
+      const result=await enable()
+      const secret=await draftKey(token)
+      if(!secret)throw Error(vaultError)
+      for(const key of keys)await idbRead(key,secret)
+      return result
+    }finally{this.migrating=false}
+  }
   snapshot: RecSnapshot = {
     state: 'idle', systemAudio: false, seconds: 0, marks: [], preview: null, captions: [], captionStatus: '',
     progress: null, uncertain: false, interrupted:false, error: null, pendingId: null, pendingSize: 0,
@@ -235,6 +271,11 @@ class Recorder {
         throw new DOMException('insecure context', 'NotSupportedError')
       this.captureToken = loadSession()?.token ?? ''
       const owner = await ownerId(this.captureToken)
+      try{
+        if(this.migrating)throw Error()
+        this.secret=await draftKey(this.captureToken)
+      }catch{this.set({error:vaultError});return}
+      if(this.captureToken!==loadSession()?.token)return
       this.key = `${owner}.${Date.now()}.${makeId()}`
       const constraints: MediaStreamConstraints = { audio: {
         ...(deviceId ? {deviceId:{exact:deviceId}} : {}),
@@ -393,7 +434,8 @@ class Recorder {
     this.recorder = null
     this.releaseAudio()
     this.emitLifecycle('done')
-    void idbDelete(key).catch(() => {})
+    this.secret=null
+    void this.saving.then(()=>idbDelete(key)).catch(() => {})
     this.set({ state: 'idle', systemAudio:false, captions: [], pendingId: null, pendingSize: 0, error: null, progress: null, uncertain: false })
   }
 
@@ -414,6 +456,7 @@ class Recorder {
     const preview = new Blob(this.chunks, {type})
     await this.persistChunks(type, true)
     if (this.key !== key) return
+    this.secret=null
     this.chunks = []
     this.set({state: 'review', preview, pendingSize: size, pendingId: this.key, progress: null})
     this.emitLifecycle('done')
@@ -446,13 +489,15 @@ class Recorder {
       const parts = this.chunks.slice(this.savedCount)
       const size = parts.reduce((n, part) => n + part.size, this.savedSize)
       const seconds = final ? this.snapshot.seconds : Math.floor(this.elapsed())
-      await idbAppend(key, {count, size, type, marks, seconds, interrupted:!final || this.snapshot.interrupted}, parts)
+      await idbAppend(key, {count, size, type, marks, seconds, interrupted:!final || this.snapshot.interrupted}, parts,this.secret)
       if (key !== this.key) return
       this.savedCount = count
       this.savedSize = size
       this.savedMarks = marks
-      this.set({ pendingId:key, pendingSize:size })
-    }).catch(() => { /* Keep the complete take in memory if IndexedDB is unavailable. */ })
+      this.set({ pendingId:key, pendingSize:size, ...(this.snapshot.error===draftWriteError?{error:null}:{}) })
+    }).catch(() => {
+      if(key===this.key)this.set({error:draftWriteError})
+    })
     return this.saving
   }
 
@@ -525,7 +570,7 @@ class Recorder {
         if (this.snapshot.state !== 'idle') return
         const keys = await ownerKeys(token)
         if (keys.length) {
-          const draft = await idbRead(keys[0])
+          const draft = await idbRead(keys[0],await draftKey(token))
           if (draft?.blob.size && token === loadSession()?.token && this.snapshot.state === 'idle') {
             const {blob,marks} = draft
             this.captureToken = token
@@ -533,7 +578,7 @@ class Recorder {
               interrupted:!!draft.interrupted, seconds:draft.seconds ?? 0, error:null})
           }
         }
-      } catch { /* no pending take */ }
+      } catch { if(window.__OPENLIFE_DESKTOP__)this.set({error:vaultError}) }
     })()
   }
 }

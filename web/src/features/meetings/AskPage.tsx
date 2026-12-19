@@ -10,7 +10,7 @@ import {HandsFree} from './HandsFree'
 import './ask.css'
 
 const stages = {decision:'Договорённость', move:'Перенос', confirmation:'Подтверждение',
-    proposal:'Предложение', question:'Вопрос', mention:'Упоминание'}
+    proposal:'Предложение', question:'Вопрос', mention:'Упоминание', cancel:'Отмена'}
 type Claim = {text: string; source: Source; title?: string; recorded_at?: string; stage?:keyof typeof stages}
 type Result = {kind:'grounded'|'general'|'insufficient'|'unavailable'; claims:Claim[]; reason?:string; answer?:string}
 type Overview = {message:string; links?:{href:string; label:string}[]; speech?:string}

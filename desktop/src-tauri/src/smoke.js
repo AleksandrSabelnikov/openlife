@@ -12,10 +12,11 @@ if (location.pathname === '/register' && document.querySelector('[name=username]
     })
 } else if (location.pathname === '/app/record') {
     const mini = document.querySelector('.ol-mini')
-    if (!mini && !window.probing && document.querySelector('button[aria-label="Mini OpenLife"]')) {
+    const openMini = document.querySelector('button[aria-label="Mini OpenLife"]')
+    if (!mini && !window.probing && openMini) {
         document.title = 'OpenLife probe: opening'
         window.probing = 'opening'
-        window.dispatchEvent(new CustomEvent('openlife:desktop',{detail:'mini'}))
+        openMini.click()
     } else if (mini && window.probing === 'opening') {
         document.title = 'OpenLife probe: closing'
         window.probing = 'closing'
@@ -40,7 +41,7 @@ if (location.pathname === '/register' && document.querySelector('[name=username]
     } else if (window.probing === 'locking' && document.querySelector('.desktop-lock input[type=password]')) {
         window.probing = 'locked'
         window.dispatchEvent(new CustomEvent('openlife:desktop',{detail:'mini'}))
-    } else if (window.probing === 'locked' && !mini && document.querySelector('.desktop-lock input[type=password]')) {
+    } else if (window.probing === 'locked' && innerWidth < 500 && !mini && document.querySelector('.desktop-lock input[type=password]')) {
         document.title = 'OpenLife IPC OK'
     } else if (!window.probing) {
         document.title = window.__TAURI_INTERNALS__ ? 'OpenLife probe: loading' : 'OpenLife probe: no bridge'

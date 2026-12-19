@@ -102,6 +102,38 @@ test('Mini и кабинет управляют одной записью без
   await expect(page.locator('html')).toHaveAttribute('data-captures','1')
 })
 
+test('Открытие Mini из трея не теряется во время проверки блокировки',async({page})=>{
+  await page.addInitScript(()=>{
+    localStorage.setItem('openlife.session',JSON.stringify({token:'fixture'}))
+    Object.assign(window,{__OPENLIFE_DESKTOP__:true,__TAURI_INTERNALS__:{
+      invoke:async(command:string,{action}:{action:string})=>{
+        if(command==='desktop_mode' && action==='mini'){
+          document.body.dataset.resizing='yes'
+          await new Promise<void>(resolve=>window.addEventListener('resize-ready',()=>resolve(),{once:true}))
+        }
+      },
+    }})
+  })
+  let release!:()=>void
+  const pending=new Promise<void>(resolve=>{release=resolve})
+  await page.route('**/api/**',async route=>{
+    const path=new URL(route.request().url()).pathname
+    if(path.includes('/desktop/lock')){
+      await pending
+      return route.fulfill({json:{locked:false}})
+    }
+    return route.fulfill({json:path.endsWith('/settings/profile')?{id:'owner',onboarding:4}:[]})
+  })
+  await page.goto(origin+'/app/record')
+  await expect(page.locator('.desktop-lock')).toBeVisible()
+  await page.evaluate(()=>window.dispatchEvent(new CustomEvent('openlife:desktop',{detail:'mini'})))
+  await expect(page.locator('body')).toHaveAttribute('data-resizing','yes')
+  release()
+  await expect(page.locator('.desktop-lock')).toHaveCount(0)
+  await page.evaluate(()=>window.dispatchEvent(new Event('resize-ready')))
+  await expect(page.locator('.ol-mini')).toBeVisible()
+})
+
 test('Блокировка скрывает Mini и кабинет, запись продолжается до явной остановки',async({page})=>{
   await page.addInitScript(()=>{
     localStorage.setItem('openlife.session',JSON.stringify({token:'fixture'}))

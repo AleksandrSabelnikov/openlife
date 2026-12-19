@@ -168,7 +168,7 @@ def application(url, dist, shutdown, updates):
     from starlette.middleware.trustedhost import TrustedHostMiddleware
     from starlette.responses import Response
 
-    from . import desktop_lock, local_ai, local_models
+    from . import desktop_backup, desktop_lock, desktop_protection, local_ai, local_models
     from .api import app
     from .auth import Owner
     from .config import model_settings
@@ -176,6 +176,8 @@ def application(url, dist, shutdown, updates):
 
     app.state.desktop_lock = desktop_lock.DesktopLock(model_settings().desktop_dir)
     app.include_router(desktop_lock.router)
+    app.include_router(desktop_backup.router)
+    app.include_router(desktop_protection.router)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1"])
 
     @app.middleware("http")
@@ -341,6 +343,9 @@ def serve(args, state, db_url, key, model, updates):
         server.should_exit = True
 
     app = application(url, resources() / "web/dist", shutdown, updates)
+    from platformdirs import user_downloads_path
+
+    app.state.backups = state / "backups" if args.data_dir else user_downloads_path() / "OpenLife"
     server = uvicorn.Server(
         uvicorn.Config(
             app,
@@ -412,11 +417,12 @@ def main():
             webbrowser.open(f"http://127.0.0.1:{args.port}/app")
         sys.exit("OpenLife уже запущен")
     try:
+        from .audio_work import workspace
         from .desktop_updates import Updates
 
         updates = Updates(resources(), state)
         key = secret(state, "vault.key")
-        with database(state) as db_url:
+        with database(state) as db_url, workspace(state):
             serve(args, state, db_url, key, model, updates)
         updates.finish()
     finally:

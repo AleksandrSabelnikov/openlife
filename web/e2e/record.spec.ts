@@ -32,6 +32,7 @@ test('Mini и кабинет управляют одной записью без
   })
   await page.route('**/api/**',route=>{
     const path=new URL(route.request().url()).pathname
+    if(path.endsWith('/protection/draft'))return route.fulfill({json:{protected:false}})
     const json=path.includes('/desktop/lock')?{locked:false}:path.endsWith('/settings/profile')?{id:'00000000-0000-4000-8000-000000000001',onboarding:4,name:'Тест'}:
       path.endsWith('/chat/config')?{allowed:true,models:['Qwen3'],local_ai:true}:
       path.endsWith('/chat')?{kind:'grounded',claims:[{text:'Макет сдаём в пятницу',title:'Планёрка',
@@ -152,6 +153,7 @@ test('Блокировка скрывает Mini и кабинет, запись
       }
       return route.fulfill({json:{locked,minutes:5,biometric:true,available:true}})
     }
+    if(path.endsWith('/protection/draft'))return route.fulfill({json:{protected:true,key:Buffer.alloc(32,7).toString('base64')}})
     const json=path.endsWith('/settings/profile')?{id:'00000000-0000-4000-8000-000000000001',onboarding:4,name:'Анна'}:
       path.endsWith('/settings/privacy')?{accepted:true}:path.endsWith('/asr/config')?{available:false,enabled:false}:
       path.endsWith('/conversations')?[{id:'one',title:'Закрытая встреча'}]:[]
@@ -213,6 +215,7 @@ test('Mini показывает личный план и продолжает т
       }))})
     }
     if(path.endsWith('/chat')) bodies.push(req.postDataJSON())
+    if(path.endsWith('/protection/draft'))return route.fulfill({json:{protected:false}})
     const json=path.includes('/desktop/lock')?{locked:false}:path.endsWith('/settings/profile')?{id:'00000000-0000-4000-8000-000000000001',onboarding:4,name:'Анна Иванова'}:
       path.endsWith('/settings/privacy')?{accepted:true}:
       path.endsWith('/chat/config')?{models:[],allowed:false}:
@@ -379,6 +382,7 @@ test('при потере микрофона Mini останавливает т�
   })
   await page.route('**/api/**',route=>{
     const path=new URL(route.request().url()).pathname
+    if(path.endsWith('/protection/draft'))return route.fulfill({json:{protected:true,key:Buffer.alloc(32,6).toString('base64')}})
     const json=path.includes('/desktop/lock')?{locked:false}:path.endsWith('/settings/profile')?{id:'00000000-0000-4000-8000-000000000001',onboarding:4}:
       path.endsWith('/settings/privacy')?{accepted:true,retention_days:30}:path.endsWith('/asr/config')?{local:true,available:true,enabled:false}:[]
     return route.fulfill({json})
@@ -394,6 +398,14 @@ test('при потере микрофона Mini останавливает т�
   const stopped=await clock.innerText()
   await page.clock.fastForward(5000)
   await expect(clock).toHaveText(stopped)
+  expect(await page.evaluate(()=>new Promise<boolean>(resolve=>{
+    const request=indexedDB.open('openlife')
+    request.onsuccess=()=>{
+      const rows=request.result.transaction('pending-recordings').objectStore('pending-recordings').getAll()
+      rows.onsuccess=()=>resolve(rows.result.length>1&&rows.result.every(row=>
+        row.version===1&&row.data instanceof ArrayBuffer&&row.iv.length===12&&!('marks' in row)))
+    }
+  }))).toBe(true)
   await page.reload()
   await expect(page.locator('.rec-action')).toContainText('Запись прервалась')
   await expect(page.locator('audio[controls]')).toHaveAttribute('src',/^blob:/)
@@ -444,6 +456,7 @@ test('Desktop смешивает два источника в один черн�
   })
   await page.route('**/api/**',r=>{
     const path=new URL(r.request().url()).pathname
+    if(path.endsWith('/protection/draft'))return r.fulfill({json:{protected:false}})
     const json=path.includes('/desktop/lock')?{locked:false}:path.endsWith('/settings/profile')?{id:'00000000-0000-4000-8000-000000000001',onboarding:4}:
       path.endsWith('/settings/privacy')?{accepted:true}:path.endsWith('/asr/config')?{enabled:false,available:false}:[]
     return r.fulfill({json})
@@ -578,9 +591,10 @@ test('первая запись: разрешение после прослуш�
   expect(uploaded).toBe(false)
 })
 
-test('после перезагрузки диктофон собирает 3600 фрагментов по порядку и сохраняет отметку',async({page})=>{
-  await page.addInitScript(()=>{
+for(const encrypted of [false,true])test(`после перезагрузки диктофон собирает 3600 фрагментов по порядку и сохраняет отметку · ${encrypted?'шифрование Desktop':'браузер'}`,async({page})=>{
+  await page.addInitScript(encrypted=>{
     localStorage.setItem('openlife.session',JSON.stringify({token:'fixture'}))
+    if(encrypted)Object.assign(window,{__OPENLIFE_DESKTOP__:true,__TAURI_INTERNALS__:{invoke:async()=>{}}})
     // Accelerate one hour of one-second data events without a real microphone.
     window.MediaRecorder = class extends MediaRecorder {
       override start() {
@@ -595,9 +609,11 @@ test('после перезагрузки диктофон собирает 3600
         setTimeout(emit,0)
       }
     }
-  })
+  },encrypted)
   await page.route('**/api/**',route=>{
     const url=new URL(route.request().url()).pathname
+    if(url.includes('/desktop/lock'))return route.fulfill({json:{locked:false}})
+    if(url.endsWith('/protection/draft'))return route.fulfill({json:{protected:true,key:Buffer.alloc(32,9).toString('base64')}})
     return route.fulfill({json:url.endsWith('/settings/profile')?{id:'00000000-0000-4000-8000-000000000001'}:
       url.endsWith('/settings/privacy')?{accepted:true}:[]})
   })
@@ -616,6 +632,15 @@ test('после перезагрузки диктофон собирает 3600
   await page.getByPlaceholder('например: договорились о сроках').fill('Контрольный момент')
   await page.getByRole('button',{name:'Отметить момент'}).click()
   await expect.poll(count,{timeout:15000}).toBe(3601)
+  if(encrypted){
+    const deny=async(route:import('@playwright/test').Route)=>{await route.fulfill({status:503,json:{detail:'audio_key_unavailable'}})}
+    await page.route('**/desktop/protection/draft',deny)
+    await page.reload()
+    await expect(page.getByText(/Проверьте доступ к системному хранилищу/).first()).toBeVisible()
+    await expect(page.locator('audio[controls]')).toHaveCount(0)
+    expect(await count()).toBe(3601)
+    await page.unroute('**/desktop/protection/draft',deny)
+  }
   await page.reload()
   await expect(page.locator('.rec-action')).toContainText('Запись прервалась')
   await expect(page.getByRole('button',{name:/Контрольный момент/})).toBeVisible()

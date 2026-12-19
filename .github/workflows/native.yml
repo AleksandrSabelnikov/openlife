@@ -5,6 +5,13 @@ on:
       - .github/workflows/native.yml
       - openlife/desktop.py
       - openlife/desktop_lock.py
+      - openlife/desktop_backup.py
+      - openlife/backup_archive.py
+      - openlife/desktop_protection.py
+      - openlife/audio_vault.py
+      - openlife/audio_work.py
+      - web/src/draft-vault.ts
+      - web/src/recorder.ts
       - openlife/desktop_updates.py
       - scripts/native.iss
       - desktop/**

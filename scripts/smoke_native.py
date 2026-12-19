@@ -80,8 +80,10 @@ def hourly_fixture(audio):
     return out.getvalue()
 
 
-def check(command, state, audio, expect_speech, dialog=False, hour=False, previous=None):
+def check(command, state, audio, expect_speech, dialog=False, hour=False, previous=None, protect=False):
     credentials = {"username": "demo", "password": secrets.token_urlsafe(24)}
+    protection = "/api/v2/desktop/protection"
+    secret = {"password": secrets.token_urlsafe(24)}
     with launch([str(previous.resolve())] if previous else command, state) as c:
         catalog = "/api/v2/desktop/whisper"
         ai = "/api/v2/desktop/ai"
@@ -94,6 +96,8 @@ def check(command, state, audio, expect_speech, dialog=False, hour=False, previo
         assert c.put(speakers, params={"enabled": True}).status_code == 401
         token = c.post("/api/v1/auth/register", json=credentials).raise_for_status().json()["access_token"]
         c.headers["Authorization"] = "Bearer " + token
+        if protect and not previous:
+            assert c.post(protection).raise_for_status().json()["state"] == "enabled"
         assert c.get(catalog).raise_for_status().json()["active"] == "tiny"
         info = c.get(updates).raise_for_status().json()
         assert not info["automatic"] and info["state"] == "idle" and info["current"]
@@ -162,7 +166,8 @@ def check(command, state, audio, expect_speech, dialog=False, hour=False, previo
         if previous:
             current = c.get(updates).raise_for_status().json()
             config = Path(__file__).resolve().parents[1] / "desktop/src-tauri/tauri.conf.json"
-            assert current["current"] == json.loads(config.read_bytes())["version"] != info["current"]
+            assert current["current"] == json.loads(config.read_bytes())["version"]
+            assert protect or current["current"] != info["current"]
             assert not current["automatic"]
             assert c.get("/api/v1/settings/profile").raise_for_status().json()["id"] == owner
             assert c.get("/api/v2/asr/config").raise_for_status().json()["enabled"]
@@ -197,6 +202,19 @@ def check(command, state, audio, expect_speech, dialog=False, hour=False, previo
             c.put(speakers, params={"enabled": False}).raise_for_status()
             assert not c.get("/api/v2/voice").json()["available"]
             print("Two alternating speakers, four segments, no voice enrollment OK")
+        if protect:
+            if previous:
+                result = c.post(protection, json=secret).raise_for_status().json()
+                assert (state / "backups" / result["filename"]).exists()
+            assert c.get(protection).json()["state"] == "enabled"
+            for path in (state / "objects").iterdir():
+                with path.open("rb") as src:
+                    assert src.read(8) == b"OLAudio\x01"
+            if len(audio) > 262200:
+                response = c.get(url, headers={"Range": "bytes=262113-262199"})
+                assert response.status_code == 206 and response.content == audio[262113:262200]
+            assert c.get(f"/api/v2/media/{rid}/source").content == audio
+            print("System vault, encrypted objects and original export OK")
         response = c.get(url, headers={"Range": "bytes=20-128"})
         assert response.status_code == 206 and response.content == audio[20:129]
         assert c.get(url).content == audio
@@ -240,7 +258,8 @@ def check(command, state, audio, expect_speech, dialog=False, hour=False, previo
             return
         backup = "/api/v2/desktop/backup"
         marks = f"/api/v2/conversations/{rid}/marks"
-        c.post(marks, json={"start": 1, "end": 1, "label": "Контрольная точка"}).raise_for_status()
+        if not previous:
+            c.post(marks, json={"start": 1, "end": 1, "label": "Контрольная точка"}).raise_for_status()
         saved = c.get(marks).raise_for_status().json()
         if expect_speech:
             segment = transcript["segments"][0]
@@ -255,7 +274,6 @@ def check(command, state, audio, expect_speech, dialog=False, hour=False, previo
         md = c.get(meeting + "/export/md").raise_for_status().text.replace(str(c.base_url), "")
         assert c.get(backup).raise_for_status().json()["counts"]["recordings"] == 1
         assert c.get(backup, headers=second_auth).raise_for_status().json()["counts"]["recordings"] == 0
-        secret = {"password": secrets.token_urlsafe(24)}
         result = c.post(backup, json=secret).raise_for_status().json()
         archive = (state / "backups" / result["filename"]).read_bytes()
         assert len(archive) == result["bytes"] and secret["password"].encode() not in archive
@@ -277,6 +295,11 @@ def check(command, state, audio, expect_speech, dialog=False, hour=False, previo
         assert restore(archive[:-1] + bytes([archive[-1] ^ 1])).status_code == 422
         assert c.get(backup).json()["counts"]["recordings"] == 0
         restore(archive).raise_for_status()
+        if protect:
+            assert c.get(protection).json()["state"] == "enabled"
+            for path in (state / "clean/objects").iterdir():
+                with path.open("rb") as src:
+                    assert src.read(8) == b"OLAudio\x01"
         assert restore(archive).status_code == 409
         assert c.get(url).content == audio
         assert c.get(marks).json() == saved
@@ -293,6 +316,19 @@ def check(command, state, audio, expect_speech, dialog=False, hour=False, previo
         print("Encrypted backup, clean profile restore, transcript, marks, audio and exports OK")
 
 
+@contextmanager
+def temporary_keys(root, enabled):
+    try:
+        yield
+    finally:
+        if enabled:
+            from openlife.audio_vault import SERVICE, backend
+
+            for path in root.glob("**/audio-keys/*"):
+                if path.is_file() and not path.suffix:
+                    backend().delete_password(SERVICE, path.read_text("ascii").split(":")[0])
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--binary", type=Path)
@@ -300,13 +336,14 @@ if __name__ == "__main__":
         "--previous-binary", type=Path, help="Create the temporary profile in an earlier Desktop release"
     )
     parser.add_argument("--model-dir", type=Path)
+    parser.add_argument("--protect", action="store_true", help="Exercise the real OS keychain")
     parser.add_argument("--synthetic-speech", type=Path)
     parser.add_argument("--hour", action="store_true", help="Repeat a short synthetic WAV once per minute")
     parser.add_argument(
         "--dialog", action="store_true", help="Download speaker models and check A-B-A-B speech"
     )
     args = parser.parse_args()
-    if args.previous_binary and (not args.binary or args.hour):
+    if args.previous_binary and (not (args.binary or args.protect) or args.hour):
         parser.error("--previous-binary requires --binary and cannot be combined with --hour")
     if args.dialog and not args.synthetic_speech:
         parser.error("--dialog requires --synthetic-speech")
@@ -315,7 +352,10 @@ if __name__ == "__main__":
     cmd = [str(args.binary.resolve())] if args.binary else [sys.executable, "-m", "openlife.desktop"]
     if args.model_dir:
         cmd.extend(["--model-dir", str(args.model_dir.resolve())])
-    with tempfile.TemporaryDirectory(prefix="OpenLife test ", dir=os.environ.get("LOCALAPPDATA")) as temp:
+    with (
+        tempfile.TemporaryDirectory(prefix="OpenLife test ", dir=os.environ.get("LOCALAPPDATA")) as temp,
+        temporary_keys(Path(temp), args.protect),
+    ):
         audio = args.synthetic_speech.read_bytes() if args.synthetic_speech else tone()
         check(
             cmd,
@@ -325,4 +365,5 @@ if __name__ == "__main__":
             args.dialog,
             args.hour,
             args.previous_binary,
+            args.protect,
         )

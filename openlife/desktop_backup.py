@@ -5,7 +5,7 @@ import hashlib
 import json
 import os
 import threading
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import date, datetime
 from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory, TemporaryFile
@@ -19,6 +19,7 @@ from sqlalchemy.exc import DataError, IntegrityError
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
+from . import audio_vault
 from .auth import DB, LoginSession, Owner, require_unlocked
 from .backup_archive import BLOCK, MAX_FILE, Reader, encrypt, space, verify
 from .config import settings
@@ -66,6 +67,8 @@ def operation():
         raise HTTPException(409, "backup_busy")
     try:
         yield
+    except audio_vault.Unavailable:
+        raise HTTPException(503, "audio_key_unavailable") from None
     except OSError as exc:
         if exc.errno in (errno.ENOSPC, getattr(errno, "EDQUOT", -1)):
             raise HTTPException(507, "backup_space") from None
@@ -108,14 +111,10 @@ def encode(value):
     return len(data).to_bytes(4, "big") + data
 
 
-def objects(root, user, rid):
-    key = f"recordings/{user}/{rid}"
-    return root.path(key), root.path(key + "/peaks.json")
-
-
-def snapshot(session, user, info):
+def snapshot(session, user, info, protect=False):
     root = LocalObjects(settings().desktop_dir)
-    yield encode({"counts": info["counts"], "name": session.get(User, user).name})
+    protect = protect or audio_vault.owner_key(root.directory, user) is not None
+    yield encode({"counts": info["counts"], "name": session.get(User, user).name, "protected": protect})
     for name, fields in FIELDS.items():
         table = Base.metadata.tables[name]
         query = select(*(table.c[k] for k in fields.split())).where(owned(table, user))
@@ -126,17 +125,23 @@ def snapshot(session, user, info):
             yield encode(row)
             if name != "recordings":
                 continue
-            audio, peaks = objects(root, user, row["id"])
+            key = f"recordings/{user}/{row['id']}"
+            peaks = key + "/peaks.json"
             digest = hashlib.sha256()
-            with audio.open("rb") as src:
-                if os.fstat(src.fileno()).st_size != row["size_bytes"]:
+            reader, size = root.reader(key)
+            with closing(reader) as src:
+                if size != row["size_bytes"]:
                     raise ValueError
                 while chunk := src.read(BLOCK):
                     digest.update(chunk)
                     yield chunk
             if digest.hexdigest() != row["sha256"]:
                 raise ValueError
-            yield encode(json.loads(peaks.read_bytes()) if peaks.exists() else None)
+            if root.path(peaks).exists():
+                with closing(root.reader(peaks)[0]) as src:
+                    yield encode(json.loads(src.read()))
+            else:
+                yield encode(None)
 
 
 @router.get("")
@@ -146,8 +151,13 @@ def preview(user: Owner, session: DB):
 
 @router.post("")
 def create(request: Request, current: LoginSession, body: Password):
+    with operation():
+        return save_backup(request, current, body)
+
+
+def save_backup(request, current, body, protect=False):
     directory = request.app.state.backups
-    with operation(), Session(engine()) as session:
+    with Session(engine()) as session:
         session.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"))
         user = current.user_id
         info = summary(session, user)
@@ -160,7 +170,7 @@ def create(request: Request, current: LoginSession, body: Password):
         target = directory / f"OpenLife-{now():%Y%m%d-%H%M%S}-{uuid4().hex[:8]}.openlife"
         with NamedTemporaryFile(dir=directory, suffix=".part", delete=False) as file:
             try:
-                encrypt(file, body.password.get_secret_value(), snapshot(session, user, info))
+                encrypt(file, body.password.get_secret_value(), snapshot(session, user, info, protect))
                 size = os.fstat(file.fileno()).st_size
                 file.close()
                 require_unlocked(request, current)
@@ -194,6 +204,7 @@ def unpack(reader, session, user, staging):
     counts = info["counts"]
     if set(counts) != set(FIELDS) or any(type(n) is not int or n < 0 for n in counts.values()):
         raise ValueError
+    secret = audio_vault.owner_key(settings().desktop_dir, user, create=info.get("protected") is True)
     if info["name"] and not session.get(User, user).name:
         session.get(User, user).name = info["name"]
     recordings = set()
@@ -210,19 +221,21 @@ def unpack(reader, session, user, staging):
                 recordings.add(row["id"])
                 # Retention starts on this computer; keep the original meeting time.
                 row["created_at"] = now()
-                audio, peaks = objects(staging, user, row["id"])
+                key = f"recordings/{user}/{row['id']}"
                 digest = hashlib.sha256()
-                with audio.open("xb") as dst:
+
+                def chunks():
                     for part in reader.take(row["size_bytes"]):
                         digest.update(part)
-                        dst.write(part)
-                    dst.flush()
-                    os.fsync(dst.fileno())
+                        yield part
+
+                staging.write(key, row["size_bytes"], chunks(), secret, row["sha256"] if secret else None)
                 if digest.hexdigest() != row["sha256"]:
                     raise ValueError
                 wave = reader.row()
                 if wave is not None:
-                    peaks.write_text(json.dumps(wave), encoding="utf-8")
+                    data = json.dumps(wave).encode()
+                    staging.write(key + "/peaks.json", len(data), [data], secret)
             batch.append(row)
             if len(batch) == 128:
                 session.execute(table.insert(), batch)

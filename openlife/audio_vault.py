@@ -84,6 +84,19 @@ def derive(secret, salt, context):
     return HKDF(algorithm=hashes.SHA256(), length=32, salt=salt, info=context.encode()).derive(secret)
 
 
+def forget(directory, user):
+    path = marker(directory, user)
+    if owner_key(directory, user) is not None:
+        alias = path.read_text("ascii").split(":")[0]
+        try:
+            backend().delete_password(SERVICE, alias)
+        except Exception:  # noqa: BLE001 - never include platform exception details
+            raise Unavailable("audio_key_unavailable") from None
+        path.unlink()
+    path.with_suffix(".required").unlink(missing_ok=True)
+    path.with_suffix(".pending").unlink(missing_ok=True)
+
+
 def seal(out, key, secret, size, parts):
     """Each replacement has a fresh subkey. Index zero authenticates the length and format."""
     salt = os.urandom(16)

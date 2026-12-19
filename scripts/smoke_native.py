@@ -255,6 +255,8 @@ def check(command, state, audio, expect_speech, dialog=False, hour=False, previo
         assert c.get(url).content == audio
         print("Desktop lock, playback protection and password unlock after restart OK")
         if hour:
+            if protect:
+                c.delete("/api/v1/auth/account").raise_for_status()
             return
         backup = "/api/v2/desktop/backup"
         marks = f"/api/v2/conversations/{rid}/marks"
@@ -278,6 +280,9 @@ def check(command, state, audio, expect_speech, dialog=False, hour=False, previo
         archive = (state / "backups" / result["filename"]).read_bytes()
         assert len(archive) == result["bytes"] and secret["password"].encode() not in archive
         assert "Контрольная точка".encode() not in archive
+        if protect:
+            c.delete("/api/v1/auth/account").raise_for_status()
+            assert not list((state / "audio-keys").iterdir())
     with launch(command, state / "clean") as c:
         fresh = {"username": "restored", "password": secrets.token_urlsafe(24)}
         new_token = c.post("/api/v1/auth/register", json=fresh).raise_for_status().json()["access_token"]
@@ -313,6 +318,9 @@ def check(command, state, audio, expect_speech, dialog=False, hour=False, previo
         assert c.get(f"/api/v1/recordings/{rid}/transcript").json()["segments"] == transcript["segments"]
         assert not c.get("/api/v2/asr/config").json()["enabled"]
         assert c.get(backup, headers=auth).status_code == 401
+        if protect:
+            c.delete("/api/v1/auth/account").raise_for_status()
+            assert not list((state / "clean/audio-keys").iterdir())
         print("Encrypted backup, clean profile restore, transcript, marks, audio and exports OK")
 
 

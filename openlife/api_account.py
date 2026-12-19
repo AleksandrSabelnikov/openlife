@@ -196,9 +196,14 @@ def delete_account(current: LoginSession, session: DB):
     session.delete(row)
     session.commit()
     if settings().desktop_dir:
-        from . import local_ai
+        from . import audio_vault, local_ai
         from .local_models import cancel, directory
+        from .technical import log
 
         cancel(directory(settings(), user_id), purge=True)
         cancel(local_ai.directory(settings(), user_id), purge=True)
+        try:
+            audio_vault.forget(settings().desktop_dir, user_id)
+        except OSError:
+            log("audio_key_cleanup_failed")
     return Response(status_code=204)

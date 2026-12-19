@@ -22,6 +22,7 @@ if (location.pathname === '/register' && document.querySelector('[name=username]
         window.probing = 'closing'
         mini.querySelector('.mini-expand').click()
     } else if (!mini && window.probing === 'closing') {
+        document.title = 'OpenLife probe: menu'
         window.probing = 'menu'
         ;(async () => {
             const enabled = await window.__TAURI_INTERNALS__.invoke('background',{action:'status'})
@@ -36,12 +37,15 @@ if (location.pathname === '/register' && document.querySelector('[name=username]
                 }
             }
             window.probing = 'locking'
+            document.title = 'OpenLife probe: locking'
             document.querySelector('button[aria-label="Заблокировать OpenLife"]').click()
         })()
     } else if (window.probing === 'locking' && document.querySelector('.desktop-lock input[type=password]')) {
+        document.title = 'OpenLife probe: locked'
         window.probing = 'locked'
         window.dispatchEvent(new CustomEvent('openlife:desktop',{detail:'mini'}))
-    } else if (window.probing === 'locked' && innerWidth < 500 && !mini && document.querySelector('.desktop-lock input[type=password]')) {
+    } else if (window.probing === 'locked' && !mini && !document.querySelector('.app-shell') &&
+        document.querySelector('[data-desktop-mode="mini"] .desktop-lock input[type=password]')) {
         document.title = 'OpenLife IPC OK'
     } else if (!window.probing) {
         document.title = window.__TAURI_INTERNALS__ ? 'OpenLife probe: loading' : 'OpenLife probe: no bridge'

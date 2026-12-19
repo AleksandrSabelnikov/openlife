@@ -180,7 +180,7 @@ export function App() {
   }, [navOpen, phone])
 
   let page: React.ReactNode
-  if (blocked) return screen
+  if (blocked) return <div data-desktop-mode={mini?'mini':'main'}>{screen}</div>
   if (cleanPath === '/welcome') return <Welcome done={() => navigate(token ? '/app' : '/', true)} />
   if (cleanPath === '/example') return <ExamplePage signedIn={!!token}/>
   if (!token) {

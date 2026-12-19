@@ -8,6 +8,7 @@ import './backup.css'
 const endpoint='/desktop/backup'
 type Summary={counts:Record<string,number>;bytes:number;waiting:number}
 const messages:Record<string,string>={
+    audio_key_unavailable:'Нет доступа к системному хранилищу ключей · Проверьте раздел «Безопасность»',
     backup_invalid:'Неверный пароль или файл повреждён',
     backup_version:'Эта версия копии не поддерживается',
     backup_space:'Недостаточно места на диске',

@@ -2,6 +2,7 @@ import {ProcessingPrefs} from './ProcessingPrefs'
 import {SystemAudio} from '../desktop/SystemAudio'
 import {Selection} from '../../motion/Selection'
 import {memo, useEffect, useLayoutEffect, useRef, useState, type RefObject} from 'react'
+import {draftWriteError,vaultError} from '../../draft-vault'
 import {AnimatePresence, motion} from 'motion/react'
 import {fmtClock, fmtBytes} from '../../api'
 import {recorder, type RecSnapshot} from '../../recorder'
@@ -315,7 +316,7 @@ export function RecorderPage({token, onOpenRecorded}: { token: string; onOpenRec
                     </div>
                 )}
 
-                {/* Mic/upload errors surface as top toasts (recorder.ts), not inline. */}
+                {(snap.error===vaultError||snap.error===draftWriteError)&&<p role="alert">{snap.error}</p>}
 
                 {((busy && permitted) || ((busy || snap.state === 'review') && snap.captions.length > 0)) &&
                     <LiveTranscript rows={snap.captions} status={snap.captionStatus} review={review} state={snap.state}/>}

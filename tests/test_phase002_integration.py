@@ -23,6 +23,81 @@ pytestmark = [
 ]
 
 
+def test_compare_deadlines_across_edited_meetings():
+    from datetime import UTC, datetime, timedelta
+    from uuid import uuid4
+
+    from openlife.meetings.domain import default_workspace
+    from openlife.meetings.models import Meeting
+    from openlife.models import Recording, Transcript, TranscriptSegment
+
+    client = TestClient(api.app)
+    auth, _ = account(client)
+    consent(client, auth)
+    owner = UUID(client.get("/api/v1/settings/profile", headers=auth).json()["id"])
+    lines = [
+        ["Договорились запустить сайт 15 марта."],
+        ["Решили запустить сайт 16 марта.", "Запуск сайта перенесли с 15 марта на 20 марта."],
+        ["Подтвердили запуск сайта 20 марта.", "Предлагаю запустить сайт 25 марта."],
+    ]
+    with Session(engine()) as db, db.begin():
+        for day, turns in enumerate(lines):
+            stamp = datetime(2026, 3, 1, tzinfo=UTC) + timedelta(days=day)
+            rid = uuid4()
+            record = Recording(
+                id=rid,
+                user_id=owner,
+                request_key=rid.hex,
+                sha256=rid.hex * 2,
+                size_bytes=1,
+                recorded_at=stamp,
+                status="ready",
+                title=f"Встреча {day}",
+            )
+            db.add(record)
+            db.flush()
+            db.add(default_workspace(record))
+            db.add(Transcript(recording_id=rid, user_id=owner, language="ru", provider="fixture"))
+            db.flush()
+            for i, text in enumerate(turns):
+                sid = uuid4()
+                db.add(
+                    TranscriptSegment(
+                        id=sid,
+                        user_id=owner,
+                        recording_id=rid,
+                        position=i,
+                        start=i * 10,
+                        end=i * 10 + 5,
+                        text=text,
+                    )
+                )
+                db.flush()
+                db.add(
+                    Memory(
+                        user_id=owner,
+                        segment_id=sid,
+                        observed_at=stamp,
+                        summary=text,
+                        embedding_model="fixture",
+                    )
+                )
+                if day == 2 and not i:
+                    confirmed = sid
+    url = "/api/v2/chat"
+    body = {"query": "Как изменился срок запуска сайта за последние три встречи?", "mode": "extractive"}
+    reply = client.post(url, headers=auth, json=body).json()
+    assert [c["stage"] for c in reply["claims"]] == ["decision", "move", "confirmation", "proposal"]
+    assert [c["source"]["start"] for c in reply["claims"]] == [0, 10, 0, 10]
+    assert "с 15 марта на 20 марта" in reply["answer"] and "25 марта" not in reply["answer"]
+    with Session(engine()) as db, db.begin():
+        db.get(Meeting, rid).edits = {f"s:{confirmed}": [{"text": "Уточним позже"}], f"s:{sid}": []}
+    assert not client.get(url + "/history", headers=auth).json()
+    reply = client.post(url, headers=auth, json=body).json()
+    assert "2 из 3" in reply["answer"] and "недостаточно" in reply["answer"]
+    assert all(c["source"]["recording_id"] != str(rid) for c in reply["claims"])
+
+
 def test_compare_latest_meetings_with_verified_history():
     from datetime import UTC, datetime, timedelta
     from uuid import uuid4

@@ -1,7 +1,8 @@
 import {useRef, useState} from 'react'
-import {Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Maximize2, X} from 'lucide-react'
+import {AudioLines, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, Maximize2, X} from 'lucide-react'
 import './tour.css'
 import installers from './installers.json'
+import notebookQR from './notebook-qr.svg'
 
 export const desktopTag = import.meta.env.VITE_DESKTOP_TAG || ''
 
@@ -84,39 +85,72 @@ function Commands({code}: {code:string}) {
     </div>
 }
 
+function device(): keyof typeof installers | 'mobile' | null {
+    const {userAgent, platform, maxTouchPoints} = navigator
+    if (/Android|iPhone|iPad|iPod|Mobile/i.test(`${platform} ${userAgent}`) ||
+        (/Mac/.test(platform) && maxTouchPoints > 1)) return 'mobile'
+    if (/CrOS/.test(userAgent)) return null
+    // macOS browsers can report MacIntel even on Apple Silicon. Always show the architecture.
+    if (/Mac/.test(platform)) return 'macOS Apple Silicon'
+    if (/ARM|aarch64|i[3-6]86/i.test(`${platform} ${userAgent}`)) return null
+    if (/Win/.test(platform)) return 'Windows x64'
+    if (/Linux/.test(platform)) return 'Linux x64'
+    return null
+}
+
 export function QuickStart({repository}: {repository:string}) {
     const [server, setServer] = useState(false)
-    const platform = /Android|iPhone|iPad/.test(navigator.userAgent) || navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform)
-        ? '' : /Mac/.test(navigator.platform) ? 'macOS Apple Silicon'
-        : /Win/.test(navigator.platform) ? 'Windows x64'
-        : /Linux/.test(navigator.platform) ? 'Linux x64' : ''
-    const downloads = Object.entries(installers).sort(([a],[b])=>Number(b===platform)-Number(a===platform))
+    const detected = device()
+    const mobile = detected === 'mobile'
+    const platform = mobile ? null : detected
+    const [system, architecture] = platform?.split(/ (.+)/) ?? []
     const release = `${repository}/releases/download/${desktopTag}`
     const clone = `git clone ${repository}.git\ncd openlife\n`
-    return <section id="install" className="site-chapter site-install" aria-label="Установка OpenLife">
-        <div>
-            <div className="site-index">04 / Установка</div>
-            <h2>Запустите <em>у себя</em></h2>
-            <p>Desktop и Mini для macOS, Windows и Linux — запись из меню и локальная расшифровка без Docker</p>
-            {desktopTag ? <div className="desktop-downloads">
-                {downloads.map(([os,file])=><a key={file} href={`${release}/${file}`} className={os===platform?'recommended':undefined}>
-                    Скачать для {os}
-                </a>)}
-                <a href={`${release}/SHA256SUMS`}>Контрольные суммы SHA-256</a>
-            </div> : <>
-                <a className="install-docs" href={`${repository}/actions/workflows/native.yml`}>Тестовая версия{platform && ` для ${platform}`}</a>
-                <p>Для скачивания тестовых сборок нужен аккаунт GitHub</p>
-            </>}
+    const browser = <article className="install-card install-browser">
+        <h3>В браузере</h3>
+        <p>Откройте аудиофайл и добавьте заметки с таймкодами без регистрации</p>
+        {!mobile && <img src={notebookQR} alt="QR-код для открытия аудиоблокнота на телефоне" width="136" height="136"/>}
+        <a className={`install-action${mobile ? ' recommended' : ''}`} href="#notebook">Открыть аудиоблокнот</a>
+    </article>
+    return <section id="install" className="site-install" aria-label="Установка OpenLife">
+        <div className="install-intro">
+            <AudioLines aria-hidden="true" size={56} strokeWidth={2.5}/>
+            <h2>Начните<br/> с OpenLife</h2>
+            <p>{mobile ? 'Делайте заметки на телефоне или скачайте приложение для компьютера' :
+                'Записывайте разговоры и превращайте речь в текст прямо на компьютере'}</p>
+            {desktopTag && <a href={`${repository}/releases/tag/${desktopTag}`}>OpenLife {desktopTag.slice(1)} <ChevronRight size={14}/></a>}
         </div>
-        <div className="install-guide">
-            <div className="tour-options" role="group" aria-label="Способ установки">
-                <button aria-pressed={!server} onClick={() => setServer(false)}>Демо</button>
-                <button aria-pressed={server} onClick={() => setServer(true)}>Свой сервер</button>
-            </div>
-            <p>{server ? 'Для установки нужны Git, Python 3 и Docker Compose' :
-                'Достаточно Git и Node.js 22 с npm — без регистрации и ключей моделей'}</p>
-            <details>
-                <summary>Команды запуска <ChevronDown size={16} aria-hidden="true"/></summary>
+        {mobile && browser}
+        <article className="install-card install-desktop">
+            <h3>На компьютере</h3>
+            <p>Диктофон Mini и локальная расшифровка с Whisper без интернета</p>
+            {desktopTag ? <>
+                {platform && <a className="install-action recommended" href={`${release}/${installers[platform]}`}>
+                    <Download size={17} aria-hidden="true"/>Скачать для {system}
+                </a>}
+                {platform && <small>{architecture} · .{installers[platform].split('.').pop()}</small>}
+                <div className="install-others">
+                    {Object.entries(installers).filter(([os])=>os!==platform).map(([os,file])=>
+                        <a key={file} href={`${release}/${file}`} aria-label={`Скачать для ${os}`}>
+                            {os}<Download size={16} aria-hidden="true"/>
+                        </a>)}
+                </div>
+                <a className="install-checksum" href={`${release}/SHA256SUMS`}>Контрольные суммы SHA-256</a>
+            </> : <>
+                <a className="install-action recommended" href={`${repository}/actions/workflows/native.yml`}>Тестовые сборки на GitHub</a>
+                <small>Нужен аккаунт GitHub</small>
+            </>}
+        </article>
+        {!mobile && browser}
+        <details className="install-guide">
+            <summary>Команды запуска <ChevronDown size={16} aria-hidden="true"/></summary>
+            <div>
+                <div className="tour-options" role="group" aria-label="Способ установки">
+                    <button aria-pressed={!server} onClick={() => setServer(false)}>Демо</button>
+                    <button aria-pressed={server} onClick={() => setServer(true)}>Свой сервер</button>
+                </div>
+                <p>{server ? 'Для установки нужны Git, Python 3 и Docker Compose' :
+                    'Достаточно Git и Node.js 22 с npm — без регистрации и ключей моделей'}</p>
                 {server ? <div key="server">
                     <Commands code={clone+'python3 scripts/configure.py'}/>
                     <p>Укажите в <code>.env</code> настройки распознавания речи и языковой модели, затем запустите приложение</p>
@@ -126,7 +160,7 @@ export function QuickStart({repository}: {repository:string}) {
                     <Commands code={clone+'npm --prefix web ci\nnpm --prefix web run demo'}/>
                     <p>Откройте локальный адрес из терминала</p>
                 </div>}
-            </details>
-        </div>
+            </div>
+        </details>
     </section>
 }

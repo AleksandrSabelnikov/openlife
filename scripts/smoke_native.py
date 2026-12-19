@@ -2,6 +2,7 @@
 
 import argparse
 import io
+import json
 import math
 import os
 import secrets
@@ -15,6 +16,8 @@ from array import array
 from contextlib import contextmanager
 from pathlib import Path
 from uuid import uuid4
+from xml.etree import ElementTree
+from zipfile import ZipFile
 
 import httpx
 
@@ -63,10 +66,25 @@ def launch(command, state):
                 raise RuntimeError("Desktop exited unsuccessfully")
 
 
-def check(command, state, audio, expect_speech, dialog=False):
+def hourly_fixture(audio):
+    """Place a short synthetic utterance at the start of each minute."""
+    with wave.open(io.BytesIO(audio)) as src:
+        if src.getparams()[:3] != (1, 2, 16000) or not 0 < src.getnframes() <= 16000 * 10:
+            raise ValueError("Expected up to 10 seconds of mono 16 kHz PCM16 synthetic speech")
+        minute = src.readframes(src.getnframes()).ljust(60 * 32000, b"\0")
+    out = io.BytesIO()
+    with wave.open(out, "wb") as dst:
+        dst.setparams((1, 2, 16000, 0, "NONE", ""))
+        for _ in range(60):
+            dst.writeframesraw(minute)
+    return out.getvalue()
+
+
+def check(command, state, audio, expect_speech, dialog=False, hour=False, previous=None):
     credentials = {"username": "demo", "password": secrets.token_urlsafe(24)}
-    with launch(command, state) as c:
+    with launch([str(previous.resolve())] if previous else command, state) as c:
         catalog = "/api/v2/desktop/whisper"
+        ai = "/api/v2/desktop/ai"
         updates = "/api/v2/desktop/updates"
         assert c.get(updates).status_code == 401
         assert c.post(updates + "/enable").status_code == 401
@@ -101,6 +119,7 @@ def check(command, state, audio, expect_speech, dialog=False):
                 time.sleep(1)
             assert status["speakers"]["installed"] and not status["speakers"]["enabled"], status["job"]
             c.put(speakers, params={"enabled": True}).raise_for_status()
+        started = time.monotonic()
         row = (
             c.post(
                 "/api/v1/recordings",
@@ -111,22 +130,65 @@ def check(command, state, audio, expect_speech, dialog=False):
             .json()
         )
         rid = row["id"]
-        deadline = time.monotonic() + 90
+        deadline = time.monotonic() + (600 if hour else 90)
         while row["status"] == "queued" and time.monotonic() < deadline:
             time.sleep(0.5)
             row = c.get("/api/v1/recordings").raise_for_status().json()[0]
         assert row["status"] == "ready", (row["status"], row.get("error_code"))
+        if previous:
+            owner = c.get("/api/v1/settings/profile").raise_for_status().json()["id"]
+            original = c.get(f"/api/v1/recordings/{rid}/transcript").raise_for_status().json()
+            marks = f"/api/v2/conversations/{rid}/marks"
+            c.post(marks, json={"start": 1, "end": 1, "label": "Контрольная отметка"}).raise_for_status()
+            saved = c.get(marks).raise_for_status().json()
+            assert saved
+        if hour:
+            print(f"One-hour fixture ready in {time.monotonic() - started:.1f}s")
     with launch(command, state) as c:
         url = f"/api/v2/media/{rid}/audio"
+        assert c.get(ai).status_code == 401
+        assert c.post(ai).status_code == 401
+        assert c.delete(ai).status_code == 401
         assert c.post("/api/v2/desktop/stop").status_code == 401
         assert c.get(url).status_code in (401, 403)
         token = c.post("/api/v1/auth/login", json=credentials).raise_for_status().json()["access_token"]
         c.headers["Authorization"] = "Bearer " + token
+        setup = c.get(ai).raise_for_status().json()
+        assert not setup["installed"] and not setup["partial"] and not setup["job"]
+        assert c.put("/api/v2/model-key", json={"provider": "builtin"}).status_code == 409
+        assert not c.get("/api/v2/chat/config").raise_for_status().json()["local_ai"]
         assert c.get(catalog).raise_for_status().json()["override"]
         transcript = c.get(f"/api/v1/recordings/{rid}/transcript").raise_for_status().json()
+        if previous:
+            current = c.get(updates).raise_for_status().json()
+            config = Path(__file__).resolve().parents[1] / "desktop/src-tauri/tauri.conf.json"
+            assert current["current"] == json.loads(config.read_bytes())["version"] != info["current"]
+            assert not current["automatic"]
+            assert c.get("/api/v1/settings/profile").raise_for_status().json()["id"] == owner
+            assert c.get("/api/v2/asr/config").raise_for_status().json()["enabled"]
+            assert c.get(marks).raise_for_status().json() == saved
+            assert transcript["segments"] == original["segments"]
+            print(
+                f"Upgrade {info['current']} -> {current['current']}: owner, consent, marks and transcript OK"
+            )
         assert transcript["provider"] == "local:whisper-tiny"
         if expect_speech:
             assert transcript["segments"]
+        if hour:
+            starts = [segment["start"] for segment in transcript["segments"]]
+            covered = sum(any(abs(t - minute * 60) <= 1 for t in starts) for minute in range(60))
+            print(f"Minute markers within one second: {covered}/60; last start: {starts[-1]:.2f}s")
+            assert covered == 60
+        # Recorder uploads have no explicit title. Open the workspace just as the UI does.
+        meeting = f"/api/v2/meetings/{rid}"
+        workspace = c.get(meeting).raise_for_status().json()
+        title = workspace["title"] or workspace["info"]["title"]
+        word = c.get(f"{meeting}/export/docx").raise_for_status()
+        with ZipFile(io.BytesIO(word.content)) as archive:
+            document = ElementTree.fromstring(archive.read("word/document.xml"))
+            assert title in "".join(document.itertext())
+        markdown = c.get(f"{meeting}/export/md").raise_for_status()
+        assert markdown.text.startswith(f"# {title}\n")
         if dialog:
             result = c.get(f"/api/v2/conversations/{rid}").raise_for_status().json()
             labels = [s["speaker"] for s in result["segments"]]
@@ -148,22 +210,33 @@ def check(command, state, audio, expect_speech, dialog=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--binary", type=Path)
+    parser.add_argument(
+        "--previous-binary", type=Path, help="Create the temporary profile in an earlier Desktop release"
+    )
     parser.add_argument("--model-dir", type=Path)
     parser.add_argument("--synthetic-speech", type=Path)
+    parser.add_argument("--hour", action="store_true", help="Repeat a short synthetic WAV once per minute")
     parser.add_argument(
         "--dialog", action="store_true", help="Download speaker models and check A-B-A-B speech"
     )
     args = parser.parse_args()
+    if args.previous_binary and (not args.binary or args.hour):
+        parser.error("--previous-binary requires --binary and cannot be combined with --hour")
     if args.dialog and not args.synthetic_speech:
         parser.error("--dialog requires --synthetic-speech")
+    if args.hour and (args.dialog or not args.synthetic_speech):
+        parser.error("--hour requires --synthetic-speech and cannot be combined with --dialog")
     cmd = [str(args.binary.resolve())] if args.binary else [sys.executable, "-m", "openlife.desktop"]
     if args.model_dir:
         cmd.extend(["--model-dir", str(args.model_dir.resolve())])
     with tempfile.TemporaryDirectory(prefix="OpenLife test ", dir=os.environ.get("LOCALAPPDATA")) as temp:
+        audio = args.synthetic_speech.read_bytes() if args.synthetic_speech else tone()
         check(
             cmd,
             Path(temp),
-            args.synthetic_speech.read_bytes() if args.synthetic_speech else tone(),
+            hourly_fixture(audio) if args.hour else audio,
             bool(args.synthetic_speech),
             args.dialog,
+            args.hour,
+            args.previous_binary,
         )

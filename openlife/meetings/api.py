@@ -362,7 +362,7 @@ def export(
     doc = {**doc, "fields": {k: doc["fields"].get(k, "") for k in m.info["template_spec"]["sections"]}}
     payload, mime = render(
         fmt,
-        r.title,
+        r.title or m.info.get("title") or "Разговор",
         rid,
         rows,
         doc,
@@ -906,6 +906,8 @@ async def structure_meeting(rid: UUID, body: AnalysisRequest, user: ModelOwner, 
     with free.ai_request(user):
         try:
             result = await build_protocol(chunks, sections)
+        except ProtocolTooLong:
+            raise HTTPException(422, "protocol_transcript_too_long") from None
         except (ValueError, ProviderError, TimeoutError):
             raise HTTPException(503, "structured_protocol_unavailable") from None
         m = owned(session, user, rid, True)

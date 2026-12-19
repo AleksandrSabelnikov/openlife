@@ -127,18 +127,29 @@ def database(state):
 def work(stop):
     from sqlalchemy.orm import Session
 
+    from . import diarization, local_speech, voice
     from .db import engine
     from .scheduler import cleanup_calendar, delete_objects, dispatch, enforce_retention, free
     from .technical import log
     from .worker import run_audio
 
-    cleanup_at = 0
+    cleanup_at = retention_at = 0
     while not stop.is_set():
         try:
-            if time.monotonic() >= cleanup_at:
+            now = time.monotonic()
+            local_speech.expire_whisper(now)
+            for model in (diarization.detector, voice.extractor):
+                model.expire(now)
+            if now >= cleanup_at:
                 cleanup_calendar()
                 cleanup_at = time.monotonic() + 3600
-            for operation in (delete_objects, enforce_retention, free.recover, dispatch):
+            if now >= retention_at:
+                with Session(engine()) as db, db.begin():
+                    purged = enforce_retention(db)
+                # Drain outstanding batches promptly, but avoid repeatedly
+                # scanning the whole archive when nothing has expired.
+                retention_at = time.monotonic() + (0 if purged else 60)
+            for operation in (delete_objects, free.recover, dispatch):
                 with Session(engine()) as db, db.begin():
                     jobs = operation(db)
                 for job in jobs or ():
@@ -157,7 +168,7 @@ def application(url, dist, shutdown, updates):
     from starlette.middleware.trustedhost import TrustedHostMiddleware
     from starlette.responses import Response
 
-    from . import local_models
+    from . import local_ai, local_models
     from .api import app
     from .auth import Owner
     from .config import model_settings
@@ -203,6 +214,40 @@ def application(url, dist, shutdown, updates):
         else:
             raise HTTPException(404, "unknown_action")
         return updates.snapshot()
+
+    @app.get("/api/v2/desktop/ai")
+    def ai_status(user: Owner):
+        root = local_ai.directory(model_settings(), user)
+        return {
+            "installed": local_ai.installed(root),
+            "partial": local_ai.partial_size(root),
+            "size": local_ai.SIZE + (local_ai.BUILD[1] if local_ai.BUILD else 0),
+            "job": local_models.download_status(root),
+        }
+
+    @app.post("/api/v2/desktop/ai", status_code=202)
+    def ai_download(user: Owner):
+        try:
+            local_ai.start(local_ai.directory(model_settings(), user))
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from None
+        return {"accepted": True}
+
+    @app.delete("/api/v2/desktop/ai/download")
+    def ai_cancel(user: Owner):
+        local_models.cancel(local_ai.directory(model_settings(), user))
+        return {"cancelled": True}
+
+    @app.delete("/api/v2/desktop/ai")
+    def remove_ai(user: ModelOwner):
+        cfg = model_settings()
+        if cfg.builtin_ai_dir:
+            raise HTTPException(409, "model_active")
+        try:
+            local_models.remove_inactive(local_ai.directory(cfg, user))
+        except (ValueError, OSError):
+            raise HTTPException(409, "busy") from None
+        return {"removed": True}
 
     @app.get("/api/v2/desktop/whisper")
     def whisper_models(user: ModelOwner):
@@ -258,8 +303,11 @@ def application(url, dist, shutdown, updates):
 
 
 def serve(args, state, db_url, key, model, updates):
+    from .config import DESKTOP_OLLAMA, settings
+
     url = f"http://127.0.0.1:{args.port}"
     os.environ.update(
+        OPENLIFE_OLLAMA_URL=DESKTOP_OLLAMA,
         OPENLIFE_DATABASE_URL=db_url,
         OPENLIFE_PUBLIC_URL=url,
         OPENLIFE_MODEL_VAULT_KEY=key,
@@ -270,7 +318,6 @@ def serve(args, state, db_url, key, model, updates):
         OPENLIFE_S3_ACCESS_KEY="",
         OPENLIFE_S3_SECRET_KEY="",
     )
-    from .config import settings
     from .db import engine
     from .storage import ensure_bucket
 

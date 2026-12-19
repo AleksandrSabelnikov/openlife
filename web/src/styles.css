@@ -286,7 +286,8 @@ h1, h2, h3, h4, p {
 }
 
 ::selection {
-    background: color-mix(in srgb, var(--accent) 35%, transparent);
+    background-color: #2463bd;
+    color: #fff;
 }
 
 .muted {
@@ -3310,6 +3311,9 @@ h1, h2, h3, h4, p {
 .protocol-highlight { background: var(--fill); border-radius: 7px; padding: .7rem .85rem; }
 .protocol-highlight small { display: block; color: var(--muted); font-size: .7rem; letter-spacing: .05em; }
 .protocol-highlight p { margin-top: .25rem; font-weight: 600; }
+.protocol-excerpt { display:flex; align-items:baseline; gap:.75rem; margin-top:.5rem; }
+.protocol-excerpt .time-chip { flex:none; font-variant-numeric:tabular-nums; }
+.protocol-excerpt .protocol-text { margin:0; font-weight:450; }
 .protocol-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: .2rem 0 0; }
 .protocol-metrics div { display: flex; flex-direction: column-reverse; justify-content: flex-end; }
 .protocol-metrics dd { font-size: 1.35rem; font-variant-numeric: tabular-nums; }
@@ -4483,7 +4487,15 @@ h1, h2, h3, h4, p {
 .record-room .rec-review-marks button { justify-content:flex-start; background:var(--fill); overflow-wrap:anywhere; text-align:left; }
 .record-room .rec-review-marks time { color:var(--brand); font-family:var(--font-mono); }
 .record-room .rec-wave-lg { height:5rem; }
-.record-room [data-state=idle] .rec-wave-lg { display:none; }
+.record-room :is([data-state=idle],[data-state=review]) .rec-wave-lg { display:none; }
+.record-room [data-state=review] .recorder-state { padding:0; }
+.record-room .rec-footnote .processing-prefs { margin:auto; text-align:center; }
+.record-room .rec-footnote .processing-prefs button { min-height:44px; color:var(--ink); font-size:.9rem; }
+.record-room [data-state=review] .processing-prefs button {
+    margin-top:.75rem; padding:0 1.25rem; border-radius:12px; text-decoration:none;
+    background:var(--ink); color:var(--surface);
+}
+.record-room .rec-footnote .rec-controls { margin-top:.75rem; }
 .record-room .rec-footnote { border-top:1px solid var(--border); padding-top:1rem;text-align:center;font-size:.81rem; }
 .settings-page { max-width:62rem; }
 .settings-page .settings-stack { grid-template-columns:clamp(13rem,20vw,15rem) minmax(0,1fr); align-items:start; gap:clamp(1rem,3vw,2rem); }
@@ -4502,7 +4514,9 @@ h1, h2, h3, h4, p {
 .welcome-copy { padding:1.15rem clamp(1rem,4vw,1.65rem); }
 .welcome-copy h2 { font-size:1.4rem; letter-spacing:-.04em; color:#171717; }
 .welcome-copy p { margin:.65rem 0; color:#505050; line-height:1.5; }
-.welcome-actions { display:grid; margin-top:1.2rem; }
+.welcome-actions { display:grid; gap:.5rem; margin-top:1.2rem; }
+.welcome-card .welcome-actions button { min-height:44px; border-radius:12px; }
+.welcome-card .welcome-actions button:not(.solid) { color:#242424; background:#f4f4f5; border:none; box-shadow:none; }
 .welcome-actions .solid { background:#171717; color:white; }
 .settings-group { display:grid; grid-template-columns:minmax(0,1fr); gap:1rem; }
 .settings-page .setting { margin:0; min-width:0; padding:1.25rem; overflow-wrap:anywhere; }

@@ -14,6 +14,8 @@ make stop     # останавливает процессы приложения
 
 Для проверки интерфейса без Docker: установите зависимости через `npm --prefix web ci`, один раз выполните `(cd web && npx playwright install chromium --only-shell)`, затем `npm --prefix web run test:ui`. Playwright откроет сборку на `127.0.0.1:4175` с тестовыми ответами API. Для снимков узкого и широкого экранов добавьте `OPENLIFE_SYNTHETIC_SCREENSHOTS=1` перед командой; результаты попадут в `web/test-results/`.
 
+Для проверки чата и протокола с настоящей Qwen3 задайте `OPENLIFE_TEST_QWEN_DIR` — каталог тестового аккаунта `native/ai/<id>`, содержащий установленный движок и модель. Выполните `.venv/bin/pytest -m real_ai tests/test_local_ai_live.py`. Проверка использует синтетические реплики, не загружает модель и не обращается к записям пользователя.
+
 ## Мобильный клиент
 
 В `mobile/` выполните `npm ci` на Node.js 22.24 или новее, затем `npm run ios -- --device` с Xcode и CocoaPods или `npm run android -- --device` с Android SDK. Для проверки фоновой записи нужна нативная сборка с разрешениями из `app.json`.
@@ -25,7 +27,7 @@ make stop     # останавливает процессы приложения
 ## Как отправить изменение с проверками
 
 1. Создайте ветку от актуального `main`: `git switch -c feature/название`.
-2. Для локальных проверок нужны Git, uv, Node 22, FFmpeg и Docker. Установите зависимости: `uv sync --locked --python 3.12` и `npm --prefix web ci`.
+2. Для локальных проверок нужны Git, uv, Node 22, FFmpeg и Gitleaks 8.24.3 либо Docker. Установите зависимости: `uv sync --locked --python 3.12` и `npm --prefix web ci`. Для запуска без Docker установите `gitleaks` в `PATH` и выполните `export OPENLIFE_NO_DOCKER=1` в текущем терминале. Это действует и для `pre-push`. Если сканер недоступен, проверка завершится ошибкой.
 3. Один раз в своём клоне включите `git config --local core.hooksPath .githooks`. Если у вас уже есть собственные hooks, вызовите `bash scripts/check-fast.sh` из существующего `pre-push`.
 4. Отметьте только файлы вашей задачи (`git add <файл>`), проверьте `git diff --cached`, сделайте commit и `git push -u origin HEAD`. Перед push запускаются Ruff, проверка форматирования, backend unit-тесты, скан секретов, сборка Web и Vitest. Любая ошибка останавливает push. Отдельный запуск: `bash scripts/check-fast.sh`.
 5. Откройте pull request в `main` и укажите связанную задачу. В `NESHTAT/openlife` защищённая ветка принимает изменения только через PR. Перед объединением обновите ветку относительно `main`, дождитесь успешных `fast` и `acceptance` и закройте обсуждения после исправлений. Внешнее одобрение не обязательно. Удаление и принудительная перезапись `main` запрещены.

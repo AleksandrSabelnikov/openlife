@@ -209,7 +209,7 @@ def handle(request, session, chunks):
             result={
                 "protocolVersion": version if version in VERSIONS else VERSIONS[-1],
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "OpenLife", "version": "0.5.0"},
+                "serverInfo": {"name": "OpenLife", "version": "0.5.1"},
             },
         )
     if method == "ping":

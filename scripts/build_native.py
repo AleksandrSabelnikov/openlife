@@ -71,6 +71,16 @@ def package(work, folder, out, speech):
         (app / "Resources").mkdir()
         shutil.copy(SHELL / "icons/icon.icns", app / "Resources")
         shutil.copy(launcher, app / "MacOS/OpenLife")
+        run(
+            "swiftc",
+            "-O",
+            "-parse-as-library",
+            "-target",
+            "arm64-apple-macos13.0",
+            "desktop/OpenLifeAudio.swift",
+            "-o",
+            app / "MacOS/OpenLifeAudio",
+        )
         shutil.move(folder, app / "MacOS/server")
         (app / "Info.plist").write_bytes(
             plistlib.dumps(
@@ -83,6 +93,8 @@ def package(work, folder, out, speech):
                     "CFBundleVersion": "1",
                     "CFBundleIconFile": "icon.icns",
                     "NSMicrophoneUsageDescription": "OpenLife использует микрофон для записи разговоров",
+                    "NSAudioCaptureUsageDescription": "Для записи звука приложений вместе с микрофоном",
+                    "NSScreenCaptureUsageDescription": "Для записи системного звука без сохранения изображения",
                 }
             )
         )

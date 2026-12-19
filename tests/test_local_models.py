@@ -10,8 +10,84 @@ import httpx
 import pytest
 
 from openlife import local_models
-from openlife.local_speech import speech_ranges
+from openlife.audio_cache import AudioModel
+from openlife.local_speech import speech_ranges, timed_phrases
 from openlife.remote_asr import GROQ_URL, LOCAL_MODELS, consent_scope
+
+
+def test_audio_model_idle_deadline_moves_on_use_and_reloads_after_expiry(monkeypatch):
+    clock = 0
+    monkeypatch.setattr("openlife.audio_cache.monotonic", lambda: clock)
+
+    @AudioModel
+    def load(variant):
+        return SimpleNamespace(variant=variant)
+
+    first = load("small")
+    clock = 50
+    assert load("small") is first
+    clock = 65
+    load.expire(clock)
+    assert load("small") is first
+    clock = 126
+    load.expire(clock)
+    assert load("small") is not first
+    assert first.variant == "small"
+
+
+def test_audio_model_switch_releases_old_weights_before_load_and_can_retry():
+    import weakref
+
+    class Model:
+        pass
+
+    @AudioModel
+    def load(variant):
+        if variant == "missing":
+            assert previous() is None
+            raise OSError("missing weights")
+        return Model()
+
+    previous = weakref.ref(load("tiny"))
+    with pytest.raises(OSError):
+        load("missing")
+    assert isinstance(load("tiny"), Model)
+
+
+def test_speaker_input_keeps_pcm_at_block_boundaries_and_rejects_truncation(tmp_path):
+    np = pytest.importorskip("numpy")
+    from openlife.diarization import SherpaDiarization
+
+    path = tmp_path / "conversation.wav"
+    values = np.zeros(65539, dtype="<i2")
+    values[-4:] = [-32768, 32767, -1, 1]
+    with wave.open(str(path), "wb") as target:
+        target.setparams((1, 2, 16000, 0, "NONE", ""))
+        target.writeframes(values.tobytes())
+    samples = SherpaDiarization._samples(path)
+    assert samples.dtype == np.float32
+    np.testing.assert_array_equal(samples, values.astype(np.float32) / 32768)
+    path.write_bytes(path.read_bytes()[:-2])
+    with pytest.raises(ValueError, match="truncated"):
+        SherpaDiarization._samples(path)
+
+
+def test_whisper_times_preserve_full_phrases_and_stay_inside_speaker_turn():
+    result = SimpleNamespace(
+        text="Мы решили продолжить. Какие сроки?",
+        segment_texts=[" Мы решили", " продолжить.", " Какие сроки?"],
+        segment_timestamps=[0.1, 1.0, 3.0],
+        segment_durations=[0.9, 1.5, 1.1],
+    )
+    parts = timed_phrases(result, 20, 24)
+    assert [(p.start, p.end, p.text) for p in parts] == [
+        (20.1, 22.5, "Мы решили продолжить."),
+        (23, 24, "Какие сроки?"),
+    ]
+    for offsets in ([0, 1], [0, 1, 2], [0, 1, float("nan")], [0, 1, 5]):
+        result.segment_timestamps = offsets
+        (whole,) = timed_phrases(result, 20, 24)
+        assert (whole.start, whole.end, whole.text) == (20, 24, result.text)
 
 
 def archive():

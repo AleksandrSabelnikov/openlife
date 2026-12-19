@@ -168,11 +168,14 @@ export function ConversationDetail({token, id}: { token: string; id: string }) {
     const activity = useActivity(id, token, true)
     const a = activity.snapshot
     const ready = a?.record.status === 'ready'
+    // The conversation endpoint requires a transcript, which does not exist while processing.
+    const loadConversation = ready || (!a && activity.connection !== 'connecting')
 
     useEffect(() => {
         const c = new AbortController()
         setErr('');
         setInfo(undefined)
+        if (!loadConversation) return
         void v2<ConvInfo>(token, `/conversations/${id}`, {signal: c.signal})
             .then(d => {
                 if (c.signal.aborted) return
@@ -181,16 +184,11 @@ export function ConversationDetail({token, id}: { token: string; id: string }) {
             })
             .catch(e => {
                 if (c.signal.aborted) return
-                const processing = ['queued', 'starting', 'downloading', 'normalizing', 'transcribing', 'diarizing', 'extracting', 'embedding', 'saving'].includes(a?.record.status ?? '')
-                if (e instanceof Error && e.message === 'not_found' && !processing) setErr('Разговор не найден или уже удалён')
-                else if (!processing) setErr('Не удалось открыть карточку — проверьте соединение')
+                if (e instanceof Error && e.message === 'not_found') setErr('Разговор не найден или уже удалён')
+                else setErr('Не удалось открыть карточку — проверьте соединение')
             })
         return () => c.abort()
-    }, [token, id, ver, a?.record.status])
-
-    useEffect(() => {
-        if (a?.record.status === 'ready') setErr('')
-    }, [a?.record.status])
+    }, [token, id, ver, loadConversation])
 
     useEffect(() => {
         const c = new AbortController()
@@ -207,10 +205,10 @@ export function ConversationDetail({token, id}: { token: string; id: string }) {
     useEffect(() => {
         if (!ready) return
         const c = new AbortController()
-        void v2<WS>(token, `/meetings/${id}`, {signal: c.signal})
+        void v2<Omit<WS,'title'> & {title:string|null}>(token, `/meetings/${id}`, {signal: c.signal})
             .then(d => {
                 if (!c.signal.aborted) {
-                    setWs(d);
+                    setWs({...d,title:d.title || `Разговор от ${fmtStamp(d.date)}`})
                     setWsErr('')
                 }
             })
@@ -337,7 +335,7 @@ export function ConversationDetail({token, id}: { token: string; id: string }) {
                 const url = URL.createObjectURL(blob)
                 const el = document.createElement('a')
                 el.href = url;
-                const title = ws?.title.replace(/[\\/:*?"<>|]/g, ' ').trim().slice(0, 100)
+                const title = displayTitle.replace(/[\\/:*?"<>|]/g, ' ').trim().slice(0, 100)
                 const label = exportKind === 'transcript' ? 'Расшифровка'
                     : fmt === 'xlsx' || fmt === 'csv' ? 'Поручения' : 'Протокол'
                 el.download = `${title || 'OpenLife'} — ${label}.${fmt}`;
@@ -360,6 +358,7 @@ export function ConversationDetail({token, id}: { token: string; id: string }) {
     }
 
     const tabCount = (ws?.tasks.length ?? 0) + (ws?.analysis.length ?? 0) + marks.length + (ws?.comments.length ?? 0)
+    const speakerCount = ws ? new Set([...ws.turns, ...ws.rows].map(t => t.speaker).filter(Boolean)).size : 0
     const displayTitle = savedTitle || a?.record.title || ws?.title ||
         (a || info ? `Разговор от ${fmtStamp(a?.record.recorded_at ?? info!.recorded_at)}` : 'Разговор')
 
@@ -411,8 +410,8 @@ export function ConversationDetail({token, id}: { token: string; id: string }) {
                         <span>{fmtStamp(a.record.recorded_at)}</span>
                         {a.record.duration_seconds ? <span>{fmtClock(a.record.duration_seconds)}</span> : null}
                         {a.record.size_bytes ? <span>{(a.record.size_bytes / 1048576).toFixed(1)} МиБ</span> : null}
-                        {ready && ws && !transcriptDeleted && <button className="time-chip" onClick={() => setTab('speakers')}>Спикеров
-                            в записи: {new Set([...ws.turns, ...ws.rows].map(t => t.speaker).filter(Boolean)).size} · Проверить имена</button>}
+                        {ready && speakerCount > 0 && !transcriptDeleted && <button className="time-chip" onClick={() => setTab('speakers')}>
+                            Спикеров в записи: {speakerCount} · Проверить имена</button>}
                         <span className="status-pill">{transcriptDeleted ? 'Только аудиозапись'
                             : ready && (ws?.info.auto_protocol_fallback || ws?.info.auto_protocol_not_enabled) ? 'Расшифровка готова · базовый черновик'
                             : ready && ws?.info.auto_protocol_partial ? 'Протокол готов частично' : describe(a)}</span>
@@ -740,7 +739,9 @@ function ProtocolReadout({ws, seek}: {ws: WS; seek: (t: number, p?: boolean) => 
     const lines = (name: string) => (fields[name] || '').split('\n').map(s => s.trim()).filter(Boolean)
     const summary = lines('Краткое содержание')
     const summaryRefs = refs['Краткое содержание'] ?? []
-    const prose = summary.length > 0 && summaryRefs.every(ref => ref.origin === 'summary')
+    const excerpts = summaryRefs.some(ref => ref.origin !== 'summary')
+    const linked = excerpts && summary.length === summaryRefs.length && summary.every((line,i) =>
+        line === summaryRefs[i].text || line.endsWith(`: ${summaryRefs[i].text}`))
     const decisions = lines('Решения')
     const questions = lines('Открытые вопросы')
     const count = (name: string, value: number) => <div><dt>{name}</dt><dd>{String(value).padStart(2, '0')}</dd></div>
@@ -748,9 +749,18 @@ function ProtocolReadout({ws, seek}: {ws: WS; seek: (t: number, p?: boolean) => 
     const extras = ws.info.template_spec.sections.filter(name => ![...indexed, 'Дата и время', 'Номер протокола'].includes(name))
     const source = (ref: Pick<WRef, 'text' | 'start'>, label: string) => <button className="time-chip" title={ref.text}
         aria-label={`Источник ${label}, ${fmtClock(ref.start)}`} onClick={() => seek(ref.start, true)}>{fmtClock(ref.start)}</button>
-    const sources = (name: string) => !!refs[name]?.length && <div className="protocol-sources">
-        <span>Источники</span>{refs[name].map((ref, i) => <span key={i}>{source(ref, name)}</span>)}
-    </div>
+    const sources = (name: string) => {
+        const times = new Map<number, Set<string>>()
+        for (const ref of refs[name] ?? []) {
+            if (!times.has(ref.start)) times.set(ref.start, new Set())
+            times.get(ref.start)!.add(ref.text)
+        }
+        return times.size > 0 && <div className="protocol-sources">
+            <span>{times.size === 1 ? 'Источник' : 'Источники'}</span>
+            {Array.from(times, ([start, quotes]) =>
+                <span key={start}>{source({start, text: Array.from(quotes).join('\n')}, name)}</span>)}
+        </div>
+    }
     const section = (num: string, title: string, content: React.ReactNode) =>
         ws.info.template_spec.sections.includes(indexed[Number(num) - 1]) && <section className="protocol-block">
         <h4><span>{num} /</span> {title}</h4>{content}
@@ -772,9 +782,14 @@ function ProtocolReadout({ws, seek}: {ws: WS; seek: (t: number, p?: boolean) => 
                     <b>{`${p.first} ${p.last}`.trim()}</b><small>{[p.position, p.role].filter(Boolean).join(' · ')}</small></li>
             )}</ul> : <p className="protocol-meta">Участники не указаны</p>)}
         {section('02', 'Краткое содержание', <>
-            {prose ? <aside className="protocol-highlight"><small>КОРОТКО О ВСТРЕЧЕ</small><p className="protocol-text">{summary.join('\n')}</p></aside>
+            {summary.length ? <aside className="protocol-highlight">
+                <small>{excerpts ? 'КЛЮЧЕВЫЕ РЕПЛИКИ' : 'КОРОТКО О ВСТРЕЧЕ'}</small>
+                {linked ? summary.map((line,i)=><div className="protocol-excerpt" key={i}>
+                    {source(summaryRefs[i],'Краткое содержание')}<p className="protocol-text">{line}</p>
+                </div>) : <p className="protocol-text">{summary.join('\n')}</p>}
+            </aside>
                 : <p className="protocol-meta">Краткое описание ещё не сформировано</p>}
-            {sources('Краткое содержание')}
+            {!linked && sources('Краткое содержание')}
             <dl className="protocol-metrics">{count('Решения', decisions.length)}{count('Поручения', tasks.length)}{count('Открытые вопросы', questions.length)}</dl>
         </>)}
         {section('03', 'Принятые решения', decisions.length ? <>

@@ -105,7 +105,7 @@ export function UploadPage({token, initialFiles = []}: {
     const [files, setFiles] = useState<File[]>(() => initialFiles.filter(f => AUDIO_EXT.test(f.name) && f.size).slice(0, 12))
     // Shared.
     const [permitted, setPermitted] = useState(false)
-    type ProtocolConsent = { external_consent_scope: string | null; auto_protocol: boolean }
+    type ProtocolConsent = { external_consent_scope: string | null; auto_protocol: boolean; local_ai?: boolean; analysis_model?: string }
     const [protocolConsent, setProtocolConsent] = useState<ProtocolConsent>()
     const [enableAutoProtocol, setEnableAutoProtocol] = useState(false)
     const [limits, setLimits] = useState<RecordingLimits>()
@@ -342,7 +342,9 @@ export function UploadPage({token, initialFiles = []}: {
             : <label className="consent-check">
                 <input type="checkbox" checked={enableAutoProtocol} disabled={transferring}
                        onChange={e => setEnableAutoProtocol(e.target.checked)}/>
-                Разрешаю передавать стенограммы новых записей настроенной AI-модели для автоматического протокола
+                {protocolConsent?.local_ai
+                    ? `Разрешаю анализировать стенограммы новых записей на этом компьютере для автоматического протокола · ${protocolConsent.analysis_model}`
+                    : 'Разрешаю передавать стенограммы новых записей настроенной AI-модели для автоматического протокола'}
             </label>
     )
 

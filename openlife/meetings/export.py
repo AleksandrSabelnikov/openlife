@@ -70,10 +70,8 @@ def docx(title, protocol, rid, style="classic", *, participants=(), meta=None):
         return {"text": clean(text), "status": None, "url": url}
 
     def sources(name):
-        return [
-            item("Источник · " + stamp(ref["start"]).split(",")[0], link(rid, ref["start"]))
-            for ref in protocol.get("refs", {}).get(name, [])
-        ]
+        starts = dict.fromkeys(ref["start"] for ref in protocol.get("refs", {}).get(name, []))
+        return [item("Источник · " + stamp(start).split(",")[0], link(rid, start)) for start in starts]
 
     def section(heading, items, **extra):
         return {"title": heading, "items": items, "limited": False, **extra}
@@ -87,7 +85,7 @@ def docx(title, protocol, rid, style="classic", *, participants=(), meta=None):
         ]
     summary, decisions, questions = map(lines, ("Краткое содержание", "Решения", "Открытые вопросы"))
     summary_refs = protocol.get("refs", {}).get("Краткое содержание", [])
-    summary_prose = summary and all(ref.get("origin") == "summary" for ref in summary_refs)
+    excerpts = any(ref.get("origin") != "summary" for ref in summary_refs)
     task_rows = [
         [
             clean(
@@ -120,14 +118,15 @@ def docx(title, protocol, rid, style="classic", *, participants=(), meta=None):
         section(
             "02 / Краткое содержание",
             [
-                *([] if summary_prose else [item("Краткое описание ещё не сформировано.")]),
+                *([] if summary else [item("Краткое описание ещё не сформировано.")]),
                 *sources("Краткое содержание"),
                 item(
                     f"Решения: {len(decisions):02}    Поручения: {len(tasks):02}"
                     f"    Открытые вопросы: {len(questions):02}"
                 ),
             ],
-            highlight=clean("\n".join(summary)) if summary_prose else None,
+            highlight=clean("\n".join(summary)) if summary else None,
+            highlight_label="Ключевые реплики" if excerpts else "Коротко о встрече",
         ),
         section(
             "03 / Принятые решения",

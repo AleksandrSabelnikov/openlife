@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-system-audio"
+description = "Enables the system_audio command without any pre-configured scope."
+commands.allow = ["system_audio"]
+
+[[permission]]
+identifier = "deny-system-audio"
+description = "Denies the system_audio command without any pre-configured scope."
+commands.deny = ["system_audio"]

@@ -8,9 +8,11 @@ import { makeId } from './activity'
 import { loadSession } from './session'
 import { toast } from './toast-store'
 import { LiveCaptions, type Caption } from './live-captions'
+import { SystemMix } from './system-audio'
 
 export type MarkDraft = { at: number; label: string }
 export type RecSnapshot = {
+  systemAudio: boolean
   state: 'idle' | 'recording' | 'paused' | 'review' | 'uploading'
   preview: Blob | null
   captions: Caption[]
@@ -19,6 +21,7 @@ export type RecSnapshot = {
   marks: MarkDraft[]
   progress: number | null
   uncertain: boolean
+  interrupted: boolean
   error: string | null
   pendingId: string | null
   pendingSize: number
@@ -43,29 +46,51 @@ function idb(): Promise<IDBDatabase> {
   return dbPromise
 }
 
-async function idbPut(key: string, blob: Blob): Promise<void> {
+type Take = { count:number; size:number; type:string; marks:MarkDraft[]; interrupted?:boolean; seconds?:number }
+const partsOf = (key:string) => IDBKeyRange.bound([key,0], [key,Infinity])
+
+async function idbAppend(key: string, take: Take, parts: Blob[]): Promise<void> {
   const db = await idb()
   return new Promise((resolve, reject) => {
     const tx = db.transaction(IDB_STORE, 'readwrite')
-    tx.objectStore(IDB_STORE).put(blob, key)
+    const store = tx.objectStore(IDB_STORE)
+    // Readers see either the previous complete prefix or all the new parts and marks.
+    parts.forEach((part, i) => store.put(part, [key, take.count - parts.length + i]))
+    store.put(take, key)
     tx.oncomplete = () => resolve()
-    tx.onerror = () => reject(tx.error)
+    tx.onabort = () => reject(tx.error)
   })
 }
 
-async function idbGet(key: string): Promise<Blob | null> {
+async function idbRead(key: string): Promise<({blob:Blob} & Pick<Take,'marks'|'interrupted'|'seconds'>) | null> {
   const db = await idb()
   return new Promise((resolve, reject) => {
-    const req = db.transaction(IDB_STORE, 'readonly').objectStore(IDB_STORE).get(key)
-    req.onsuccess = () => resolve((req.result as Blob) ?? null)
-    req.onerror = () => reject(req.error)
+    const tx = db.transaction(IDB_STORE, 'readonly')
+    const store = tx.objectStore(IDB_STORE)
+    const req = store.get(key)
+    const legacy = store.get(`${key}:marks`)
+    const parts = store.getAll(partsOf(key))
+    tx.onabort = () => reject(tx.error)
+    tx.oncomplete = () => {
+      const take: Take | Blob | undefined = req.result
+      if (!take) return resolve(null)
+      if (take instanceof Blob) {
+        // Drafts from previous releases are one blob plus a JSON sidecar.
+        const meta: Blob | undefined = legacy.result
+        return resolve(meta ? meta.text().then(text => ({blob:take, marks:JSON.parse(text)})) : {blob:take, marks:[]})
+      }
+      const blob = new Blob(parts.result, {type:take.type})
+      resolve(parts.result.length === take.count && blob.size === take.size
+        ? {blob, marks:take.marks, interrupted:take.interrupted, seconds:take.seconds} : null)
+    }
   })
 }
 
-async function idbKeys(): Promise<string[]> {
+async function idbKeys(prefix:string): Promise<string[]> {
   const db = await idb()
   return new Promise((resolve, reject) => {
-    const req = db.transaction(IDB_STORE, 'readonly').objectStore(IDB_STORE).getAllKeys()
+    const range = IDBKeyRange.bound(prefix, prefix + '\uffff')
+    const req = db.transaction(IDB_STORE, 'readonly').objectStore(IDB_STORE).getAllKeys(range)
     req.onsuccess = () => resolve(req.result as string[])
     req.onerror = () => reject(req.error)
   })
@@ -75,9 +100,12 @@ async function idbDelete(key: string): Promise<void> {
   const db = await idb()
   return new Promise((resolve, reject) => {
     const tx = db.transaction(IDB_STORE, 'readwrite')
-    tx.objectStore(IDB_STORE).delete(key)
+    const store = tx.objectStore(IDB_STORE)
+    store.delete(key)
+    store.delete(`${key}:marks`)
+    store.delete(partsOf(key))
     tx.oncomplete = () => resolve()
-    tx.onerror = () => reject(tx.error)
+    tx.onabort = () => reject(tx.error)
   })
 }
 
@@ -91,26 +119,30 @@ async function ownerId(token:string) {
 }
 async function ownerKeys(token:string) {
   const prefix=(await ownerId(token))+'.'
-  return (await idbKeys()).filter(k=>k.startsWith(prefix) && !k.endsWith(':marks'))
+  return (await idbKeys(prefix)).filter(k=>!k.endsWith(':marks'))
 }
 
 class Recorder {
   snapshot: RecSnapshot = {
-    state: 'idle', seconds: 0, marks: [], preview: null, captions: [], captionStatus: '',
-    progress: null, uncertain: false, error: null, pendingId: null, pendingSize: 0,
+    state: 'idle', systemAudio: false, seconds: 0, marks: [], preview: null, captions: [], captionStatus: '',
+    progress: null, uncertain: false, interrupted:false, error: null, pendingId: null, pendingSize: 0,
   }
   private listeners = new Set<Listener>()
   private stream: MediaStream | null = null
+  private mix?: SystemMix
   private captions?: LiveCaptions
   private recorder: MediaRecorder | null = null
   private chunks: Blob[] = []
+  private savedCount = 0
+  private savedSize = 0
+  private savedMarks?: MarkDraft[]
+  private saving = Promise.resolve()
   private captureToken = ''
   private key = ''
   private timer: number | null = null
   private startedAt = 0
   private pausedTotal = 0
   private pausedAt = 0
-  private cancelled = false
   private cancelLevel: (() => void) | null = null
   private lifecycleListeners = new Set<LifecycleListener>()
 
@@ -170,6 +202,18 @@ class Recorder {
   }
 
   private starting = false
+  selectSystemAudio(enabled:boolean) {
+    if (window.__OPENLIFE_DESKTOP__ && !this.starting && this.snapshot.state==='idle')
+      this.set({systemAudio:enabled,error:null})
+  }
+
+  private releaseAudio() {
+    if (this.mix) this.mix.close()
+    else this.stream?.getTracks().forEach(track=>track.stop())
+    this.mix = undefined
+    this.stream = null
+  }
+
   async start(deviceId?: string, live = false) {
     if (this.starting || this.snapshot.state !== 'idle') return
     this.starting = true
@@ -178,6 +222,7 @@ class Recorder {
   }
 
   private async capture(deviceId:string|undefined, live:boolean) {
+    let connectingSystem = false
     try {
       // The microphone only exists in a secure context (localhost or HTTPS).
       // Any other plain-HTTP address — a Tailnet IP, a LAN host — has no mic
@@ -191,14 +236,48 @@ class Recorder {
       this.captureToken = loadSession()?.token ?? ''
       const owner = await ownerId(this.captureToken)
       this.key = `${owner}.${Date.now()}.${makeId()}`
-      const constraints: MediaStreamConstraints = { audio: deviceId ? { deviceId: { exact: deviceId } } : true }
+      const constraints: MediaStreamConstraints = { audio: {
+        ...(deviceId ? {deviceId:{exact:deviceId}} : {}),
+        ...(this.snapshot.systemAudio ? {echoCancellation:true} : {}),
+      } }
       this.stream = await navigator.mediaDevices.getUserMedia(constraints)
       if (this.captureToken !== loadSession()?.token || this.snapshot.state !== 'idle') {
-        this.stream.getTracks().forEach(track=>track.stop())
-        this.stream=null
+        this.releaseAudio()
         return
       }
+      if (this.snapshot.systemAudio) {
+        connectingSystem = true
+        this.mix = new SystemMix(this.stream,()=>{
+          if (this.snapshot.state==='idle') { this.releaseAudio(); return }
+          this.interrupt()
+        })
+        this.stream = await this.mix.start()
+        if (this.captureToken !== loadSession()?.token || this.snapshot.state !== 'idle') {
+          this.releaseAudio()
+          return
+        }
+      }
+      connectingSystem = false
+      const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'].find(m => MediaRecorder.isTypeSupported(m)) ?? ''
+      this.recorder = new MediaRecorder(this.stream, mime ? { mimeType: mime } : undefined)
+      this.chunks = []
+      this.savedCount = this.savedSize = 0
+      this.recorder.ondataavailable = e => {
+        if (e.target === this.recorder && this.key && e.data.size) {
+          this.chunks.push(e.data)
+          void this.persistChunks()
+        }
+      }
+      this.recorder.onerror = () => this.interrupt()
+      this.recorder.onstop = () => {
+        // The user agent can end capture without a Stop click (e.g. unplugged mic).
+        if (this.timer !== null) this.interrupt()
+        void this.finalize()
+      }
+      this.recorder.start(1000)
     } catch (e) {
+      this.releaseAudio()
+      if (this.captureToken !== loadSession()?.token) return
       const name = e instanceof Error ? e.name : ''
       // With an insecure origin every mic error is the same one: the browser
       // refuses the API itself. Safari reports that as NotAllowedError, so
@@ -206,7 +285,13 @@ class Recorder {
       // would be dead on arrival — there is no icon to click.
       const insecure = !window.isSecureContext
       let message = 'Микрофон недоступен — разрешите доступ в браузере'
-      if (insecure || name === 'NotSupportedError') {
+      if (connectingSystem) {
+        message = /Mac/.test(navigator.platform)
+          ? 'Разрешите OpenLife запись экрана и системного звука в настройках конфиденциальности macOS и перезапустите приложение'
+          : /Linux/.test(navigator.platform)
+            ? 'Не удалось подключить системный звук — проверьте PulseAudio и утилиту parec'
+            : 'Не удалось подключить системный звук — проверьте устройство вывода Windows'
+      } else if (insecure || name === 'NotSupportedError') {
         message = 'Чтобы включить микрофон, откройте OpenLife по HTTPS'
       } else if (name === 'NotAllowedError' || name === 'SecurityError') {
         message = window.__OPENLIFE_DESKTOP__
@@ -221,15 +306,9 @@ class Recorder {
       this.set({ error: message })
       return
     }
-    const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'].find(m => MediaRecorder.isTypeSupported(m)) ?? ''
-    this.recorder = new MediaRecorder(this.stream, mime ? { mimeType: mime } : undefined)
-    this.chunks = []
-    this.recorder.ondataavailable = e => { if (e.data.size) { this.chunks.push(e.data); void this.persistChunks() } }
-    this.recorder.onstop = () => void this.finalize()
-    this.recorder.start(1000)
     this.startedAt = Date.now()
     this.pausedTotal = 0
-    this.set({ state: 'recording', seconds: 0, marks: [], error: null, progress: null, uncertain: false,
+    this.set({ state: 'recording', seconds: 0, marks: [], error: null, progress: null, uncertain: false, interrupted:false,
       preview: null, captions: [], captionStatus: live ? 'Слушаем…' : 'Запись без предварительной расшифровки' })
     this.captions?.cancel()
     if (live) {
@@ -238,19 +317,20 @@ class Recorder {
       void this.captions.start(this.stream)
     }
     this.timer = window.setInterval(() => this.set({ seconds: Math.floor(this.elapsed()) }), 1000)
-    void this.persistChunks()
     this.emitLifecycle('start')
   }
 
   endSession() {
     this.captions?.cancel()
+    if (this.starting) this.releaseAudio()
     if (this.snapshot.state==='recording' || this.snapshot.state==='paused') this.stop()
-    this.set({captions:[],captionStatus:''})
+    this.set({captions:[],captionStatus:'',systemAudio:false})
   }
 
   pause() {
     if (this.snapshot.state !== 'recording' || !this.recorder || this.recorder.state !== 'recording') return
     this.recorder.pause()
+    this.mix?.pause(true)
     this.captions?.pause()
     this.pausedAt = Date.now()
     this.set({ state: 'paused' })
@@ -258,8 +338,9 @@ class Recorder {
   }
 
   resume() {
-    if (this.snapshot.state !== 'paused' || !this.recorder) return
+    if (this.snapshot.state !== 'paused' || this.recorder?.state !== 'paused') return
     this.pausedTotal += (Date.now() - this.pausedAt) / 1000
+    this.mix?.pause(false)
     this.recorder.resume()
     this.captions?.resume()
     this.set({ state: 'recording', seconds: Math.floor(this.elapsed()) })
@@ -268,20 +349,28 @@ class Recorder {
 
   addMark(label = '') {
     this.set({ marks: [...this.snapshot.marks, { at: Math.floor(this.elapsed()), label }] })
+    void this.persistChunks()
+  }
+
+  private interrupt() {
+    if (this.timer === null) return
+    this.set({interrupted:true})
+    this.stop()
+  }
+
+  private stopTimer() {
+    this.clearLevel()
+    if (this.timer !== null) window.clearInterval(this.timer)
+    this.timer = null
+    this.set({seconds:Math.floor(this.elapsed())})
   }
 
   stop() {
-    if (this.snapshot.state === 'uploading' || !this.recorder) return
-    const rec = this.recorder
-    if (rec.state === 'paused') {
-      this.pausedTotal += (Date.now() - this.pausedAt) / 1000
-      rec.resume()
-    }
-    this.clearLevel()
-    if (this.timer) { window.clearInterval(this.timer); this.timer = null }
-    this.cancelled = false
+    if (this.timer === null || !this.recorder) return
+    this.stopTimer()
     this.captions?.stop()
-    try { rec.stop() } catch { /* onstop still fires */ }
+    if (this.recorder.state !== 'inactive') this.recorder.stop()
+    this.mix?.close()
     this.emitLifecycle('stop')
   }
 
@@ -292,25 +381,29 @@ class Recorder {
     if (this.snapshot.state !== 'recording' && this.snapshot.state !== 'paused') return
     const key = this.key
     const rec = this.recorder
-    if (this.timer) { window.clearInterval(this.timer); this.timer = null }
-    this.clearLevel()
-    this.cancelled = true
+    this.stopTimer()
     this.captions?.cancel()
     this.chunks = []
     this.key = ''
     this.emitLifecycle('stop')
-    try { rec?.stop() } catch { /* onstop still fires */ }
+    if (rec) {
+      rec.onstop = rec.ondataavailable = rec.onerror = null
+      if (rec.state !== 'inactive') rec.stop()
+    }
+    this.recorder = null
+    this.releaseAudio()
+    this.emitLifecycle('done')
     void idbDelete(key).catch(() => {})
-    void idbDelete(`${key}:marks`).catch(() => {})
-    this.set({ state: 'idle', captions: [], pendingId: null, pendingSize: 0, error: null, progress: null, uncertain: false })
+    this.set({ state: 'idle', systemAudio:false, captions: [], pendingId: null, pendingSize: 0, error: null, progress: null, uncertain: false })
   }
 
   private async finalize() {
-    if (this.cancelled) { this.cancelled = false; this.stream?.getTracks().forEach(t => t.stop()); this.stream = null; this.emitLifecycle('done'); return }
+    const key = this.key
     const type = this.recorder?.mimeType || 'audio/webm'
+    this.recorder = null
     const size = this.chunks.reduce((n, c) => n + c.size, 0)
-    this.stream?.getTracks().forEach(t => t.stop())
-    this.stream = null
+    this.releaseAudio()
+    this.set({systemAudio:false})
     if (size === 0) {
       toast('Получить данные с микрофона не удалось — попробуйте ещё раз', { kind: 'error', icon: 'mic' })
       this.set({ state: 'idle', error: 'Получить данные с микрофона не удалось — попробуйте ещё раз' })
@@ -319,7 +412,8 @@ class Recorder {
     }
     this.emitLifecycle('finalize')
     const preview = new Blob(this.chunks, {type})
-    await this.persistChunks()
+    await this.persistChunks(type, true)
+    if (this.key !== key) return
     this.chunks = []
     this.set({state: 'review', preview, pendingSize: size, pendingId: this.key, progress: null})
     this.emitLifecycle('done')
@@ -341,19 +435,25 @@ class Recorder {
     }
   }
 
-  // Persist current chunks so a reload or an offline moment never loses the take.
-  // Marks are stored alongside under "<key>:marks" so a retried take keeps them.
-  private async persistChunks() {
-    if (!this.key) return // cancelled: the take is discarded, no ghost pending entry
-    try {
-      const type = this.recorder?.mimeType || 'audio/webm'
-      const size = this.chunks.reduce((n, c) => n + c.size, 0)
-      if (size > 0) {
-        await idbPut(this.key, new Blob(this.chunks, { type }))
-        await idbPut(`${this.key}:marks`, new Blob([JSON.stringify(this.snapshot.marks)], { type: 'application/json' }))
-      }
-      this.set({ pendingId: this.key, pendingSize: size })
-    } catch { /* IndexedDB unavailable: in-memory only */ }
+  // Serialize writes so failed transactions retry from the last committed part.
+  private persistChunks(type = this.recorder?.mimeType || 'audio/webm', final = false) {
+    const key = this.key
+    this.saving = this.saving.then(async () => {
+      if (!key || key !== this.key || !this.chunks.length) return
+      const count = this.chunks.length
+      const marks = this.snapshot.marks
+      if (!final && count === this.savedCount && marks === this.savedMarks) return
+      const parts = this.chunks.slice(this.savedCount)
+      const size = parts.reduce((n, part) => n + part.size, this.savedSize)
+      const seconds = final ? this.snapshot.seconds : Math.floor(this.elapsed())
+      await idbAppend(key, {count, size, type, marks, seconds, interrupted:!final || this.snapshot.interrupted}, parts)
+      if (key !== this.key) return
+      this.savedCount = count
+      this.savedSize = size
+      this.savedMarks = marks
+      this.set({ pendingId:key, pendingSize:size })
+    }).catch(() => { /* Keep the complete take in memory if IndexedDB is unavailable. */ })
+    return this.saving
   }
 
   private async uploadOne(token: string, blob: Blob, key: string, marks: MarkDraft[] = []) {
@@ -369,7 +469,6 @@ class Recorder {
         'X-Recorded-At': new Date(Number(key.split('.')[1])).toISOString(),
       })
       await idbDelete(key)
-      await idbDelete(`${key}:marks`).catch(() => {})
       await this.pushMarks(token, record.id, marks)
       this.chunks = []
       this.recorder = null
@@ -409,7 +508,7 @@ class Recorder {
     const key = this.snapshot.pendingId
     if (!key || this.snapshot.state !== 'review' || this.captureToken !== loadSession()?.token) return
     this.captions?.cancel()
-    await Promise.all([idbDelete(key), idbDelete(`${key}:marks`)]).catch(() => {})
+    await idbDelete(key).catch(() => {})
     this.chunks = []
     this.set({ state: 'idle', preview: null, captions: [], pendingId: null, pendingSize: 0, progress: null, uncertain: false, error: null })
     this.restorePending()
@@ -426,12 +525,12 @@ class Recorder {
         if (this.snapshot.state !== 'idle') return
         const keys = await ownerKeys(token)
         if (keys.length) {
-          const blob = await idbGet(keys[0])
-          const meta = await idbGet(`${keys[0]}:marks`)
-          const marks = meta ? JSON.parse(await meta.text()) : []
-          if (blob?.size && token === loadSession()?.token && this.snapshot.state === 'idle') {
+          const draft = await idbRead(keys[0])
+          if (draft?.blob.size && token === loadSession()?.token && this.snapshot.state === 'idle') {
+            const {blob,marks} = draft
             this.captureToken = token
-            this.set({state:'review', preview:blob, pendingId:keys[0], pendingSize:blob.size, marks, captions:[]})
+            this.set({state:'review', preview:blob, pendingId:keys[0], pendingSize:blob.size, marks, captions:[],
+              interrupted:!!draft.interrupted, seconds:draft.seconds ?? 0, error:null})
           }
         }
       } catch { /* no pending take */ }

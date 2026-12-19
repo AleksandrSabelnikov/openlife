@@ -111,7 +111,7 @@
     .site-actions > :first-child:hover { transform: translateY(-1px); box-shadow: 0 4px 12px #00000012; }
     .scene-tools button:hover, .sample-row button:hover { transform: translateY(-2px); }
     .scene-tools button:active, .sample-row button:active { transform: scale(.95); }
-    .sample-row p, .install-guide details[open] > div, .site-questions details[open] p, .site-header nav[data-open=true] {
+    .sample-row p, .install-guide[open] > div, .site-questions details[open] p, .site-header nav[data-open=true] {
         animation: swap-line .5s var(--glide);
     }
     .sample-row { transition: background-color .36s; }

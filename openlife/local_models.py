@@ -5,6 +5,7 @@ import os
 import shutil
 import tarfile
 import threading
+import zipfile
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -175,10 +176,10 @@ def install(root, name, job):
         shutil.rmtree(staging, ignore_errors=True)
 
 
-def _download(root, name, job):
+def _download(root, name, job, installer=None):
     try:
-        install(root, name, job)
-    except (OSError, EOFError, ValueError, tarfile.TarError, httpx.HTTPError) as exc:
+        (installer or install)(root, name, job)
+    except (OSError, EOFError, ValueError, tarfile.TarError, zipfile.BadZipFile, httpx.HTTPError) as exc:
         job["error"] = str(exc) if str(exc) in ("disk_full", "checksum") else "download_failed"
     finally:
         with _lock:
@@ -203,25 +204,40 @@ def cancel(root, *, purge=False):
         shutil.rmtree(root, ignore_errors=True)
 
 
+def remove_inactive(root):
+    with _lock:
+        if _jobs.get(root, {}).get("state") in ("downloading", "extracting"):
+            raise ValueError("busy")
+        if root.exists():
+            shutil.rmtree(root)
+        _jobs.pop(root, None)
+
+
 def start(root, name):
     if name not in ARCHIVES and name != "speakers":
         raise ValueError("unknown_model")
+    ready = speakers_installed(root) if name == "speakers" else installed(root, name)
+    if not ready:
+        enqueue(root, name, install)
+
+
+def enqueue(root, name, installer):
     with _lock:
-        ready = speakers_installed(root) if name == "speakers" else installed(root, name)
-        if ready:
-            return
         if any(job["state"] in ("downloading", "extracting") for job in _jobs.values()):
             raise ValueError("busy")
         job = {"name": name, "received": 0, "state": "downloading"}
         _jobs[root] = job
-        threading.Thread(target=_download, args=(root, name, job), daemon=True).start()
+        threading.Thread(target=_download, args=(root, name, job, installer), daemon=True).start()
+
+
+def download_status(root):
+    with _lock:
+        return _jobs.get(root, {}).copy() or None
 
 
 def catalog(root):
-    with _lock:
-        job = _jobs.get(root, {}).copy()
     return {
-        "job": job or None,
+        "job": download_status(root),
         "speakers": {
             "installed": speakers_installed(root),
             "enabled": bool(speaker_options(root)),

@@ -4,8 +4,10 @@ import {json,v2} from '../../api'
 import {SectionSkeleton} from '../../motion/Skeleton'
 import {FreeUsage} from './Usage'
 import {LocalWhisper} from './LocalWhisper'
+import {BuiltinAI} from './BuiltinAI'
 
 const providers={
+    builtin:['На этом компьютере','',''],
     groq:['Groq','https://console.groq.com/keys','gsk_…'],
     openai:['OpenAI','https://platform.openai.com/api-keys','sk-…'],
     gemini:['Gemini','https://aistudio.google.com/apikey','AIza…'],
@@ -14,7 +16,7 @@ const providers={
 }
 type Provider=keyof typeof providers
 type Connection={provider:Provider;models:string[];analysis:string}
-type Status={desktop?:boolean;enabled:boolean;connected:boolean;models:string[];speech:string|null;provider?:Provider;ollama?:boolean;connections?:Connection[];speech_models?:string[]}
+type Status={desktop?:boolean;builtin?:boolean;enabled:boolean;connected:boolean;models:string[];speech:string|null;provider?:Provider;ollama?:boolean;connections?:Connection[];speech_models?:string[]}
 type Usage={model:string|null;requests:number;input:number;output:number}
 
 function Costs({token}:{token:string}){
@@ -52,6 +54,8 @@ const messages:Record<string,string>={
     model_vault_unavailable:'Сервер не может сохранить ключ — обратитесь к администратору',
     model_unavailable:'Модель недоступна · Обновите список подключений',
     ollama_unavailable:'Администратору нужно настроить адрес Ollama',
+    local_ollama_offline:'Запустите Ollama на этом компьютере и повторите подключение',
+    local_ollama_empty:'Нет локальных моделей для чата · Скачайте модель в Ollama и повторите подключение',
 }
 
 export function ModelKey({token}:{token:string}){
@@ -63,7 +67,7 @@ export function ModelKey({token}:{token:string}){
     const [analysis,setAnalysis]=useState('')
     const [speech,setSpeech]=useState('')
     const [name,link,placeholder]=providers[provider]
-    const local=provider==='ollama'
+    const local=provider==='ollama'||provider==='builtin'
     const connection=status?.connections?.find(c=>c.provider===provider)
     const connected=connection || (!status?.connections && status?.connected && provider==='groq')
     function select(id:Provider){
@@ -78,7 +82,7 @@ export function ModelKey({token}:{token:string}){
     useEffect(()=>{
         const c=new AbortController()
         void v2<Status>(token,'/model-key',{signal:c.signal}).then(s=>{
-            if(!c.signal.aborted){setStatus(s);choose(s.provider || 'groq')}
+            if(!c.signal.aborted){setStatus(s);choose(s.provider || (s.builtin?'builtin':s.desktop && s.ollama ? 'ollama' : 'groq'))}
         }).catch(()=>{
             if(!c.signal.aborted)setError('Не удалось загрузить подключение')
         })
@@ -111,9 +115,16 @@ export function ModelKey({token}:{token:string}){
             {!status && !error && <SectionSkeleton layout="summary" count={1}/>}
             {status && <>
                 <label>Провайдер<select value={provider} disabled={busy} onChange={e=>select(e.target.value as Provider)}>
-                    {Object.entries(providers).map(([id,[label]])=><option key={id} value={id}>{label}
+                    {Object.entries(providers).filter(([id])=>id!=='builtin'||status.builtin).map(([id,[label]])=><option key={id} value={id}>{label}
                         {status.provider===id?' · Активен':status.connections?.some(c=>c.provider===id)?' · Подключён':''}</option>)}
                 </select></label>
+                {provider==='builtin'?<BuiltinAI token={token} active={status.provider==='builtin'} busy={busy}
+                    connect={()=>void change()} disconnect={()=>void change(true)}/>:<>
+                {local && status.desktop && status.ollama && <>
+                    <p>Чат и протоколы на этом компьютере · Без API-ключа</p>
+                    {!connected && <small>Запустите <a href="https://ollama.com/download" target="_blank" rel="noopener noreferrer">Ollama</a> и скачайте в ней локальную модель для чата</small>}
+                    <small>OpenLife проверяет локальные модели по адресу 127.0.0.1:11434 · Для автоматических протоколов включите разрешение ниже</small>
+                </>}
                 {connected && <div>
                     <strong><Check size={16}/> {local?'Сервер подключён':'Ключ сохранён'}</strong>
                     {!connection && <p className="muted">Чат · {status.models.join(', ')}<br/>Расшифровка · {status.speech}</p>}
@@ -134,7 +145,7 @@ export function ModelKey({token}:{token:string}){
                     {!local && <button disabled={busy} onClick={()=>{edit(true);setNotice('')}}>Заменить ключ</button>}
                     <button disabled={busy} onClick={()=>void change(true)}>{local?'Отключить Ollama':'Удалить ключ'}</button>
                 </div>}
-                {local ? status.ollama ? !connected && <button disabled={busy} onClick={()=>void change()}>Подключить Ollama</button>
+                {local ? status.ollama ? !connected && <button className="solid" disabled={busy} onClick={()=>void change()}>{busy?'Проверяем…':'Подключить Ollama'}</button>
                     : <p>Укажите OPENLIFE_OLLAMA_URL на сервере OpenLife, чтобы подключить локальные модели</p>
                     : !status.enabled ? <p>Хранилище ключей недоступно · Обратитесь к администратору OpenLife</p> :
                     (!connected || editing) ? <>
@@ -153,6 +164,7 @@ export function ModelKey({token}:{token:string}){
                             </div>
                         </form>
                     </>:null}
+                </>}
             </>}
             {notice && <p role="status">{notice}</p>}
             {error && <p role="alert">{error}</p>}

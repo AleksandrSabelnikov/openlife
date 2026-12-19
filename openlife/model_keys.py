@@ -15,7 +15,7 @@ from sqlalchemy import BigInteger, delete, func, select, update
 from starlette.concurrency import run_in_threadpool
 
 from .auth import DB, Owner
-from .config import model_context, settings
+from .config import BUILTIN_AI, DESKTOP_OLLAMA, model_context, settings
 from .llm import ProviderError, endpoint
 from .models import ChatTurn, ModelKey, now
 from .models_v2 import ChatConsent, RemoteASRConsent
@@ -24,7 +24,7 @@ from .remote_asr import GROQ_BASE, GROQ_MODEL, GROQ_URL, json_response
 
 router = APIRouter(prefix="/model-key")
 SUPPORTED = ("openai/gpt-oss-20b", "openai/gpt-oss-120b", "llama-3.1-8b-instant")
-Provider = Literal["groq", "openai", "gemini", "openrouter", "ollama"]
+Provider = Literal["groq", "openai", "gemini", "openrouter", "ollama", "builtin"]
 BASES = {
     "groq": GROQ_BASE,
     "openai": "https://api.openai.com/v1",
@@ -40,6 +40,10 @@ KEY_PATTERNS = {
 
 
 def base(provider):
+    if provider == "builtin":
+        if not settings().desktop_dir:
+            raise HTTPException(404, "model_unavailable")
+        return BUILTIN_AI
     if provider == "ollama":
         url = (settings().ollama_url or "").rstrip("/")
         if not url.endswith("/v1"):
@@ -61,7 +65,7 @@ def binding(user, provider):
 
 
 def decrypt(row):
-    if row.provider == "ollama":
+    if row.provider in ("ollama", "builtin"):
         return None
     try:
         raw = vault().decrypt(row.encrypted[:12], row.encrypted[12:], binding(row.user_id, row.provider))
@@ -93,8 +97,12 @@ def personal_settings(session, user):
                 analysis_model=row.analysis,
                 chat_models=row.models[1:13],
                 llm_mode="external",
-                llm_without_key=row.provider == "ollama",
+                llm_without_key=row.provider in ("ollama", "builtin"),
             )
+            if row.provider == "builtin":
+                from .local_ai import directory as ai_directory
+
+                values.update(builtin_ai_dir=ai_directory(cfg, user), llm_timeout_seconds=120)
     if cfg.desktop_dir and cfg.whisper_dir:
         from .local_models import directory, preference, speaker_options
 
@@ -121,6 +129,16 @@ class Credential(BaseModel):
 
 
 def verify(key, provider):
+    if provider == "ollama" and settings().desktop_dir and base(provider) == DESKTOP_OLLAMA:
+        from .desktop_ollama import installed
+
+        try:
+            models = sorted(installed())
+        except (httpx.HTTPError, ValueError):
+            raise HTTPException(503, "local_ollama_offline") from None
+        if not models:
+            raise HTTPException(422, "local_ollama_empty")
+        return models[:500], []
     try:
         url, headers, extensions = endpoint(base(provider), "models")
         if provider != "ollama":
@@ -167,6 +185,8 @@ def verify(key, provider):
 
 @router.get("")
 def status(user: Owner, session: DB):
+    from .local_ai import BUILD
+
     rows = connections(session, user)
     row = next((r for r in rows if r.active), None)
     speech = next((r.speech_models for r in rows if r.provider == "groq"), [])
@@ -181,6 +201,7 @@ def status(user: Owner, session: DB):
         "connected": bool(row),
         "provider": row.provider if row else None,
         "ollama": bool(settings().ollama_url),
+        "builtin": bool(settings().desktop_dir and BUILD),
         "connections": [
             dict(provider=r.provider, models=r.models, analysis=r.analysis or r.models[0]) for r in rows
         ],
@@ -219,7 +240,7 @@ def reset_grants(session, user):
 def connect(body: Credential, user: Owner, session: DB):
     provider = body.provider
     value = body.key.get_secret_value().strip()
-    if provider == "ollama":
+    if provider in ("ollama", "builtin"):
         if value:
             raise HTTPException(422, "invalid_model_key")
         encrypted = b""
@@ -229,7 +250,14 @@ def connect(body: Credential, user: Owner, session: DB):
         nonce = os.urandom(12)
         encrypted = nonce + vault().encrypt(nonce, value.encode("ascii"), binding(user, provider))
     session.rollback()
-    models, audio = verify(value, provider)
+    if provider == "builtin":
+        from . import local_ai
+
+        if not settings().desktop_dir or not local_ai.installed(local_ai.directory(settings(), user)):
+            raise HTTPException(409, "model_unavailable")
+        models, audio = [local_ai.MODEL], []
+    else:
+        models, audio = verify(value, provider)
     if not lock_user(session, user):
         raise HTTPException(401, "authentication_required")
     session.execute(update(ModelKey).where(ModelKey.user_id == user).values(active=False))
@@ -258,6 +286,8 @@ class Selection(BaseModel):
 
 @router.post("/refresh")
 def refresh(provider: Provider, user: Owner, session: DB):
+    if provider == "builtin":
+        return status(user, session)
     row = session.get(ModelKey, (user, provider))
     if not row:
         raise HTTPException(404, "not_connected")

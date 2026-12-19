@@ -10,7 +10,12 @@ export type VoiceWave = {
 const COLUMN_MS = 32
 const HISTORY = 512
 
-export function createVoiceWave(canvas: HTMLCanvasElement, signal = audioSignal): VoiceWave {
+type WaveSource = {
+  state: {mode: SignalMode}
+  sample(now: number): {raw: number; level: number}
+}
+
+export function createVoiceWave(canvas: HTMLCanvasElement, signal: WaveSource = audioSignal): VoiceWave {
   const ctx = canvas.getContext('2d')
   if (!ctx) return { setMode() {}, destroy() {} }
   const motion = matchMedia('(prefers-reduced-motion: reduce)')

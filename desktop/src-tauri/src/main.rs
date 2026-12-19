@@ -403,6 +403,7 @@ fn main() {
                 if let WindowEvent::CloseRequested { api, .. } = event {
                     api.prevent_close();
                     if let Some(w) = handle.get_webview_window("main") {
+                        let _ = w.eval("window.dispatchEvent(new Event('openlife:hide'))");
                         let _ = w.hide();
                     }
                 }

@@ -8,7 +8,7 @@ export type Entry = {
     claims:{text:string; source:Source; title?:string; recorded_at?:string}[]
 }
 
-export function ChatHistory({token, busy, onSelect,onResume}: {token:string; busy:boolean; onSelect:(text:string)=>void; onResume:(history:Entry[])=>void}) {
+export function ChatHistory({token, busy, onSelect,onResume,mini}: {token:string; busy:boolean; mini:boolean; onSelect:(text:string)=>void; onResume:(history:Entry[])=>void}) {
     const dialog = useRef<HTMLDialogElement>(null)
     const request = useRef<AbortController | null>(null)
     const [entries, setEntries] = useState<Entry[]>()
@@ -48,8 +48,8 @@ export function ChatHistory({token, busy, onSelect,onResume}: {token:string; bus
         groups.get(key)!.unshift(entry)
     }
     return <>
-        <button className="ask-history-open" disabled={busy || removing} onClick={show} aria-haspopup="dialog">
-            <History size={16}/>История
+        <button className="ask-history-open" disabled={busy || removing} onClick={show} aria-haspopup="dialog" aria-label="История" title="История">
+            <History size={16}/>{!mini && 'История'}
         </button>
         <dialog ref={dialog} className="ask-history" aria-label="История поиска по памяти"
             onClose={() => {request.current?.abort(); setEntries(undefined)}}>
@@ -74,7 +74,7 @@ export function ChatHistory({token, busy, onSelect,onResume}: {token:string; bus
                 <button disabled={removing} onClick={() => {dialog.current?.close(); onSelect(entry.question)}}>Вставить вопрос</button>
                 </div>)}
             </details>)}
-            {!!entries?.length && <button disabled={removing} onClick={clear}>Очистить историю</button>}
+            {!mini && !!entries?.length && <button disabled={removing} onClick={clear}>Очистить историю</button>}
         </dialog>
     </>
 }

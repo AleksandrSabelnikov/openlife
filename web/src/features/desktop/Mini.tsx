@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState} from 'react'
-import {ArrowRight,AudioLines,ChevronDown,AppWindow,Mic,Minus,Pause,Play,Settings2,Square} from 'lucide-react'
+import {ArrowLeft,ArrowRight,AudioLines,ChevronDown,AppWindow,Mic,Minus,Pause,Play,Settings2,Square} from 'lucide-react'
+import AskPage from '../meetings/AskPage'
 import {fmtClock,v2,type Conversation} from '../../api'
 import {recorder} from '../../recorder'
 import {navigate} from '../../router'
@@ -9,7 +10,7 @@ import {desktopMode} from './bridge'
 import {SystemAudio} from './SystemAudio'
 import './mini.css'
 
-export default function Mini({token,expand}:{token:string;expand:()=>Promise<boolean>}) {
+export default function Mini({token,name,expand}:{token:string;name?:string|null;expand:()=>Promise<boolean>}) {
     const [snap,setSnap] = useState(recorder.snapshot)
     const [permitted,setPermitted] = useState(false)
     const [starting,setStarting] = useState(false)
@@ -17,6 +18,9 @@ export default function Mini({token,expand}:{token:string;expand:()=>Promise<boo
     const [device,setDevice] = useState('')
     const [recent,setRecent] = useState<Conversation[]>()
     const [failed,setFailed] = useState(false)
+    const [chat,setChat] = useState<'unopened'|'open'|'hidden'>('unopened')
+    const assistant = useRef<HTMLElement>(null)
+    const trigger = useRef<HTMLButtonElement>(null)
     const canvas = useRef<HTMLCanvasElement>(null)
     const wave = useRef<VoiceWave|null>(null)
     const {state} = snap
@@ -30,12 +34,25 @@ export default function Mini({token,expand}:{token:string;expand:()=>Promise<boo
         const unsubscribe=recorder.subscribe(setSnap)
         const signal=createVoiceWave(canvas.current!)
         wave.current=signal
+        return ()=>{unsubscribe();signal.destroy()}
+    },[])
+    useEffect(()=>{
+        if (state==='review') setChat(current=>current==='open'?'hidden':current)
+    },[state])
+    useEffect(()=>{
+        if (chat==='open') assistant.current?.querySelector('textarea')?.focus()
+        if (chat==='hidden') {
+            assistant.current?.querySelector<HTMLDialogElement>('dialog[open]')?.close()
+            trigger.current?.focus({preventScroll:true})
+        }
         const escape=(event:KeyboardEvent)=>{
-            if (event.key==='Escape') void desktopMode('hide')
+            if (event.key!=='Escape' || event.defaultPrevented || event.isComposing || assistant.current?.querySelector('dialog[open]')) return
+            if (chat==='open') setChat('hidden')
+            else void desktopMode('hide')
         }
         window.addEventListener('keydown',escape)
-        return ()=>{unsubscribe();signal.destroy();window.removeEventListener('keydown',escape)}
-    },[])
+        return ()=>window.removeEventListener('keydown',escape)
+    },[chat])
     useEffect(()=>{
         wave.current?.setMode(state==='review'?'completed':state)
         if (idle) void recorder.devices().then(rows=>setDevices(rows.filter(row=>row.kind==='audioinput' && row.deviceId)))
@@ -73,7 +90,7 @@ export default function Mini({token,expand}:{token:string;expand:()=>Promise<boo
             {state==='uploading'?'Сохранение…':'Открыть запись и сохранить'}<ArrowRight size={16}/>
         </button>
 
-    return <main className="ol-mini" data-state={state} aria-label="Mini OpenLife">
+    return <><main className="ol-mini" hidden={chat==='open'} data-state={state} aria-label="Mini OpenLife">
         <header><svg width="26" height="24" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" aria-hidden="true">
             {[3,11,18,7,13,3].map((h,i)=><line key={i} x1={2+i*4} x2={2+i*4} y1={12-h/2} y2={12+h/2}/>)}
         </svg><strong>OpenLife</strong>
@@ -101,7 +118,21 @@ export default function Mini({token,expand}:{token:string;expand:()=>Promise<boo
                     <small>{row.duration_seconds!=null?fmtClock(row.duration_seconds):'…'}</small>
                 </button>)}
         </section>
-        <button className="mini-question" onClick={()=>void open('/app/ask')}>Спросить OpenLife<ArrowRight size={16}/></button>
+        <button ref={trigger} className="mini-question" onClick={()=>setChat('open')}>Спросить OpenLife<ArrowRight size={16}/></button>
         <button className="mini-expand" onClick={()=>void open()}><AppWindow size={15}/>Открыть приложение</button>
     </main>
+    {chat!=='unopened' && <main ref={assistant} className="mini-assistant" hidden={chat==='hidden'}
+        onClickCapture={event=>{
+            const href=(event.target as Element).closest('a')?.getAttribute('href')
+            if (!href?.startsWith('/app/')) return
+            event.preventDefault()
+            event.stopPropagation()
+            void open(href)
+        }}>
+        <AskPage token={token} draft="" name={name} voiceEnabled={chat==='open' && idle && !starting} miniBack={
+            <button className="mini-back" onClick={()=>setChat('hidden')} aria-label="К диктофону">
+                <ArrowLeft size={16}/>{live ? <>{state==='paused'?<Pause size={14}/>:<AudioLines size={16}/>}{clock}</> : 'Диктофон'}
+            </button>
+        }/>
+    </main>}</>
 }

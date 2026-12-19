@@ -196,7 +196,7 @@ export function App() {
     : cleanPath === '/app/tasks' ? <TasksPage token={token} />
     : cleanPath === '/app/day' ? <DayPage token={token} onDraft={setDraft} />
     : cleanPath === '/app/people' || cleanPath === '/app/projects' ? <Connections key={token+cleanPath} token={token} kind={cleanPath === '/app/people' ? 'people' : 'projects'}/>
-    : cleanPath === '/app/ask' ? <AskPage key={token+path} token={token} draft={draft} />
+    : cleanPath === '/app/ask' ? <AskPage key={token+path} token={token} draft={draft} voiceEnabled={!mini} />
     : cleanPath === '/app/favorites' ? <ConversationsPage key="favorites" token={token} favorites />
     : conversationMatch ? (
       <ConversationDetail key={path} token={token} id={conversationMatch.id} />
@@ -216,7 +216,7 @@ export function App() {
   return (
     <>
       {desktop && profile?.id && <CallHint key={profile.id} owner={profile.id}/>}
-      {mini && <Suspense fallback={null}><Mini token={token} expand={expand}/></Suspense>}
+      {mini && <Suspense fallback={null}><Mini key={token} token={token} name={profile?.name} expand={expand}/></Suspense>}
       <div inert={mini} style={mini?{display:'none'}:undefined} className={'app-shell' + (navOpen && !phone ? ' sidebar-open' : '')}>
         {!phone && <Sidebar
           path={cleanPath} profile={profile} navOpen={navOpen}

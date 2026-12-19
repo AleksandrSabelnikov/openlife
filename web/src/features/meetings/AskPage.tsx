@@ -1,5 +1,6 @@
-import {memo, useEffect, useLayoutEffect, useRef, useState} from 'react'
-import {ArrowUp, AudioLines, Check, ChevronDown, Square} from 'lucide-react'
+import {memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode} from 'react'
+import {ArrowUp, AudioLines, CalendarDays, Check, ChevronDown, ListChecks, Square} from 'lucide-react'
+import {greeting} from './Briefing'
 import {chatEvents, fmtClock, v2, type Conversation, type Source} from '../../api'
 import {promisesOverview} from './commitments'
 import {asksForPlan,todayPlan} from './todayPlan'
@@ -83,7 +84,8 @@ function StreamedReply({claims = [], message, links}: {claims?:Claim[]; message?
         )}</div>
 }
 
-const Reply = memo(function Reply({turn}: {turn:Turn}) {
+const Reply = memo(function Reply({turn,mini}: {turn:Turn; mini:boolean}) {
+    const [expanded,setExpanded]=useState(false)
     const {result,error} = turn
     if (turn.overview) return <StreamedReply {...turn.overview}/>
     if (error) return <StreamedReply key="error" message={error}/>
@@ -91,7 +93,13 @@ const Reply = memo(function Reply({turn}: {turn:Turn}) {
     if (result.kind === 'unavailable') return <StreamedReply message={result.reason === 'processing_consent_required'
         ? 'Проверьте разрешения на обработку в настройках' : 'Модель недоступна — попробуйте поиск без AI'}/>
     if (result.kind === 'insufficient') return <StreamedReply message="Не нашёл ответа в вашей памяти. Попробуйте назвать тему или подтвердите свои реплики в расшифровке" links={[{href:'/app/conversations', label:'Открыть разговоры'}]}/>
-    return <StreamedReply message={result.answer} claims={result.claims}/>
+    const collapsible=mini && result.claims?.length>1
+    return <>
+        <StreamedReply message={result.answer} claims={collapsible && !expanded?result.claims.slice(0,1):result.claims}/>
+        {collapsible && <button className="mini-citations" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>
+            {expanded?'Свернуть цитаты':`Все цитаты · ${result.claims.length}`}<ChevronDown size={14}/>
+        </button>}
+    </>
 })
 
 function range(period:string) {
@@ -184,20 +192,40 @@ async function overview(token:string, question:string, period:string, signal:Abo
     return {message:summary,links}
 }
 
-export default function AskPage({token,draft}: {token:string; draft:string}) {
-    const raw = new URLSearchParams(location.search).get('date') ?? ''
+export default function AskPage({token,draft,name,miniBack,voiceEnabled}: {
+    token:string; draft:string; name?:string|null; miniBack?:ReactNode; voiceEnabled:boolean
+}) {
+    const params = new URLSearchParams(miniBack ? '' : location.search)
+    const raw = params.get('date') ?? ''
     const day = /^\d{4}-\d\d-\d\d$/.test(raw) && new Date(`${raw}T12:00`).toLocaleDateString('sv-SE') === raw ? raw : ''
     const periods:Record<string,string> = {all:'Всё время', '1':'Сегодня', '7':'За 7 дней', '30':'За 30 дней'}
     if (day) periods[day] = new Date(`${day}T12:00`).toLocaleDateString('ru-RU')
-    const unit = new URLSearchParams(location.search).get('period')
+    const unit = params.get('period')
     const initial = day && (unit === 'week' || unit === 'month') ? `${day}:${unit}` : day
     if (initial !== day) periods[initial] = `${unit === 'week' ? 'С начала недели' : 'С начала месяца'} по ${periods[day]}`
     const [period, setPeriod] = useState(initial || 'all')
     const [saved,setSaved]=useState<Entry['context']>()
-    const [connection,setConnection]=useState(new URLSearchParams(location.search).get('connection')||'')
+    const [connection,setConnection]=useState(params.get('connection')||'')
     const [chatId,setChatId]=useState<string>(()=>crypto.randomUUID())
     const [manual,setDictating]=useState(false)
     const [handsFree,setHandsFree]=useState(false)
+    const [visible,setVisible]=useState(!document.hidden)
+    const voice=voiceEnabled && visible
+    useEffect(()=>{
+        const sync=()=>setVisible(!document.hidden)
+        const hide=()=>setVisible(false)
+        document.addEventListener('visibilitychange',sync)
+        window.addEventListener('openlife:hide',hide)
+        window.addEventListener('focus',sync)
+        return ()=>{
+            document.removeEventListener('visibilitychange',sync)
+            window.removeEventListener('openlife:hide',hide)
+            window.removeEventListener('focus',sync)
+        }
+    },[])
+    useEffect(()=>{
+        if (!voice) {setHandsFree(false);setDictating(false)}
+    },[voice])
     const dictating=manual||handsFree
     if(saved?.since || saved?.until) periods.saved='Период диалога'
     const [query, setQuery] = useState(draft)
@@ -213,7 +241,7 @@ export default function AskPage({token,draft}: {token:string; draft:string}) {
     useLayoutEffect(() => {
         const el = thread.current
         if (el && turns.length) el.scrollTop = (el.lastElementChild as HTMLElement).offsetTop
-    }, [turns.length])
+    }, [turns.length,chatId])
     useEffect(() => {
         const c = new AbortController()
         void v2<ChatConfig>(token,'/chat/config',{signal:c.signal})
@@ -225,6 +253,7 @@ export default function AskPage({token,draft}: {token:string; draft:string}) {
         const close = (e:Event) => { if (!picker.current?.contains(e.target as Node)) setOpen(false) }
         const escape = (e:KeyboardEvent) => {
             if (e.key === 'Escape') {
+                e.preventDefault()
                 setOpen(false)
                 picker.current?.querySelector('button')?.focus()
             }
@@ -322,27 +351,33 @@ export default function AskPage({token,draft}: {token:string; draft:string}) {
         } finally { setBusy(false) }
     }
 
-    return <section className="ask-page" aria-label="Спросить OpenLife">
+    const mini=!!miniBack
+    const welcome=mini && name?.trim() ? greeting(new Date().getHours(),name) : 'Что хотите вспомнить?'
+    return <section className="ask-page" aria-label="Спросить OpenLife" data-speaking={mini && handsFree}>
         <div className="ask-head">
+            {miniBack}
             <button disabled={busy||dictating} onClick={()=>resume([])}>Новый чат</button>
-            <HandsFree token={token} disabled={busy||manual||!!query.trim()} model={model} ask={ask}
-                onActive={value=>{setHandsFree(value);setOpen(false)}} cancel={()=>request.current?.abort()}/>
+            {voice && <HandsFree mini={mini} token={token} disabled={busy||manual||!!query.trim()} model={model} ask={ask}
+                onActive={value=>{setHandsFree(value);setOpen(false)}} cancel={()=>request.current?.abort()}/>}
             {(connection || saved?.recording_id) && <small>Выбранные разговоры</small>}
-            <ChatHistory token={token} busy={busy||dictating} onResume={resume} onSelect={text => {setQuery(text); field.current?.focus()}}/>
+            <ChatHistory mini={mini} token={token} busy={busy||dictating} onResume={resume} onSelect={text => {setQuery(text); field.current?.focus()}}/>
         </div>
         <div className="ask-thread" ref={thread} role="log" aria-label="Диалог">
             {!turns.length && <div className="ask-start">
                 <Wave playing={handsFree}/>
-                <h1>Что хотите вспомнить?</h1>
-                <p>Поиск по репликам, которые вы подтвердили для памяти</p>
-                <div className="ask-examples">{(connection ? ['О чём договорились?', 'Что перенесли?', 'Какие сроки обсуждали?'] : examples).map(text =>
-                    <button key={text} disabled={dictating} onClick={() => {setQuery(text); field.current?.focus()}}>{text}</button>)}</div>
+                <h1>{mini && handsFree?'Задайте вопрос вслух':welcome}</h1>
+                <p>{mini && handsFree?'Сделайте паузу в конце вопроса, чтобы я мог ответить':'Поиск по репликам, которые вы подтвердили для памяти'}</p>
+                {mini ? <div className="ask-examples mini-shortcuts">
+                    <button disabled={dictating||!!query.trim()} onClick={()=>void ask('Что у меня сегодня?')}><CalendarDays size={16}/>План на сегодня</button>
+                    <button disabled={dictating||!!query.trim()} onClick={()=>void ask('Мои обещания')}><ListChecks size={16}/>Мои обещания</button>
+                </div> : <div className="ask-examples">{(connection ? ['О чём договорились?', 'Что перенесли?', 'Какие сроки обсуждали?'] : examples).map(text =>
+                    <button key={text} disabled={dictating} onClick={() => {setQuery(text); field.current?.focus()}}>{text}</button>)}</div>}
             </div>}
             {turns.map((turn,i) => <div key={`${chatId}-${i}`} className="ask-turn">
                 <div className="ask-user" title={turn.period}>{turn.question}</div>
-                <Reply turn={turn}/>
+                <Reply turn={turn} mini={mini}/>
                 {!busy && i===turns.length-1 && (turn.overview || turn.result?.kind==='grounded' || turn.result?.kind==='general') && <>
-                    {!handsFree && <Listen text={turn.overview?.speech || turn.overview?.message || turn.result?.answer || turn.result!.claims.map(c=>c.text).join(' ')}/>}
+                    {voice && !dictating && <Listen text={turn.overview?.speech || turn.overview?.message || turn.result?.answer || turn.result!.claims.map(c=>c.text).join(' ')}/>}
                     {!!turn.result?.claims.length && <div className="ask-examples follow-ups">
                         {suggestions(turn.result.claims).map(text=><button key={text} disabled={dictating}
                             onClick={()=>{setQuery(text);field.current?.focus()}}>{text}</button>)}
@@ -382,9 +417,9 @@ export default function AskPage({token,draft}: {token:string; draft:string}) {
                         <a href="/app/settings?section=models">Настроить модели и ключ</a>
                     </div>}
                 </div>
-                <VoiceQuestion token={token} locked={busy||handsFree} onBusy={setDictating} onText={text=>{
+                {voice && <VoiceQuestion mini={mini} token={token} locked={busy||handsFree} onBusy={setDictating} onText={text=>{
                     setQuery(old=>`${old} ${text}`.trim().slice(0,500));field.current?.focus()
-                }}/>
+                }}/>}
                 <button className="ask-send" aria-label={busy ? 'Остановить поиск' : 'Задать вопрос'}
                     disabled={dictating || (!busy && !query.trim())} type={busy ? 'button' : 'submit'}
                     onClick={() => { if (busy) request.current?.abort() }}>
@@ -393,6 +428,6 @@ export default function AskPage({token,draft}: {token:string; draft:string}) {
             </div>
         </form>
         {model && <small>{config?.local_ai ? `${model} работает на этом компьютере` : `Вопрос и фрагменты получит модель ${model}`}</small>}
-        {!model && !turns.length && <small className="ask-memory"><a href="/app/conversations">В расшифровке нажмите «Подтвердить для памяти»</a></small>}
+        {!miniBack && !model && !turns.length && <small className="ask-memory"><a href="/app/conversations">В расшифровке нажмите «Подтвердить для памяти»</a></small>}
     </section>
 }

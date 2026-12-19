@@ -54,7 +54,7 @@ def purge(session: Session, *conditions, limit: int = 100, skip_locked: bool = F
     return len(recordings)
 
 
-def enforce_retention(session: Session):
+def enforce_retention(session: Session) -> int:
     # Retention is measured from ingestion, not user-supplied recording time.
     expired = (
         select(RetentionPolicy.user_id)
@@ -64,10 +64,11 @@ def enforce_retention(session: Session):
         )
         .exists()
     )
-    purge(session, expired, skip_locked=True)
+    purged = purge(session, expired, skip_locked=True)
     session.execute(
         update(Recording)
         .where(Recording.status == "uploading", Recording.next_run_at < now() - timedelta(hours=1))
         .values(status="upload_failed", error_code="upload_interrupted")
     )
     session.execute(delete(Login).where(Login.expires_at <= now()))
+    return purged

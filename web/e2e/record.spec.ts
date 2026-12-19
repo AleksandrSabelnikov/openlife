@@ -57,6 +57,7 @@ test('Mini и кабинет управляют одной записью без
   await expect(page.locator('html')).toHaveAttribute('data-tray',/^recording:[1-9]/)
   await button('Спросить OpenLife').click()
   const chat=page.locator('.mini-assistant')
+  await expect(chat.locator('.hands-free,.dictate')).toHaveCount(0)
   const question=chat.getByRole('textbox')
   await expect(question).toBeFocused()
   await expect(button('Задать вопрос')).toBeInViewport({ratio:1})
@@ -92,6 +93,88 @@ test('Mini и кабинет управляют одной записью без
   await expect(page.locator('.rec-review-marks button')).toHaveCount(1)
   await expect(page.locator('audio[controls]')).toHaveAttribute('src',/^blob:/)
   await expect(page.locator('html')).toHaveAttribute('data-captures','1')
+})
+
+test('Mini разделяет диктовку и голосовой диалог и отключает микрофон при выходе',async({page})=>{
+  await page.addInitScript(()=>{
+    localStorage.setItem('openlife.session',JSON.stringify({token:'fixture'}))
+    Object.assign(window,{__OPENLIFE_DESKTOP__:true,__TAURI_INTERNALS__:{invoke:async()=>{}}})
+    Object.defineProperty(window,'SpeechSynthesisUtterance',{value:class {
+      constructor(public text:string){}
+    }})
+    Object.defineProperty(window,'speechSynthesis',{value:{
+      getVoices:()=>[{lang:'ru-RU',localService:false,name:'remote'},{lang:'ru-RU',localService:true,name:'offline'}],
+      speak:(msg:SpeechSynthesisUtterance)=>{document.body.dataset.spoken=`${msg.voice?.name}:${msg.text}`},
+      cancel:()=>{delete document.body.dataset.spoken},
+    }})
+    // A short tone followed by silence exercises the real audio meter and MediaRecorder.
+    navigator.mediaDevices.getUserMedia=async()=>{
+      const ctx=new AudioContext()
+      await ctx.resume()
+      const dest=ctx.createMediaStreamDestination()
+      const tone=ctx.createOscillator()
+      tone.connect(dest)
+      tone.start()
+      tone.onended=()=>{document.body.dataset.tone='done'}
+      tone.stop(ctx.currentTime+.8)
+      Object.assign(window,{testMic:dest.stream.getAudioTracks()[0]})
+      return dest.stream
+    }
+  })
+  const mic=()=>page.evaluate(()=>(window as Window & {testMic?:MediaStreamTrack}).testMic?.readyState)
+  let uploads=0
+  await page.route('**/api/**',route=>{
+    const req=route.request()
+    const path=new URL(req.url()).pathname
+    if(path.endsWith('/chat/dictation')){
+      expect(req.headers()['x-dictation-scope']).toBe('synthetic')
+      expect(req.postDataBuffer()?.length).toBeGreaterThan(0)
+      uploads++
+      return route.fulfill({json:{text:'Привет'}})
+    }
+    const json=path.endsWith('/settings/profile')?{id:'00000000-0000-4000-8000-000000000001',onboarding:4}:
+      path.endsWith('/settings/privacy')?{accepted:true}:
+      path.endsWith('/asr/config')?{local:true,available:true,enabled:true,host:'этот компьютер',scope:'synthetic'}:
+      path.endsWith('/chat/config')?{allowed:false,models:[]}:[]
+    return route.fulfill({json})
+  })
+  await page.goto(origin+'/app/record')
+  const button=(name:string)=>page.getByRole('button',{name,exact:true})
+  await button('Mini OpenLife').click()
+  await page.setViewportSize({width:360,height:520})
+  await button('Спросить OpenLife').click()
+  const chat=page.locator('.mini-assistant')
+  const field=chat.getByRole('textbox')
+  await expect(button('Продиктовать вопрос')).toBeInViewport({ratio:1})
+  const confirmation=page.waitForEvent('dialog')
+  await button('Голосовой режим').click()
+  await (await confirmation).dismiss()
+  await expect(button('Голосовой режим')).toBeEnabled()
+  expect(await mic()).toBeUndefined()
+  page.on('dialog',dialog=>dialog.accept())
+  await button('Продиктовать вопрос').click()
+  await expect(page.locator('body')).toHaveAttribute('data-tone','done')
+  await button('Закончить диктовку').click()
+  await expect(field).toHaveValue('Привет')
+  await expect(chat.locator('.ask-turn')).toHaveCount(0)
+  await expect.poll(mic).toBe('ended')
+  await field.fill('')
+  await button('Голосовой режим').click()
+  await expect(chat.getByText('Привет! Чем могу помочь?')).toBeVisible()
+  await expect(page.locator('body')).toHaveAttribute('data-spoken','offline:Привет! Чем могу помочь?')
+  await expect.poll(mic).toBe('live')
+  if(process.env.OPENLIFE_VOICE_SCREENSHOT)await page.screenshot({path:process.env.OPENLIFE_VOICE_SCREENSHOT})
+  await page.keyboard.press('Escape')
+  await expect.poll(mic).toBe('ended')
+  await expect(page.locator('body')).not.toHaveAttribute('data-spoken',/.+/)
+  await button('Спросить OpenLife').click()
+  await button('Продиктовать вопрос').click()
+  await expect(button('Закончить диктовку')).toBeVisible()
+  await page.evaluate(()=>window.dispatchEvent(new Event('openlife:hide')))
+  await expect.poll(mic).toBe('ended')
+  await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+  await expect(field).toBeEditable()
+  expect(uploads).toBe(2)
 })
 
 test('при потере микрофона Mini останавливает таймер и восстанавливает прерванную запись',async({page})=>{

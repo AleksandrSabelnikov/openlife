@@ -17,6 +17,7 @@ export function VoiceQuestion({token,locked,onText,onBusy}:{token:string;locked:
         let stream:MediaStream|undefined
         try {
             const config=await v2<{enabled:boolean;host:string;scope:string}>(token,'/asr/config',{signal:c.signal})
+            if(c.signal.aborted) return
             if (!config.enabled) {
                 setNote('Для диктовки разрешите расшифровку аудио в настройках')
                 return
@@ -41,6 +42,7 @@ export function VoiceQuestion({token,locked,onText,onBusy}:{token:string;locked:
             setStage('waiting')
             const {text}=await v2<{text:string}>(token,'/chat/dictation',{method:'POST',signal:c.signal,
                 headers:{'X-Dictation-Scope':config.scope},body:new Blob(chunks,{type:mic.mimeType})})
+            if(c.signal.aborted) return
             if(text) onText(text)
             else setNote('Речь не распознана')
         } catch {if(!c.signal.aborted) setNote('Не удалось записать вопрос — проверьте микрофон и соединение')}

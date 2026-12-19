@@ -126,7 +126,7 @@ export default function Mini({token,expand}:{token:string;expand:()=>Promise<boo
             event.stopPropagation()
             void open(href)
         }}>
-        <AskPage token={token} draft="" miniBack={
+        <AskPage token={token} draft="" voiceEnabled={chat==='open' && idle && !starting} miniBack={
             <button className="mini-back" onClick={()=>setChat('hidden')} aria-label="К диктофону">
                 <ArrowLeft size={16}/>{live ? <>{state==='paused'?<Pause size={14}/>:<AudioLines size={16}/>}{clock}</> : 'Диктофон'}
             </button>

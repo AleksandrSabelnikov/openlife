@@ -48,7 +48,14 @@ export function HandsFree({token,disabled,model,ask,onActive,cancel}:{
             signal.addEventListener('abort',release,{once:true})
             const meter=ctx.createAnalyser()
             meter.fftSize=2048
-            ctx.createMediaStreamSource(stream).connect(meter)
+            const input=ctx.createMediaStreamSource(stream)
+            input.connect(meter)
+            // Detect speech immediately, but record a delayed copy so the first syllable survives startup.
+            const delay=ctx.createDelay()
+            delay.delayTime.value=.3
+            const buffered=ctx.createMediaStreamDestination()
+            input.connect(delay).connect(buffered)
+            signal.addEventListener('abort',()=>buffered.stream.getTracks().forEach(t=>t.stop()),{once:true})
             const samples=new Float32Array(meter.fftSize)
             let mic:MediaRecorder|undefined
             let since=0,last=0,waiting=false,speaking=false,utterance:SpeechSynthesisUtterance|undefined
@@ -88,7 +95,7 @@ export function HandsFree({token,disabled,model,ask,onActive,cancel}:{
                 if(loud && !mic){
                     interrupt()
                     const chunks:Blob[]=[]
-                    const recorder=new MediaRecorder(stream)
+                    const recorder=new MediaRecorder(buffered.stream)
                     mic=recorder
                     recorder.ondataavailable=e=>chunks.push(e.data)
                     recorder.onerror=()=>{if(!signal.aborted)stop('Ошибка микрофона')}
@@ -118,6 +125,7 @@ export function HandsFree({token,disabled,model,ask,onActive,cancel}:{
         }catch{if(!signal.aborted)stop('Проверьте доступ к микрофону и настройки расшифровки')}
     }
     return <button className="hands-free" disabled={!active && disabled} aria-pressed={active}
+        aria-label={active?'Остановить голосовой режим':'Голосовой режим'}
         onClick={()=>active?stop():void start()}>
         {active?<Square size={13}/>:<AudioLines size={16}/>}
         <span role="status">{status||'Голосовой режим'}</span>

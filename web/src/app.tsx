@@ -196,7 +196,7 @@ export function App() {
     : cleanPath === '/app/tasks' ? <TasksPage token={token} />
     : cleanPath === '/app/day' ? <DayPage token={token} onDraft={setDraft} />
     : cleanPath === '/app/people' || cleanPath === '/app/projects' ? <Connections key={token+cleanPath} token={token} kind={cleanPath === '/app/people' ? 'people' : 'projects'}/>
-    : cleanPath === '/app/ask' ? <AskPage key={token+path} token={token} draft={draft} />
+    : cleanPath === '/app/ask' ? <AskPage key={token+path} token={token} draft={draft} voiceEnabled={!mini} />
     : cleanPath === '/app/favorites' ? <ConversationsPage key="favorites" token={token} favorites />
     : conversationMatch ? (
       <ConversationDetail key={path} token={token} id={conversationMatch.id} />

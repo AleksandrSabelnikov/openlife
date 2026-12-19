@@ -39,6 +39,13 @@
 .mini-assistant .ask-start p {font-size:13px;max-width:245px}
 .mini-assistant .ask-examples button {min-height:40px}
 .mini-assistant .ask-page .ask-tools {display:grid;grid-template-columns:1fr 1.4fr 44px}
+.mini-assistant .ask-page .ask-tools:has(.dictate) {grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) 44px 44px}
+.mini-assistant .ask-head .hands-free {
+    order:3; width:100%; justify-content:center; border-radius:14px; background:var(--fill); gap:8px;
+}
+.mini-assistant .ask-head .hands-free[aria-pressed=true] {background:var(--ink);color:var(--surface)}
+.mini-assistant .hands-free svg {flex:none}
+.mini-assistant .listen {display:flex;align-items:center;gap:6px;min-height:40px}
 .mini-assistant .ask-tools select[aria-label] {width:100%;max-width:none}
 .mini-assistant .ask-tools {position:relative}
 .mini-assistant .ask-picker {position:static}

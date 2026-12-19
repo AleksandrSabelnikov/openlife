@@ -184,7 +184,9 @@ async function overview(token:string, question:string, period:string, signal:Abo
     return {message:summary,links}
 }
 
-export default function AskPage({token,draft,miniBack}: {token:string; draft:string; miniBack?:ReactNode}) {
+export default function AskPage({token,draft,miniBack,voiceEnabled}: {
+    token:string; draft:string; miniBack?:ReactNode; voiceEnabled:boolean
+}) {
     const params = new URLSearchParams(miniBack ? '' : location.search)
     const raw = params.get('date') ?? ''
     const day = /^\d{4}-\d\d-\d\d$/.test(raw) && new Date(`${raw}T12:00`).toLocaleDateString('sv-SE') === raw ? raw : ''
@@ -199,6 +201,23 @@ export default function AskPage({token,draft,miniBack}: {token:string; draft:str
     const [chatId,setChatId]=useState<string>(()=>crypto.randomUUID())
     const [manual,setDictating]=useState(false)
     const [handsFree,setHandsFree]=useState(false)
+    const [visible,setVisible]=useState(!document.hidden)
+    const voice=voiceEnabled && visible
+    useEffect(()=>{
+        const sync=()=>setVisible(!document.hidden)
+        const hide=()=>setVisible(false)
+        document.addEventListener('visibilitychange',sync)
+        window.addEventListener('openlife:hide',hide)
+        window.addEventListener('focus',sync)
+        return ()=>{
+            document.removeEventListener('visibilitychange',sync)
+            window.removeEventListener('openlife:hide',hide)
+            window.removeEventListener('focus',sync)
+        }
+    },[])
+    useEffect(()=>{
+        if (!voice) {setHandsFree(false);setDictating(false)}
+    },[voice])
     const dictating=manual||handsFree
     if(saved?.since || saved?.until) periods.saved='Период диалога'
     const [query, setQuery] = useState(draft)
@@ -328,7 +347,7 @@ export default function AskPage({token,draft,miniBack}: {token:string; draft:str
         <div className="ask-head">
             {miniBack}
             <button disabled={busy||dictating} onClick={()=>resume([])}>Новый чат</button>
-            {!miniBack && <HandsFree token={token} disabled={busy||manual||!!query.trim()} model={model} ask={ask}
+            {voice && <HandsFree token={token} disabled={busy||manual||!!query.trim()} model={model} ask={ask}
                 onActive={value=>{setHandsFree(value);setOpen(false)}} cancel={()=>request.current?.abort()}/>}
             {(connection || saved?.recording_id) && <small>Выбранные разговоры</small>}
             {!miniBack && <ChatHistory token={token} busy={busy||dictating} onResume={resume} onSelect={text => {setQuery(text); field.current?.focus()}}/>}
@@ -345,7 +364,7 @@ export default function AskPage({token,draft,miniBack}: {token:string; draft:str
                 <div className="ask-user" title={turn.period}>{turn.question}</div>
                 <Reply turn={turn}/>
                 {!busy && i===turns.length-1 && (turn.overview || turn.result?.kind==='grounded' || turn.result?.kind==='general') && <>
-                    {!miniBack && !handsFree && <Listen text={turn.overview?.speech || turn.overview?.message || turn.result?.answer || turn.result!.claims.map(c=>c.text).join(' ')}/>}
+                    {voice && !dictating && <Listen text={turn.overview?.speech || turn.overview?.message || turn.result?.answer || turn.result!.claims.map(c=>c.text).join(' ')}/>}
                     {!!turn.result?.claims.length && <div className="ask-examples follow-ups">
                         {suggestions(turn.result.claims).map(text=><button key={text} disabled={dictating}
                             onClick={()=>{setQuery(text);field.current?.focus()}}>{text}</button>)}
@@ -385,7 +404,7 @@ export default function AskPage({token,draft,miniBack}: {token:string; draft:str
                         <a href="/app/settings?section=models">Настроить модели и ключ</a>
                     </div>}
                 </div>
-                {!miniBack && <VoiceQuestion token={token} locked={busy||handsFree} onBusy={setDictating} onText={text=>{
+                {voice && <VoiceQuestion token={token} locked={busy||handsFree} onBusy={setDictating} onText={text=>{
                     setQuery(old=>`${old} ${text}`.trim().slice(0,500));field.current?.focus()
                 }}/>}
                 <button className="ask-send" aria-label={busy ? 'Остановить поиск' : 'Задать вопрос'}

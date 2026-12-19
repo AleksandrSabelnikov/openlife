@@ -30,9 +30,11 @@ export function DayDigest({items, conversations, date, tz, token, truncated, aiA
         ['Выполнено', items.filter(p => p.status === 'done')],
     ]
     const selected = focus?.flatMap(id => items.filter(p => p.id === id)) ?? []
-    if (selected.length) groups.unshift(['Главное по версии AI', selected])
-    const visible = groups.filter(([,points]) => points.length)
-    const source = (p: Point) => `${titles.get(p.recording_id)} · ${fmtClock(p.start)}`
+    const visible = groups.map(([name,points]): [string,Point[]] => [
+        name, points.filter(p => !focus?.includes(p.id))
+    ]).filter(([,points]) => points.length)
+    if (selected.length) visible.unshift(['Главное по версии AI', selected])
+    const source = (p: Point) => `${titles.get(p.recording_id) || 'Разговор'} · ${fmtClock(p.start)}`
     async function copy() {
         const title = `${heading} · ${span || new Date(`${date}T12:00`).toLocaleDateString('ru-RU')}`
         const sections = visible.map(([name, points]) => [name, ...points.map(p =>
@@ -67,14 +69,19 @@ export function DayDigest({items, conversations, date, tz, token, truncated, aiA
             </button>}
             <button onClick={copy}>{copied ? <Check size={16}/> : <Copy size={16}/>}{copied ? 'Скопировано' : 'Скопировать итоги'}</button>
         </div>
-        {aiAllowed && !focus && <small>По кнопке AI получит формулировки и статусы пунктов сводки</small>}
+        {aiAllowed && !focus && <small>По кнопке AI получит формулировки и статусы поручений и пунктов из подтверждённой памяти</small>}
         {notice && <p role="status">{notice}</p>}
-        {truncated && <p>Показаны до 100 поручений и 100 решений и вопросов за выбранный период</p>}
+        {truncated && <p>Сводка неполная · Все реплики доступны в расшифровках встреч</p>}
         {visible.map(([name, points]) => <section key={name}>
             <h2>{name}&nbsp;<span>{points.length}</span></h2>
             {points.map(p => <div key={`${p.kind}-${p.id}`}>
                 <p>{p.label}</p>
+                {points === selected && p.kind !== 'task' && <small>{p.kind === 'question' ? 'Открытый вопрос' : 'Решение'}</small>}
                 {p.kind === 'task' && <small>{details(p)}</small>}
+                {p.quote && p.quote !== p.label && <details>
+                    <summary>Реплика</summary>
+                    <blockquote>{p.quote}</blockquote>
+                </details>}
                 <a href={`/app/conversations/${p.recording_id}?tab=transcript&t=${p.start}`} title={p.quote}>
                     <AudioLines size={15}/>{source(p)}
                 </a>

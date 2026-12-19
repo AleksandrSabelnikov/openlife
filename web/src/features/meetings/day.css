@@ -1,5 +1,8 @@
 .day-feed { max-width: 70rem; }
 .day-digest section > div { max-width: 52rem; }
+.day-digest summary { width: fit-content; cursor: pointer; color: var(--muted); font-size: .86rem; padding: .5rem 0; }
+.day-digest blockquote { margin: .25rem 0 .6rem; padding-left: .9rem; border-left: 2px solid var(--line); line-height: 1.5; }
+.day-digest section a { min-height: 2.5rem; }
 .day-promises { margin-bottom:1.6rem; padding:1.2rem; background:var(--fill); border-radius:1.1rem; overflow-wrap:anywhere; }
 .day-promises h2 { font-size:1.1rem; margin:0; letter-spacing:-.03em; }
 .day-promises a { display:block; margin-top:1rem; line-height:1.45; }

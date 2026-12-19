@@ -1,6 +1,51 @@
+from io import BytesIO
 from types import SimpleNamespace
+from xml.etree import ElementTree
+from zipfile import ZipFile
 
-from openlife.meetings.domain import BUILTINS, attributed_protocol, generate
+from openlife.meetings.domain import BUILTINS, attributed_protocol, generate, observations
+from openlife.meetings.export import docx
+
+
+def test_decision_not_to_move_launch_is_distinct_from_no_decision():
+    text = "Мы не решили дату. Решили не переносить запуск. Мы решили увеличить бюджет?"
+    evidence = observations([dict(text=text, sources=["s"], start=2, speaker=None)])
+    assert [r["text"] for r in evidence if r["kind"] == "decision"] == ["Решили не переносить запуск."]
+
+
+def test_local_highlights_keep_evidence_without_promoting_questions_to_decisions():
+    meeting = SimpleNamespace(
+        info=dict(
+            template_spec=BUILTINS["0"],
+            organization="",
+            date="2026-12-09",
+            participants=[],
+            description="",
+            analysis=True,
+        ),
+        edits={},
+    )
+    rows = [
+        dict(text=text, start=i * 3, speaker=None, sources=[str(i)])
+        for i, text in enumerate(
+            [
+                "Всем привет!",
+                "Мы решили запустить сайт?",
+                "Мы решили проверить отчёт.",
+                "Мы решили проверить отчёт!",
+                "Риск: нет доступа к серверу.",
+            ]
+        )
+    ]
+    doc = attributed_protocol(meeting, rows, generate(meeting, rows, []))
+    summary = doc["fields"]["Краткое содержание"]
+    assert summary == "\n".join(rows[i]["text"] for i in (1, 2, 4))
+    assert [ref["start"] for ref in doc["refs"]["Краткое содержание"]] == [3, 6, 12]
+    assert "запустить сайт" not in doc["fields"]["Решения"]
+    with ZipFile(BytesIO(docx("Встреча", doc, "fixture"))) as archive:
+        contents = "".join(ElementTree.fromstring(archive.read("word/document.xml")).itertext())
+        assert "Ключевые реплики" in contents and "Краткое описание ещё не сформировано" not in contents
+        assert rows[4]["text"] in contents and "Источник · 00:00:12" in contents
 
 
 def test_speaker_attribution_follows_mapping_without_changing_assignee_or_manual_prose():

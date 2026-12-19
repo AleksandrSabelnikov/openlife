@@ -59,8 +59,8 @@ async function fixture(page: Page, meetingTitle:string|null=record.title) {
       info:{description:'', analysis:true, tracks:[], template_spec:spec},
       participants:[], mapping:{}, tasks:[], analysis:[], comments:[], turns:[],
       rows:[{id:'row', text:quote, speaker:'Анна', start:2, end:6, sources:['row'], anchor:'row'}],
-      protocol:{status:'draft', fields:{'Краткое содержание':'Команда согласовала срок.', 'Решения':quote},
-        refs:{'Решения':[{text:quote, source:'row', start:2}]}}},
+      protocol:{status:'draft', fields:{'Краткое содержание':quote, 'Решения':quote},
+        refs:{'Краткое содержание':[{text:quote,source:'row',start:2}],'Решения':[{text:quote, source:'row', start:2}]}}},
     [`/v2/meetings/${id}/playback`]: {url:`/api/v2/meetings/${id}/audio`, ttl:900},
   }
   await page.addInitScript(() => localStorage.setItem('openlife.session', JSON.stringify({token:'fixture'})))
@@ -136,6 +136,50 @@ test('напоминания откладываются отдельно от у
   await expect(page.locator('.personal-focus')).toContainText(goal.text)
 })
 
+test('фоновый режим Desktop предлагает Mini один раз и не включает запись',async({page})=>{
+  await fixture(page)
+  await page.route('**/api/v1/settings/profile',r=>r.fulfill({json:{id:'fixture-owner',onboarding:4}}))
+  await page.addInitScript(()=>{
+    let launch=false
+    Object.assign(window,{__OPENLIFE_DESKTOP__:true,__TAURI_INTERNALS__:{
+      invoke:async(command:string,{action}:{action:string})=>{
+        const data=document.documentElement.dataset
+        if(command==='desktop_mode'){data.mode=action;return}
+        if(command!=='background')throw Error()
+        if(action==='enable'||action==='disable')launch=action==='enable'
+        if(action==='activity'){data.probes=String(Number(data.probes||0)+1);return true}
+        if(action==='notify')data.notifications=String(Number(data.notifications||0)+1)
+        return launch
+      }
+    }})
+    navigator.mediaDevices.getUserMedia=async()=>{document.documentElement.dataset.mic='opened';throw Error()}
+  })
+  await page.goto(`${origin}/app/settings?section=voice`)
+  const launch=page.getByRole('switch',{name:'Автозапуск'})
+  const hints=page.getByRole('switch',{name:'Напоминать о записи'})
+  const html=page.locator('html')
+  await expect(launch).toBeEnabled()
+  await expect(launch).not.toBeChecked()
+  await launch.click()
+  await expect(launch).toBeChecked()
+  await expect(hints).not.toBeChecked()
+  await expect(html).not.toHaveAttribute('data-probes',/.+/)
+  await launch.click()
+  await expect(launch).not.toBeChecked()
+  await hints.click()
+  await expect(hints).toBeChecked()
+  if(process.env.OPENLIFE_BACKGROUND_SCREENSHOT)await page.locator('.background-settings').screenshot({path:process.env.OPENLIFE_BACKGROUND_SCREENSHOT,animations:'disabled'})
+  await expect(html).toHaveAttribute('data-notifications','1',{timeout:8000})
+  await page.locator('.call-hint').getByRole('button',{name:'Открыть Mini'}).click()
+  await expect(page.locator('.ol-mini')).toHaveAttribute('data-state','idle')
+  await expect(html).toHaveAttribute('data-probes','4',{timeout:8000})
+  await expect(html).toHaveAttribute('data-notifications','1')
+  await expect(html).not.toHaveAttribute('data-mic','opened')
+  await page.locator('.mini-expand').click()
+  await hints.click()
+  await expect(hints).not.toBeChecked()
+})
+
 test('обновления Desktop включаются явно и отменяются без выхода',async({page})=>{
   await fixture(page)
   await page.route('**/api/v2/asr/config',r=>r.fulfill({json:{desktop:true,available:false}}))
@@ -209,6 +253,62 @@ test('загрузка Whisper не переключает модель и не 
   await voices.getByRole('button',{name:'Выключить'}).click()
   await expect(voices.getByText('Выключено')).toBeVisible()
   expect(active).toBe('base')
+  expect(calls.filter(path=>path.endsWith('/consent'))).toEqual([])
+})
+
+test('Desktop возобновляет загрузку Qwen, выбор и разрешения остаются отдельными',async({page})=>{
+  const calls=await fixture(page)
+  let state='idle',active=false
+  await page.route('**/api/v2/desktop/whisper',route=>route.fulfill({json:{models:[]}}))
+  await page.route('**/api/v2/model-key',route=>{
+    if(route.request().method()==='PUT'){
+      expect(route.request().postDataJSON()).toEqual({provider:'builtin',key:''})
+      active=true
+    }
+    return route.fulfill({json:{desktop:true,builtin:true,enabled:true,provider:active?'builtin':null,models:[]}})
+  })
+  await page.route('**/api/v2/desktop/ai**',route=>{
+    if(route.request().method()==='POST')state=state==='paused'?'done':'downloading'
+    if(route.request().method()==='DELETE')state='paused'
+    return route.fulfill({json:{installed:state==='done',size:2520000000,partial:state==='paused'?42:0,
+      job:state==='downloading'?{state,received:1260000000}:null}})
+  })
+  await page.setViewportSize({width:360,height:800})
+  await page.goto(`${origin}/app/settings?section=models`)
+  const card=page.locator('.builtin-ai')
+  const click=(name:string)=>card.getByRole('button',{name,exact:true}).click()
+  await click('Скачать')
+  await expect(card).toContainText('50 %')
+  await click('Отменить')
+  await click('Продолжить')
+  await expect(card.getByRole('button',{name:'Использовать'})).toBeVisible()
+  expect(active).toBe(false)
+  await click('Использовать')
+  await expect(card).toContainText('Выбрана')
+  expect(calls.filter(path=>path.endsWith('/consent'))).toEqual([])
+  expect(await card.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true)
+})
+
+test('Desktop подключает Ollama без ключа и не выдаёт разрешения при подключении',async({page})=>{
+  const calls=await fixture(page)
+  let attempts=0
+  await page.route('**/api/v2/desktop/whisper',route=>route.fulfill({json:{models:[]}}))
+  await page.route('**/api/v2/model-key',route=>{
+    const req=route.request()
+    if(req.method()==='PUT'){
+      expect(req.postDataJSON()).toEqual({provider:'ollama',key:''})
+      if(++attempts===1)return route.fulfill({status:503,json:{detail:'local_ollama_offline'}})
+    }
+    const connection={provider:'ollama',models:['demo:3b'],analysis:'demo:3b'}
+    return route.fulfill({json:{desktop:true,ollama:true,enabled:true,models:[],
+      provider:attempts===2?'ollama':null,connections:attempts===2?[connection]:[]}})
+  })
+  await page.goto(`${origin}/app/settings?section=models`)
+  const connect=page.getByRole('button',{name:'Подключить Ollama'})
+  await connect.click()
+  await expect(page.getByText(/Запустите Ollama на этом компьютере/)).toBeVisible()
+  await connect.click()
+  await expect(page.getByRole('combobox',{name:'Анализ и протоколы'})).toHaveValue('demo:3b')
   expect(calls.filter(path=>path.endsWith('/consent'))).toEqual([])
 })
 
@@ -712,7 +812,8 @@ for (const width of [390, 1280]) {
     await page.getByLabel('Что скачать').selectOption('transcript')
     await expect(page.getByLabel('Формат экспорта')).toHaveValue('txt')
     await tools.click()
-    await sheet.getByRole('button',{name:/Источник.*0:02/}).click()
+    await expect(sheet.locator('.protocol-excerpt')).toContainText(quote)
+    await sheet.getByRole('button',{name:'Источник Краткое содержание, 0:02'}).click()
     await expect.poll(() => page.locator('audio').evaluate(el => el.currentTime)).toBeGreaterThan(2)
     await page.getByRole('tab',{name:'Протокол',exact:true}).focus()
     await page.keyboard.press('ArrowRight')

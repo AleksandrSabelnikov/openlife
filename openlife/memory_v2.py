@@ -47,11 +47,17 @@ def concepts(tokens):
     return {group for group in CONCEPTS if any(word.startswith(group) for word in tokens)}
 
 
+def case_variants(expressions):
+    # Desktop initializes PostgreSQL with locale C. Cyrillic in its simple
+    # dictionary can retain case; expand the query rather than dropping the index.
+    return list(
+        dict.fromkeys(variant for term in expressions for variant in (term, term.capitalize(), term.upper()))
+    )
+
+
 def search_terms(tokens):
     expressions = [word[:5] + ":*" if re.fullmatch("[а-яё]{5,}", word) else word for word in tokens]
-    return list(
-        dict.fromkeys(expressions + [stem + ":*" for group in sorted(concepts(tokens)) for stem in group])
-    )
+    return case_variants(expressions + [stem + ":*" for group in sorted(concepts(tokens)) for stem in group])
 
 
 def source(segment):

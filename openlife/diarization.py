@@ -1,9 +1,9 @@
 import math
 import threading
 import wave
-from functools import lru_cache
 from pathlib import Path
 
+from .audio_cache import AudioModel
 from .config import model_settings
 
 
@@ -27,18 +27,35 @@ class SherpaDiarization:
         self.operator = sx.OfflineSpeakerDiarization(cfg)
         self.lock = threading.Lock()
 
-    def speakers(self, path: Path) -> list[tuple[float, float, str]]:
+    @staticmethod
+    def _samples(path: Path):
         import numpy as np
 
         with wave.open(str(path)) as wav:
             if (wav.getframerate(), wav.getnchannels(), wav.getsampwidth()) != (16000, 1, 2):
                 raise ValueError("expected 16 kHz mono PCM")
-            signal = np.frombuffer(wav.readframes(wav.getnframes()), dtype="<i2").astype(np.float32) / 32768
-        duration = len(signal) / 16000
+            frames = wav.getnframes()
+            if not frames or frames * 2 > Path(path).stat().st_size:
+                raise ValueError("invalid PCM length")
+            # Clustering needs the whole conversation, but not a second full PCM
+            # copy or a temporary float array for the normalization.
+            signal = np.empty(frames, dtype=np.float32)
+            for offset in range(0, frames, 65536):
+                target = signal[offset : offset + 65536]
+                block = np.frombuffer(wav.readframes(len(target)), dtype="<i2")
+                if len(block) != len(target):
+                    raise ValueError("truncated PCM")
+                np.multiply(block, np.float32(1 / 32768), out=target)
+            return signal
+
+    def speakers(self, path: Path) -> list[tuple[float, float, str]]:
         labels = {}
         result = []
         with self.lock:
+            signal = self._samples(path)
+            duration = len(signal) / 16000
             rows = self.operator.process(signal).sort_by_start_time()
+            del signal
         for row in rows:
             if not (math.isfinite(row.start) and math.isfinite(row.end)):
                 continue
@@ -49,15 +66,15 @@ class SherpaDiarization:
         return result
 
 
-@lru_cache(maxsize=1)
-def _detector(segmentation, embedding):
+@AudioModel
+def detector(segmentation, embedding):
     return SherpaDiarization(segmentation, embedding)
 
 
 def diarizer():
     cfg = model_settings()
     if cfg.diarization_segmentation and cfg.diarization_embedding:
-        return _detector(cfg.diarization_segmentation, cfg.diarization_embedding)
+        return detector(cfg.diarization_segmentation, cfg.diarization_embedding)
     return None
 
 

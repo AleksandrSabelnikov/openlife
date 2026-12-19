@@ -125,6 +125,7 @@ def test_retries_stream_usage_without_following_redirects(monkeypatch):
             analysis_model=None,
             llm_without_key=False,
             llm_key=SimpleNamespace(get_secret_value=lambda: "fixture-llm"),
+            local_ai=False,
             llm_timeout_seconds=2,
             llm_max_output_tokens=512,
             llm_retries=1,
@@ -170,6 +171,40 @@ def test_voice_enrollment_requires_one_speaker_and_five_seconds_of_speech():
         enrollment_intervals([(0, 6, "a"), (6, 9, "b")])
     assert mixed.value.detail == "multiple_voices"
     assert enrollment_intervals([(0, 3, "a"), (4, 7, "a")]) == [(0, 3), (4, 7)]
+
+
+def test_short_deadline_question_uses_verified_timeline(monkeypatch):
+    from datetime import UTC, datetime
+
+    from openlife import chat
+    from openlife.extract import promise_text
+
+    texts = [
+        "Мы решили запустить сайт 15 марта, я отправлю Анне презентацию до пятницы.",
+        "Запуск сайта перенесли на 20 марта.",
+        "Предлагаю перенести запуск сайта на 25 марта.",
+        "Решили запустить приложение 30 марта.",
+    ]
+    sources = [Source(recording_id=uuid4(), segment_id=uuid4(), start=0, end=2, quote=t) for t in texts]
+    assert promise_text(texts[0]) == "я отправлю Анне презентацию до пятницы."
+    assert not promise_text("Если успеем, я отправлю Анне презентацию.")
+    assert not promise_text("Он сказал, я отправлю Анне презентацию.")
+    assert not chat.dated_sources("Когда отправлю презентацию?", sources)
+    monkeypatch.setattr(chat, "prepare", lambda *_: sources[::-1])
+
+    def current(user, claims, **kwargs):
+        for claim in claims:
+            claim.recorded_at = datetime(2026, 3, texts.index(claim.text) + 1, tzinfo=UTC)
+        return claims
+
+    monkeypatch.setattr(chat, "still_current", current)
+    query = chat.ChatQuery(query="Когда запустим сайт?", mode="extractive")
+    result = asyncio.run(chat.run_chat(uuid4(), query))
+    assert [c.stage for c in result.claims] == ["decision", "move", "proposal"]
+    assert "с 15 марта на 20 марта" in result.answer and "25 марта" not in result.answer
+    sources.pop(1)
+    result = asyncio.run(chat.run_chat(uuid4(), query))
+    assert "15 марта" in result.answer and "20 марта" not in result.answer
 
 
 def test_deadline_trace_separates_a_move_from_a_suggestion():
@@ -252,6 +287,7 @@ def test_cancellation_closes_provider_stream(monkeypatch):
             analysis_model=None,
             llm_without_key=False,
             llm_key=None,
+            local_ai=False,
             llm_timeout_seconds=30,
             llm_max_output_tokens=512,
             llm_retries=1,

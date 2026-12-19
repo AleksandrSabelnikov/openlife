@@ -14,7 +14,7 @@ type Claim = {text: string; source: Source; title?: string; recorded_at?: string
 type Result = {kind:'grounded'|'general'|'insufficient'|'unavailable'; claims:Claim[]; reason?:string; answer?:string}
 type Overview = {message:string; links?:{href:string; label:string}[]; speech?:string}
 type Turn = {question:string; period:string; model?:string; result?:Result; overview?:Overview; error?:string}
-type ChatConfig = {allowed:boolean; models:string[]}
+type ChatConfig = {allowed:boolean; models:string[]; local_ai?:boolean}
 const examples = ['Что мне сегодня нужно сделать?', 'Что я обещал сделать на этой неделе?', 'Как менялся срок запуска за последние три встречи?']
 
 function suggestions(claims:Claim[]){
@@ -372,7 +372,8 @@ export default function AskPage({token,draft}: {token:string; draft:string}) {
                         {['', ...config?.models ?? []].map(id =>
                             <button key={id} type="button" disabled={!!id && !config?.allowed}
                                 aria-pressed={model === id} onClick={() => {setModel(id); setOpen(false)}}>
-                                <span>{id || 'Без AI'}{!id && <small>Поиск на сервере OpenLife</small>}</span>
+                                <span>{id || 'Без AI'}{!id ? <small>Поиск в OpenLife</small>
+                                    : config?.local_ai && <small>На этом компьютере</small>}</span>
                                 {model === id && <Check size={16}/>}
                             </button>)}
                         {!config ? <small>Не удалось загрузить список моделей</small>
@@ -391,7 +392,7 @@ export default function AskPage({token,draft}: {token:string; draft:string}) {
                 </button>
             </div>
         </form>
-        {model && <small>Вопрос и фрагменты получит модель {model}</small>}
+        {model && <small>{config?.local_ai ? `${model} работает на этом компьютере` : `Вопрос и фрагменты получит модель ${model}`}</small>}
         {!model && !turns.length && <small className="ask-memory"><a href="/app/conversations">В расшифровке нажмите «Подтвердить для памяти»</a></small>}
     </section>
 }

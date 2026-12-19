@@ -286,7 +286,8 @@ h1, h2, h3, h4, p {
 }
 
 ::selection {
-    background: color-mix(in srgb, var(--accent) 35%, transparent);
+    background-color: #2463bd;
+    color: #fff;
 }
 
 .muted {
@@ -3310,6 +3311,9 @@ h1, h2, h3, h4, p {
 .protocol-highlight { background: var(--fill); border-radius: 7px; padding: .7rem .85rem; }
 .protocol-highlight small { display: block; color: var(--muted); font-size: .7rem; letter-spacing: .05em; }
 .protocol-highlight p { margin-top: .25rem; font-weight: 600; }
+.protocol-excerpt { display:flex; align-items:baseline; gap:.75rem; margin-top:.5rem; }
+.protocol-excerpt .time-chip { flex:none; font-variant-numeric:tabular-nums; }
+.protocol-excerpt .protocol-text { margin:0; font-weight:450; }
 .protocol-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: .2rem 0 0; }
 .protocol-metrics div { display: flex; flex-direction: column-reverse; justify-content: flex-end; }
 .protocol-metrics dd { font-size: 1.35rem; font-variant-numeric: tabular-nums; }

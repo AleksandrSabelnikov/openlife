@@ -282,6 +282,7 @@ def chat_config(user: ModelOwner, session: DB):
     scope = external_scope() if cfg.llm_mode == "external" else None
     return {
         "provider": cfg.llm_mode,
+        "local_ai": cfg.local_ai,
         "models": cfg.available_chat_models,
         "analysis_model": cfg.analysis_model or cfg.llm_model,
         "host": httpx.URL(cfg.llm_url or cfg.compatible_url).host if scope else None,

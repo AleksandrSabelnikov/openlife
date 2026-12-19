@@ -358,7 +358,8 @@ def test_meetings_lifecycle(monkeypatch, tmp_path):
     assert fresh.status_code == 201 and fresh.json()["id"] != rid and not fresh.json()["reused"]
     assert get()["info"]["transcript_deleted"]
     with Session(engine()) as db:
-        assert db.scalar(select(func.count()).select_from(ChatTurn)) == 0
+        owner = db.get_one(Meeting, UUID(rid)).user_id
+        assert db.scalar(select(func.count()).select_from(ChatTurn).where(ChatTurn.user_id == owner)) == 0
     mutate("generate", {}, 409)
     mutate("archive", {"archived": True})
     assert c.get(BASE + "?archived=true", headers=a).json()[0]["id"] == rid

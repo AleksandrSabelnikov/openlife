@@ -252,6 +252,13 @@ def test_ask_across_confirmed_conversations(monkeypatch):
     assert client.delete(history, headers=auth).status_code == 204
     assert client.get(history, headers=auth).json() == []
     assert client.get(promises, headers=auth).json()["items"] == items
+    promises_query = {"query": "Что я обещал?", "mode": "extractive"}
+    reply = client.post("/api/v2/chat", headers=auth, json=promises_query).json()
+    assert [claim["text"] for claim in reply["claims"]] == [items[0]["text"]]
+    assert not client.post("/api/v2/chat", headers=other, json=promises_query).json()["claims"]
+    assert not client.post(
+        "/api/v2/chat", headers=auth, json={**promises_query, "until": body["until"]}
+    ).json()["claims"]
     result = client.post(
         "/api/v2/chat",
         headers=auth,

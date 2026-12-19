@@ -6,8 +6,8 @@ import './whisper.css'
 const descriptions = {
     tiny: 'Минимальная нагрузка · встроена',
     base: 'Для повседневных разговоров',
-    small: 'Для встреч и сложной речи',
-    medium: 'Для мощных компьютеров · медленнее на CPU',
+    small: 'Для встреч · таймкоды по фразам',
+    medium: 'Таймкоды по фразам · медленнее на CPU',
 }
 type Size = keyof typeof descriptions
 type Catalog = {

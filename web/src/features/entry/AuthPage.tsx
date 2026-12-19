@@ -166,9 +166,15 @@ function AuthForm({access, done}: {
         }
     }
 
+    const loginError = !local || step !== 'register' || !email || validLogin ? undefined
+        : mail.includes('@') ? 'Введите логин без адреса почты, например alex_24'
+        : /[^a-zа-яё0-9_-]/i.test(mail) ? 'Можно использовать русские и латинские буквы, цифры, дефис и подчёркивание'
+        : /^[-_]/.test(mail) ? 'Начните логин с буквы или цифры'
+        : 'Введите не менее 3 символов'
     const mailField = (
         <Field
             label={local ? 'Логин' : 'Ваш e-mail'}
+            error={loginError}
             name={local ? 'username' : 'email'}
             type={local || step === 'login' ? 'text' : 'email'}
             value={email}

@@ -17,7 +17,16 @@ from test_unit import wav
 from openlife import api, pipeline, storage
 from openlife.db import engine
 from openlife.meetings.domain import default_workspace
-from openlife.models import MemorySource, Recording, Task, Transcript, TranscriptSegment, User, now
+from openlife.models import (
+    MemorySource,
+    ObjectDeletion,
+    Recording,
+    Task,
+    Transcript,
+    TranscriptSegment,
+    User,
+    now,
+)
 from openlife.models_gateway import Segment
 from openlife.models_v2 import Insight
 from openlife.privacy import enforce_retention
@@ -585,8 +594,16 @@ def test_invalid_audio_retry_and_retention(monkeypatch, tmp_path):
             row.created_at = now() - timedelta(days=2)
             keys.append(row.object_key)
         session.flush()
-        enforce_retention(session)
-        delete_objects(session)
+        assert enforce_retention(session) >= 2
+        # Other tests can leave more than one batch of earlier deletions queued.
+        ours = select(ObjectDeletion.object_key).where(ObjectDeletion.object_key.in_(keys))
+        assert set(session.scalars(ours)) == set(keys)
+        pending = session.scalar(select(func.count()).select_from(ObjectDeletion))
+        for _ in range(pending):
+            delete_objects(session)
+            if session.scalar(ours) is None:
+                break
+        assert session.scalar(ours) is None
     assert client.get("/api/v1/recordings", headers=auth).json() == []
     for key in keys:
         with pytest.raises(ClientError) as exc:

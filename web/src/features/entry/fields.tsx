@@ -47,6 +47,7 @@ export function Field({
                           maxLength,
                           autoFocus,
                           accessory,
+                          error,
                       }: {
     label: string
     value: string
@@ -58,6 +59,7 @@ export function Field({
     maxLength?: number
     autoFocus?: boolean
     accessory?: ReactNode
+    error?: string
 }) {
     const [visible, show] = useState(false)
     const id = useId()
@@ -67,6 +69,8 @@ export function Field({
             <div className="block">
                 <input
                     id={id}
+                    aria-invalid={error ? true : undefined}
+                    aria-describedby={error ? `${id}-error` : undefined}
                     type={visible ? 'text' : type}
                     name={name}
                     autoComplete={autoComplete}
@@ -88,6 +92,7 @@ export function Field({
                     </button>
                 )}
             </div>
+            {error && <span className="entryFieldError" id={`${id}-error`} role="status">{error}</span>}
         </div>
     )
 }

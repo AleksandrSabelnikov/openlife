@@ -70,7 +70,7 @@ from .schemas import (
 )
 from .technical import log
 
-app = FastAPI(title="OpenLife", version="0.6.0", docs_url=None, redoc_url=None)
+app = FastAPI(title="OpenLife", version="0.7.0", docs_url=None, redoc_url=None)
 app.add_middleware(free.OperationContext)
 api = APIRouter(prefix="/api/v1")
 PageSize = Annotated[int, Query(ge=1, le=100)]

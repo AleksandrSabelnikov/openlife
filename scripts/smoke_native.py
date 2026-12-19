@@ -167,7 +167,7 @@ def check(command, state, audio, expect_speech, dialog=False, hour=False, previo
             current = c.get(updates).raise_for_status().json()
             config = Path(__file__).resolve().parents[1] / "desktop/src-tauri/tauri.conf.json"
             assert current["current"] == json.loads(config.read_bytes())["version"]
-            assert protect or current["current"] != info["current"]
+            assert current["current"] != info["current"]
             assert not current["automatic"]
             assert c.get("/api/v1/settings/profile").raise_for_status().json()["id"] == owner
             assert c.get("/api/v2/asr/config").raise_for_status().json()["enabled"]
@@ -279,7 +279,7 @@ def check(command, state, audio, expect_speech, dialog=False, hour=False, previo
         result = c.post(backup, json=secret).raise_for_status().json()
         archive = (state / "backups" / result["filename"]).read_bytes()
         assert len(archive) == result["bytes"] and secret["password"].encode() not in archive
-        assert "Контрольная точка".encode() not in archive
+        assert saved[0]["label"].encode() not in archive
         if protect:
             c.delete("/api/v1/auth/account").raise_for_status()
             assert not list((state / "audio-keys").iterdir())

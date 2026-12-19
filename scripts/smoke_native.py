@@ -201,10 +201,40 @@ def check(command, state, audio, expect_speech, dialog=False, hour=False, previo
         assert response.status_code == 206 and response.content == audio[20:129]
         assert c.get(url).content == audio
         playback = c.post(f"/api/v2/meetings/{rid}/playback").raise_for_status().json()
+        lock = "/api/v2/desktop/lock"
+        assert c.post(lock).raise_for_status().json()["locked"]
+        assert c.get(meeting).status_code == 423
+        assert c.get(url).status_code == 423
+        assert c.post(lock + "/activity").json()["locked"]
+        assert c.post(lock + "/unlock", json={"password": "wrong"}).status_code == 401
+        assert c.post(lock + "/unlock", json={}).status_code == 403
+        assert c.get("/api/v2/chat/history").status_code == 423
         del c.headers["Authorization"]
+        assert c.get(playback["url"], headers={"Range": "bytes=-100"}).status_code == 423
+        auth = {"Authorization": "Bearer " + token}
+        password = {"password": credentials["password"]}
+        other = {"username": "second", "password": secrets.token_urlsafe(24)}
+        second = c.post("/api/v1/auth/register", json=other).raise_for_status().json()["access_token"]
+        second_auth = {"Authorization": "Bearer " + second}
+        assert not c.get(lock, headers=second_auth).raise_for_status().json()["locked"]
+        assert c.get(meeting, headers=second_auth).status_code == 404
+        wrong_owner = {"password": other["password"]}
+        assert c.post(lock + "/unlock", headers=auth, json=wrong_owner).status_code == 401
+        assert c.get(meeting, headers=auth).status_code == 423
+        assert not c.post(lock + "/unlock", headers=auth, json=password).raise_for_status().json()["locked"]
         assert c.get(playback["url"], headers={"Range": "bytes=-100"}).content == audio[-100:]
-        c.post("/api/v2/desktop/stop", headers={"Authorization": "Bearer " + token}).raise_for_status()
+        c.put(
+            lock + "/options", headers=auth, json={**password, "minutes": 5, "biometric": False}
+        ).raise_for_status()
+        c.post("/api/v2/desktop/stop", headers=auth).raise_for_status()
         print("Offline transcription, restart, original audio and media cookie OK")
+    with launch(command, state) as c:
+        c.headers.update(auth)
+        assert c.get(meeting).status_code == 423
+        assert c.get(lock).json()["minutes"] == 5
+        c.post(lock + "/unlock", json=password).raise_for_status()
+        assert c.get(url).content == audio
+        print("Desktop lock, playback protection and password unlock after restart OK")
 
 
 if __name__ == "__main__":

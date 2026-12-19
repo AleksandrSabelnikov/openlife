@@ -74,6 +74,15 @@ def package(work, folder, out, speech):
         run(
             "swiftc",
             "-O",
+            "-target",
+            "arm64-apple-macos13.0",
+            "desktop/OpenLifeLock.swift",
+            "-o",
+            app / "MacOS/OpenLifeLock",
+        )
+        run(
+            "swiftc",
+            "-O",
             "-parse-as-library",
             "-target",
             "arm64-apple-macos13.0",

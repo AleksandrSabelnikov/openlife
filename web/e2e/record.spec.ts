@@ -32,7 +32,7 @@ test('Mini и кабинет управляют одной записью без
   })
   await page.route('**/api/**',route=>{
     const path=new URL(route.request().url()).pathname
-    const json=path.endsWith('/settings/profile')?{id:'00000000-0000-4000-8000-000000000001',onboarding:4,name:'Тест'}:
+    const json=path.includes('/desktop/lock')?{locked:false}:path.endsWith('/settings/profile')?{id:'00000000-0000-4000-8000-000000000001',onboarding:4,name:'Тест'}:
       path.endsWith('/chat/config')?{allowed:true,models:['Qwen3'],local_ai:true}:
       path.endsWith('/chat')?{kind:'grounded',claims:[{text:'Макет сдаём в пятницу',title:'Планёрка',
         source:{segment_id:'s1',recording_id:'one',start:42}},
@@ -102,6 +102,65 @@ test('Mini и кабинет управляют одной записью без
   await expect(page.locator('html')).toHaveAttribute('data-captures','1')
 })
 
+test('Блокировка скрывает Mini и кабинет, запись продолжается до явной остановки',async({page})=>{
+  await page.addInitScript(()=>{
+    localStorage.setItem('openlife.session',JSON.stringify({token:'fixture'}))
+    Object.assign(window,{__OPENLIFE_DESKTOP__:true,__TAURI_INTERNALS__:{invoke:async()=>{}}})
+  })
+  let locked=false
+  await page.route('**/api/**',route=>{
+    const req=route.request()
+    const path=new URL(req.url()).pathname
+    if(path.includes('/desktop/lock')){
+      if(path.endsWith('/lock')&&req.method()==='POST')locked=true
+      if(path.endsWith('/unlock')){
+        if(!req.postDataJSON().password)return route.fulfill({status:403,json:{detail:'touch_unavailable'}})
+        if(req.postDataJSON().password!=='demo-valid')return route.fulfill({status:401,json:{detail:'invalid_credentials'}})
+        locked=false
+      }
+      return route.fulfill({json:{locked,minutes:5,biometric:true,available:true}})
+    }
+    const json=path.endsWith('/settings/profile')?{id:'00000000-0000-4000-8000-000000000001',onboarding:4,name:'Анна'}:
+      path.endsWith('/settings/privacy')?{accepted:true}:path.endsWith('/asr/config')?{available:false,enabled:false}:
+      path.endsWith('/conversations')?[{id:'one',title:'Закрытая встреча'}]:[]
+    return route.fulfill({json})
+  })
+  await page.goto(origin+'/app/record')
+  const button=(name:string)=>page.getByRole('button',{name,exact:true})
+  await button('Mini OpenLife').click()
+  await page.setViewportSize({width:360,height:520})
+  await expect(page.getByText('Закрытая встреча')).toBeVisible()
+  await button('Начать запись').click()
+  await expect(page.locator('.ol-mini output')).not.toHaveText('00:00:00')
+  await button('Заблокировать OpenLife').click()
+  const field=page.getByLabel('Пароль аккаунта',{exact:true})
+  await expect(field).toBeVisible()
+  await expect(page.locator('.ol-mini,.app-shell')).toHaveCount(0)
+  await expect(page.locator('.locked-recording')).toContainText('Идёт запись')
+  if(process.env.OPENLIFE_LOCK_SCREENSHOT)await page.screenshot({path:process.env.OPENLIFE_LOCK_SCREENSHOT,animations:'disabled'})
+  await page.evaluate(()=>window.dispatchEvent(new CustomEvent('openlife:desktop',{detail:'main'})))
+  await page.keyboard.press('Escape')
+  await expect(field).toBeVisible()
+  await button('Touch ID').click()
+  await expect(page.getByRole('alert')).toContainText('Используйте пароль')
+  await field.fill('demo-wrong')
+  await button('Разблокировать').click()
+  await expect(page.getByRole('alert')).toHaveText('Неверный пароль')
+  await expect(field).toHaveValue('')
+  await button('Завершить').click()
+  await expect(page.getByText(/Запись остановлена/)).toBeVisible()
+  await expect(page.locator('audio')).toHaveCount(0)
+  await field.fill('demo-valid')
+  await field.press('Enter')
+  await expect(page.locator('audio[controls]')).toHaveAttribute('src',/^blob:/)
+  expect((await downloadAudio(page)).length).toBeGreaterThan(100)
+  await button('Заблокировать OpenLife').click()
+  await expect(field).toBeVisible()
+  await page.goto(origin+'/app/conversations/one')
+  await expect(field).toBeVisible()
+  await expect(page.locator('.app-shell')).toHaveCount(0)
+})
+
 test('Mini показывает личный план и продолжает только выбранный диалог',async({page})=>{
   await page.addInitScript(()=>{
     localStorage.setItem('openlife.session',JSON.stringify({token:'fixture'}))
@@ -120,7 +179,7 @@ test('Mini показывает личный план и продолжает т
       }))})
     }
     if(path.endsWith('/chat')) bodies.push(req.postDataJSON())
-    const json=path.endsWith('/settings/profile')?{id:'00000000-0000-4000-8000-000000000001',onboarding:4,name:'Анна Иванова'}:
+    const json=path.includes('/desktop/lock')?{locked:false}:path.endsWith('/settings/profile')?{id:'00000000-0000-4000-8000-000000000001',onboarding:4,name:'Анна Иванова'}:
       path.endsWith('/settings/privacy')?{accepted:true}:
       path.endsWith('/chat/config')?{models:[],allowed:false}:
       path.endsWith('/briefing/today')?{today:'2026-03-15',appointments:[],pending:[],reminders:[
@@ -207,7 +266,7 @@ test('Mini разделяет диктовку и голосовой диало�
       uploads++
       return route.fulfill({json:{text:'Привет'}})
     }
-    const json=path.endsWith('/settings/profile')?{id:'00000000-0000-4000-8000-000000000001',onboarding:4}:
+    const json=path.includes('/desktop/lock')?{locked:false}:path.endsWith('/settings/profile')?{id:'00000000-0000-4000-8000-000000000001',onboarding:4}:
       path.endsWith('/settings/privacy')?{accepted:true}:
       path.endsWith('/asr/config')?{local:true,available:true,enabled:true,host:'этот компьютер',scope:'synthetic'}:
       path.endsWith('/chat/config')?{allowed:false,models:[]}:[]
@@ -260,6 +319,16 @@ test('Mini разделяет диктовку и голосовой диало�
   await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
   await expect(field).toBeEditable()
   expect(uploads).toBe(2)
+  await button('Голосовой режим').click()
+  await expect(page.locator('body')).toHaveAttribute('data-spoken',/.+/)
+  await expect.poll(mic).toBe('live')
+  // The service saw the OS session lock while the assistant was speaking.
+  await page.route('**/api/v2/desktop/lock**',route=>route.fulfill({json:{locked:true}}))
+  await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+  await expect(page.getByLabel('Пароль аккаунта',{exact:true})).toBeVisible()
+  await expect.poll(mic).toBe('ended')
+  await expect(page.locator('body')).not.toHaveAttribute('data-spoken',/.+/)
+  await expect(chat).toHaveCount(0)
 })
 
 test('при потере микрофона Mini останавливает таймер и восстанавливает прерванную запись',async({page})=>{
@@ -276,7 +345,7 @@ test('при потере микрофона Mini останавливает т�
   })
   await page.route('**/api/**',route=>{
     const path=new URL(route.request().url()).pathname
-    const json=path.endsWith('/settings/profile')?{id:'00000000-0000-4000-8000-000000000001',onboarding:4}:
+    const json=path.includes('/desktop/lock')?{locked:false}:path.endsWith('/settings/profile')?{id:'00000000-0000-4000-8000-000000000001',onboarding:4}:
       path.endsWith('/settings/privacy')?{accepted:true,retention_days:30}:path.endsWith('/asr/config')?{local:true,available:true,enabled:false}:[]
     return route.fulfill({json})
   })
@@ -341,7 +410,7 @@ test('Desktop смешивает два источника в один черн�
   })
   await page.route('**/api/**',r=>{
     const path=new URL(r.request().url()).pathname
-    const json=path.endsWith('/settings/profile')?{id:'00000000-0000-4000-8000-000000000001',onboarding:4}:
+    const json=path.includes('/desktop/lock')?{locked:false}:path.endsWith('/settings/profile')?{id:'00000000-0000-4000-8000-000000000001',onboarding:4}:
       path.endsWith('/settings/privacy')?{accepted:true}:path.endsWith('/asr/config')?{enabled:false,available:false}:[]
     return r.fulfill({json})
   })

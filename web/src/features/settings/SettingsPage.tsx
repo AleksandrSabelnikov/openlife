@@ -2,6 +2,7 @@ import {recorder} from '../../recorder'
 import {DevicesPage} from './Devices'
 import {DesktopUpdates} from './DesktopUpdates'
 import {BackgroundSettings} from '../desktop/Background'
+import {LockSettings} from '../desktop/Lock'
 import {desktop} from '../desktop/bridge'
 import {Selection} from '../../motion/Selection'
 import {FreeUsage} from './Usage'
@@ -247,6 +248,7 @@ export function SettingsPage({phone, token, onLogout, profile, onProfile, profil
                         </div>}
 
                         <section className="setting"><h3>Персональная память</h3><a href="/app/settings/memory">Цели, привычки, предпочтения и источники воспоминаний</a></section>
+                        {desktop && profile?.id && <LockSettings token={token}/>}
                         {desktop && profile?.id && <BackgroundSettings key={profile.id} owner={profile.id}/>}
                         {gpu?.desktop && <DesktopUpdates token={token}/>}
                         {gpu?.desktop && <section className="setting"><h3>OpenLife на компьютере</h3>

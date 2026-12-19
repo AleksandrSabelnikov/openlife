@@ -31,7 +31,7 @@ export function openMini() {
     window.dispatchEvent(new CustomEvent('openlife:desktop',{detail:'mini'}))
 }
 
-export function useMini(token:string) {
+export function useMini(token:string,blocked=false) {
     const [mini,setMini] = useState(false)
     useEffect(()=>{
         if (!desktop) return
@@ -50,6 +50,7 @@ export function useMini(token:string) {
         }
         function change(event:Event) {
             const action = (event as CustomEvent).detail
+            if (blocked && (action==='toggle'||action==='mark')) return
             const {state} = recorder.snapshot
             if (action === 'toggle') {
                 if (state === 'recording') recorder.pause()
@@ -71,7 +72,7 @@ export function useMini(token:string) {
         if (!token && mini) void resize(false)
         window.addEventListener('openlife:desktop',change)
         return ()=>{active=false;window.removeEventListener('openlife:desktop',change)}
-    },[token,mini])
+    },[token,mini,blocked])
     return {mini,expand:async()=>{
         if (!await desktopMode('main')) return false
         setMini(false)

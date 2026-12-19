@@ -21,6 +21,8 @@ function silentWav() {
 async function fixture(page: Page, meetingTitle:string|null=record.title) {
   const calls: string[] = []
   const api: Record<string, unknown> = {
+    '/v2/desktop/lock': {locked:false,minutes:0,biometric:false,available:false},
+    '/v2/desktop/lock/activity': {locked:false,minutes:0,biometric:false,available:false},
     '/v1/settings/profile': {name: 'Алексей', email: 'demo@example.test', onboarding: 4},
     '/v1/settings/privacy': {accepted: true, retention_days: 30},
     '/v1/recordings/limits': {max_upload_bytes: 134217728, max_audio_seconds: 7200},

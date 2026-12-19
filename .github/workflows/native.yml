@@ -4,6 +4,7 @@ on:
     paths:
       - .github/workflows/native.yml
       - openlife/desktop.py
+      - openlife/desktop_lock.py
       - openlife/desktop_updates.py
       - scripts/native.iss
       - desktop/**

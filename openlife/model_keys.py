@@ -15,7 +15,7 @@ from sqlalchemy import BigInteger, delete, func, select, update
 from starlette.concurrency import run_in_threadpool
 
 from .auth import DB, Owner
-from .config import model_context, settings
+from .config import DESKTOP_OLLAMA, model_context, settings
 from .llm import ProviderError, endpoint
 from .models import ChatTurn, ModelKey, now
 from .models_v2 import ChatConsent, RemoteASRConsent
@@ -121,6 +121,16 @@ class Credential(BaseModel):
 
 
 def verify(key, provider):
+    if provider == "ollama" and settings().desktop_dir and base(provider) == DESKTOP_OLLAMA:
+        from .desktop_ollama import installed
+
+        try:
+            models = sorted(installed())
+        except (httpx.HTTPError, ValueError):
+            raise HTTPException(503, "local_ollama_offline") from None
+        if not models:
+            raise HTTPException(422, "local_ollama_empty")
+        return models[:500], []
     try:
         url, headers, extensions = endpoint(base(provider), "models")
         if provider != "ollama":

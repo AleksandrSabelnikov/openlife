@@ -26,7 +26,7 @@ function Counters({u}: { u: Usage }) {
 }
 
 export function FreeUsage({token,modelsOnly=false}: { token: string; modelsOnly?:boolean }) {
-    type Consent = { provider: string; models?: string[]; host?:string;analysis_model?:string;allowed: boolean; auto_protocol: boolean; external_consent_scope: string | null }
+    type Consent = { provider: string; local_ai?: boolean; models?: string[]; host?:string;analysis_model?:string;allowed: boolean; auto_protocol: boolean; external_consent_scope: string | null }
     const [consent, setConsent] = useState<Consent>()
     const [privacy, setPrivacy] = useState<Privacy>()
     type Speech={available:boolean;enabled:boolean;host:string;scope:string;local?:boolean;model?:string}
@@ -132,7 +132,7 @@ export function FreeUsage({token,modelsOnly=false}: { token: string; modelsOnly?
         <p>{u.mode === 'community' ? 'Community · самостоятельная установка' : 'Cloud Free · бесплатный план'}</p>}
         {u?.mode === 'cloud' && <Counters u={u}/>}
         {consent?.external_consent_scope && <>
-            {consent.host && <p>Сервис · {consent.host}<br/>Анализ и протоколы · {consent.analysis_model}</p>}
+            {consent.host && <p>Сервис · {consent.local_ai?'Ollama на этом компьютере':consent.host}<br/>Анализ и протоколы · {consent.analysis_model}</p>}
             {!!consent.models?.length && <p className="muted small">Модели для вопросов по памяти: {consent.models.join(', ')}</p>}
             <p className="muted small">При уточнении ответа модель получит до двух предыдущих вопросов из этого диалога и выбранные фрагменты подтверждённых реплик</p>
             {!privacy?.accepted ? <>

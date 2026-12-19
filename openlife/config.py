@@ -8,6 +8,8 @@ import httpx
 from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+DESKTOP_OLLAMA = "http://127.0.0.1:11434/v1"
+
 
 def valid_provider_base(url: httpx.URL) -> bool:
     if not url.host or url.userinfo or url.query or url.fragment:
@@ -64,6 +66,11 @@ class Settings(BaseSettings):
     groq_asr_key: SecretStr | None = None
     model_vault_key: SecretStr | None = None
     ollama_url: str | None = None
+
+    @property
+    def local_ai(self) -> bool:
+        return bool(self.desktop_dir and self.llm_without_key and self.llm_url == DESKTOP_OLLAMA)
+
     analysis_model: str | None = None
     speech_model: Literal["whisper-large-v3-turbo", "whisper-large-v3"] = "whisper-large-v3-turbo"
     llm_without_key: bool = False

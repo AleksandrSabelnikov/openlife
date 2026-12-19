@@ -52,6 +52,8 @@ const messages:Record<string,string>={
     model_vault_unavailable:'Сервер не может сохранить ключ — обратитесь к администратору',
     model_unavailable:'Модель недоступна · Обновите список подключений',
     ollama_unavailable:'Администратору нужно настроить адрес Ollama',
+    local_ollama_offline:'Запустите Ollama на этом компьютере и повторите подключение',
+    local_ollama_empty:'Нет локальных моделей для чата · Скачайте модель в Ollama и повторите подключение',
 }
 
 export function ModelKey({token}:{token:string}){
@@ -78,7 +80,7 @@ export function ModelKey({token}:{token:string}){
     useEffect(()=>{
         const c=new AbortController()
         void v2<Status>(token,'/model-key',{signal:c.signal}).then(s=>{
-            if(!c.signal.aborted){setStatus(s);choose(s.provider || 'groq')}
+            if(!c.signal.aborted){setStatus(s);choose(s.provider || (s.desktop && s.ollama ? 'ollama' : 'groq'))}
         }).catch(()=>{
             if(!c.signal.aborted)setError('Не удалось загрузить подключение')
         })
@@ -114,6 +116,11 @@ export function ModelKey({token}:{token:string}){
                     {Object.entries(providers).map(([id,[label]])=><option key={id} value={id}>{label}
                         {status.provider===id?' · Активен':status.connections?.some(c=>c.provider===id)?' · Подключён':''}</option>)}
                 </select></label>
+                {local && status.desktop && status.ollama && <>
+                    <p>Чат и протоколы на этом компьютере · Без API-ключа</p>
+                    {!connected && <small>Запустите <a href="https://ollama.com/download" target="_blank" rel="noopener noreferrer">Ollama</a> и скачайте в ней модель, например <code>qwen2.5:3b</code></small>}
+                    <small>OpenLife проверяет локальные модели по адресу 127.0.0.1:11434 · Для автоматических протоколов включите разрешение ниже</small>
+                </>}
                 {connected && <div>
                     <strong><Check size={16}/> {local?'Сервер подключён':'Ключ сохранён'}</strong>
                     {!connection && <p className="muted">Чат · {status.models.join(', ')}<br/>Расшифровка · {status.speech}</p>}
@@ -134,7 +141,7 @@ export function ModelKey({token}:{token:string}){
                     {!local && <button disabled={busy} onClick={()=>{edit(true);setNotice('')}}>Заменить ключ</button>}
                     <button disabled={busy} onClick={()=>void change(true)}>{local?'Отключить Ollama':'Удалить ключ'}</button>
                 </div>}
-                {local ? status.ollama ? !connected && <button disabled={busy} onClick={()=>void change()}>Подключить Ollama</button>
+                {local ? status.ollama ? !connected && <button className="solid" disabled={busy} onClick={()=>void change()}>{busy?'Проверяем…':'Подключить Ollama'}</button>
                     : <p>Укажите OPENLIFE_OLLAMA_URL на сервере OpenLife, чтобы подключить локальные модели</p>
                     : !status.enabled ? <p>Хранилище ключей недоступно · Обратитесь к администратору OpenLife</p> :
                     (!connected || editing) ? <>

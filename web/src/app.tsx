@@ -4,6 +4,7 @@ import { motion } from 'motion/react'
 import { AudioLines, Moon, Plus, Sun, Minimize2 } from 'lucide-react'
 import {desktop, openMini, useMini} from './features/desktop/bridge'
 import {CallHint} from './features/desktop/Background'
+import {LockButton,useDesktopLock} from './features/desktop/Lock'
 import './workspace.css'
 import { fmtClock, request, v2, type NotificationItem, type Profile } from './api'
 import { clearSession, loadSession, saveSession, watchSession } from './session'
@@ -60,7 +61,8 @@ export function App() {
   const startUpload = useCallback((files: File[]) => { setPicked(files); navigate('/app/upload') }, [])
   const openRecorded = useCallback((id: string) => navigate(`/app/conversations/${id}`), [])
   const [token, setToken] = useState<string>(() => loadSession()?.token ?? '')
-  const {mini,expand} = useMini(token)
+  const {blocked,screen} = useDesktopLock(token)
+  const {mini,expand} = useMini(token,blocked)
   useLayoutEffect(() => {
     if (token) document.documentElement.dataset.workspace = localStorage.getItem('openlife.theme') || 'light'
     return () => { delete document.documentElement.dataset.workspace }
@@ -123,25 +125,25 @@ export function App() {
   // Profile supplies the account menu and operator navigation.
   useEffect(() => {
     setProfileFailed(false)
-    if (!token) { setProfile(null); return }
+    if (!token || blocked) { setProfile(null); return }
     const c = new AbortController()
     void request<Profile>('/settings/profile', token, { signal: c.signal })
       .then(p => { if (!c.signal.aborted) setProfile(p) })
       .catch(() => { if (!c.signal.aborted) setProfileFailed(true) })
     return () => c.abort()
-  }, [token, profileVersion])
+  }, [token, profileVersion, blocked])
 
   // Ctrl+K / Cmd+K opens global search; Esc closes it.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && (e.code === 'KeyK' || e.key.toLowerCase() === 'k') && !e.repeat) {
         e.preventDefault()
-        if (token) setSearchOpen(v => !v)
+        if (token && !blocked) setSearchOpen(v => !v)
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [token])
+  }, [token,blocked])
 
   const cleanPath = path.split('?')[0]
 
@@ -178,6 +180,7 @@ export function App() {
   }, [navOpen, phone])
 
   let page: React.ReactNode
+  if (blocked) return <div data-desktop-mode={mini?'mini':'main'}>{screen}</div>
   if (cleanPath === '/welcome') return <Welcome done={() => navigate(token ? '/app' : '/', true)} />
   if (cleanPath === '/example') return <ExamplePage signedIn={!!token}/>
   if (!token) {
@@ -365,6 +368,7 @@ function TopBar({ token, path, onSearch, onMenu, navOpen, account, settingsBack,
           </div>}
         </div>
         <div className="topbar-right">
+          {desktop && <LockButton/>}
           {desktop && <button className="icon-btn" onClick={openMini} aria-label="Mini OpenLife" title="Mini OpenLife"><Minimize2 size={18}/></button>}
           {path !== '/app' && path !== '/app/ask' && path !== '/app/favorites' && path !== '/app/upload' && path !== '/app/record' && !path.startsWith('/app/conversations') && !path.startsWith('/app/settings') && <button className="solid add-new" aria-label="Прикрепить файл" onClick={() => navigate('/app/upload')}>
             <Icon name="upload" size={15} />

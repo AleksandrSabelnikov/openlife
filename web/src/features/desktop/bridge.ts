@@ -1,4 +1,4 @@
-import {useEffect, useState} from 'react'
+import {useEffect, useLayoutEffect, useRef, useState} from 'react'
 import {recorder, type RecSnapshot} from '../../recorder'
 import {toast} from '../../toast-store'
 
@@ -31,8 +31,12 @@ export function openMini() {
     window.dispatchEvent(new CustomEvent('openlife:desktop',{detail:'mini'}))
 }
 
-export function useMini(token:string) {
+export function useMini(token:string,blocked=false) {
     const [mini,setMini] = useState(false)
+    // A lock response may arrive while Tauri is still resizing the window.
+    // Update permissions without discarding the pending mode change.
+    const locked=useRef(blocked)
+    useLayoutEffect(()=>{locked.current=blocked},[blocked])
     useEffect(()=>{
         if (!desktop) return
         let last = ''
@@ -42,7 +46,7 @@ export function useMini(token:string) {
             last = tick
         })
     },[])
-    useEffect(()=>{
+    useLayoutEffect(()=>{
         if (!desktop) return
         let active = true
         async function resize(next:boolean) {
@@ -50,6 +54,7 @@ export function useMini(token:string) {
         }
         function change(event:Event) {
             const action = (event as CustomEvent).detail
+            if (locked.current && (action==='toggle'||action==='mark')) return
             const {state} = recorder.snapshot
             if (action === 'toggle') {
                 if (state === 'recording') recorder.pause()

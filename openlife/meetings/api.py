@@ -13,7 +13,7 @@ from sqlalchemy import delete, func, or_, select
 from sqlalchemy import update as sql_update
 
 from .. import free
-from ..auth import DB, LoginSession, Owner, digest
+from ..auth import DB, LoginSession, Owner, digest, require_unlocked
 from ..chat import INJECTION, allowed, verify
 from ..config import model_settings as settings
 from ..llm import ProviderError, completions
@@ -445,6 +445,7 @@ def audio(rid: UUID, request: Request, session: DB, ol_meeting_media: str | None
     login = session.get(Login, binding.decode().split(":")[1])
     if not login or login.expires_at <= now():
         raise HTTPException(401, "media_session_expired")
+    require_unlocked(request, login)
     # audio_stream rechecks recording ownership and readiness for every Range request.
     stream = audio_stream(rid, request, login.user_id, session)
     stream.headers["Cache-Control"] = "private, no-store"

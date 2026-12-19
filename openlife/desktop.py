@@ -168,12 +168,14 @@ def application(url, dist, shutdown, updates):
     from starlette.middleware.trustedhost import TrustedHostMiddleware
     from starlette.responses import Response
 
-    from . import local_ai, local_models
+    from . import desktop_lock, local_ai, local_models
     from .api import app
     from .auth import Owner
     from .config import model_settings
     from .model_keys import ModelOwner
 
+    app.state.desktop_lock = desktop_lock.DesktopLock(model_settings().desktop_dir)
+    app.include_router(desktop_lock.router)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1"])
 
     @app.middleware("http")
@@ -353,6 +355,7 @@ def serve(args, state, db_url, key, model, updates):
         )
     )
     stop = threading.Event()
+    threading.Thread(target=app.state.desktop_lock.watch, args=(stop,), daemon=True).start()
     worker = threading.Thread(target=work, args=(stop,), daemon=True, name="desktop-worker")
 
     def ready():

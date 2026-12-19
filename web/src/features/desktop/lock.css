@@ -1,0 +1,24 @@
+.desktop-lock {
+    position:fixed;inset:0;display:grid;place-items:center;overflow:auto;
+    background:var(--surface);color:var(--ink);padding:20px;z-index:10000;
+}
+body:has(.desktop-lock) .toasts {display:none}
+.desktop-lock form {display:grid;gap:14px;width:min(100%,308px);text-align:center}
+.desktop-lock form>svg {margin:auto}
+.desktop-lock h1 {margin:0 0 8px;font-size:26px;letter-spacing:-1px}
+.desktop-lock label {display:grid;gap:6px;color:var(--muted);text-align:left;font-size:13px}
+.desktop-lock input,.lock-settings input[type=password],.lock-settings select {
+    background:var(--fill);color:var(--ink);border:1px solid var(--border);
+    border-radius:12px;padding:10px 12px;min-height:44px;width:100%;font-size:15px;
+}
+.desktop-lock button,.lock-settings button {
+    min-height:44px;border-radius:12px;display:flex;align-items:center;justify-content:center;gap:6px;
+}
+.desktop-lock input:focus {outline:none;border-color:var(--muted);box-shadow:none}
+.desktop-lock button:not(.solid):hover {background:var(--fill-hover)}
+.desktop-lock small,.desktop-lock p {color:var(--muted);font-size:13px;margin:0}
+.locked-recording {display:flex;align-items:center;justify-content:space-between;font-size:13px;font-variant-numeric:tabular-nums}
+.lock-settings form {display:grid;gap:12px;margin-top:12px;max-width:380px}
+.lock-settings label {display:flex;gap:10px;align-items:center;font-size:14px}
+.lock-settings select {width:auto;margin-left:auto}
+.lock-settings input[type=checkbox] {width:18px;height:18px;accent-color:var(--ink)}

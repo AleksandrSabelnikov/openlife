@@ -73,6 +73,7 @@ async function apiResponse(url: string, token: string | undefined, init: Request
   if (!response.ok) {
     const body = await response.json().catch(() => null)
     if (token && response.status === 401 && body?.detail === 'authentication_required') expireSession(token)
+    if (response.status === 423 && body?.detail === 'desktop_locked') window.dispatchEvent(new Event('openlife:access-denied'))
     throw new Error(apiError(body?.detail,response.status))
   }
   return response

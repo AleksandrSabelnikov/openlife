@@ -6,7 +6,7 @@ from uuid import UUID
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -50,12 +50,23 @@ def verify(session: Session, email: str, password: str) -> User:
     return user
 
 
-def login_session(session: DB, bearer: Bearer) -> Login:
+def authenticated_session(session: DB, bearer: Bearer) -> Login:
     if bearer and len(bearer.credentials) == 43:
         row = session.get(Login, digest(bearer.credentials))
         if row is not None and row.expires_at > now() and not session.get(User, row.user_id).blocked:
             return row
     raise HTTPException(401, "authentication_required", headers={"WWW-Authenticate": "Bearer"})
+
+
+def require_unlocked(request: Request, login: Login):
+    guard = getattr(request.app.state, "desktop_lock", None)
+    if guard and guard.status(login)["locked"]:
+        raise HTTPException(423, "desktop_locked")
+
+
+def login_session(request: Request, current: Annotated[Login, Depends(authenticated_session)]) -> Login:
+    require_unlocked(request, current)
+    return current
 
 
 LoginSession = Annotated[Login, Depends(login_session)]

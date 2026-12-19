@@ -256,6 +256,121 @@ def test_reminders_only_include_current_owner_confirmed_promises_and_active_goal
     assert client.get(url, headers=auth).json() == []
 
 
+def test_day_current_sources_without_memory(monkeypatch):
+    from datetime import UTC, datetime
+
+    from openlife import api_product
+    from openlife.meetings.models import Meeting
+
+    client = TestClient(api.app)
+    auth, _ = account(client)
+    other, _ = account(client)
+    consent(client, auth)
+    consent(client, other)
+    owner = UUID(client.get("/api/v1/settings/profile", headers=auth).json()["id"])
+    stamp = datetime(2026, 3, 10, 21, 0, tzinfo=UTC)
+    monkeypatch.setattr(api_product, "now", lambda: stamp + timedelta(hours=19))
+    rid = uuid4()
+    with Session(engine()) as db, db.begin():
+        record = Recording(
+            id=rid,
+            user_id=owner,
+            request_key=rid.hex,
+            sha256=rid.hex * 2,
+            size_bytes=1,
+            recorded_at=stamp,
+            status="ready",
+        )
+        db.add(record)
+        db.flush()
+        meeting = default_workspace(record)
+        db.add(Transcript(recording_id=rid, user_id=owner, language="ru", provider="fixture"))
+        db.flush()
+        for i, text in enumerate(
+            (
+                "Решили открыть выставку в мае.",
+                "РЕШИЛИ открыть выставку в мае!",
+                "Решили открыть выставку в июне?",
+                "Если решили перенести старт, сообщите.",
+                "Решили открыть выставку в июле.",
+                "Надо заказать печать.",
+                "Надо проверить смету.",
+            )
+        ):
+            sid = uuid4()
+            db.add(
+                TranscriptSegment(
+                    id=sid,
+                    user_id=owner,
+                    recording_id=rid,
+                    position=i,
+                    start=i * 3,
+                    end=i * 3 + 2,
+                    text=text,
+                )
+            )
+            db.flush()
+            if i == 4:
+                meeting.edits[f"s:{sid}"] = [
+                    dict(
+                        id=str(sid),
+                        sources=[str(sid)],
+                        text="Обсудили афишу",
+                        start=12,
+                        end=14,
+                        speaker="",
+                    )
+                ]
+            if i >= 5:
+                db.add(
+                    Task(
+                        user_id=owner,
+                        segment_id=sid,
+                        description=text,
+                        assignee="Анна",
+                        status="cancelled" if i == 5 else "accepted",
+                    )
+                )
+        db.add(meeting)
+    path = "/api/v2/day?date=2026-03-11&digest=true&tz="
+    local = path + "Europe/Moscow"
+    assert client.get(path + "UTC", headers=auth).json()["digest"] == []
+    assert client.get(local, headers=other).json()["digest"] == []
+    data = client.get(local, headers=auth).json()
+    assert [(p["kind"], p["start"]) for p in data["digest"]] == [
+        ("task", 18),
+        ("decision", 0),
+        ("question", 6),
+    ]
+    assert data["digest"][0]["assignee"] == "Анна"
+    assert data["digest"][1]["quote"] == "Решили открыть выставку в мае."
+    assert data["digest"][1]["local_only"]
+    assert client.get("/api/v2/briefing?tz=Europe/Moscow", headers=auth).json()["decisions"] == 1
+    from openlife import daily_focus
+    from openlife.config import settings
+
+    async def rank(user, points):
+        assert [p["label"] for p in points] == ["Надо проверить смету."]
+        return [points[0]["id"]]
+
+    with monkeypatch.context() as patch:
+        patch.setattr(settings(), "llm_mode", "external")
+        patch.setattr(daily_focus, "select_focus", rank)
+        scope = client.get("/api/v2/chat/config", headers=auth).json()["external_consent_scope"]
+        client.put("/api/v2/chat/consent", headers=auth, json={"scope": scope, "accepted": True})
+        focus = "/api/v2/day/focus?date=2026-03-11&tz=Europe/Moscow"
+        assert client.post(focus, headers=auth).json() == {"ids": [data["digest"][0]["id"]]}
+    with Session(engine()) as db, db.begin():
+        assert not db.scalar(select(Insight.id).where(Insight.user_id == owner))
+        db.get(Meeting, rid).archived = True
+    assert client.get(local, headers=auth).json()["conversations"] == []
+    with Session(engine()) as db, db.begin():
+        meeting = db.get(Meeting, rid)
+        meeting.archived = False
+        meeting.info = {**meeting.info, "transcript_deleted": True}
+    assert client.get(local, headers=auth).json()["digest"] == []
+
+
 def test_task_board_filters_and_workspace_version(monkeypatch):
     client = TestClient(api.app)
     auth, _ = account(client)

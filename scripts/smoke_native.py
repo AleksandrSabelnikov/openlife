@@ -2,6 +2,7 @@
 
 import argparse
 import io
+import json
 import math
 import os
 import secrets
@@ -79,14 +80,11 @@ def hourly_fixture(audio):
     return out.getvalue()
 
 
-def check(command, state, audio, expect_speech, dialog=False, hour=False):
+def check(command, state, audio, expect_speech, dialog=False, hour=False, previous=None):
     credentials = {"username": "demo", "password": secrets.token_urlsafe(24)}
-    with launch(command, state) as c:
+    with launch([str(previous.resolve())] if previous else command, state) as c:
         catalog = "/api/v2/desktop/whisper"
         ai = "/api/v2/desktop/ai"
-        assert c.get(ai).status_code == 401
-        assert c.post(ai).status_code == 401
-        assert c.delete(ai).status_code == 401
         updates = "/api/v2/desktop/updates"
         assert c.get(updates).status_code == 401
         assert c.post(updates + "/enable").status_code == 401
@@ -97,10 +95,6 @@ def check(command, state, audio, expect_speech, dialog=False, hour=False):
         token = c.post("/api/v1/auth/register", json=credentials).raise_for_status().json()["access_token"]
         c.headers["Authorization"] = "Bearer " + token
         assert c.get(catalog).raise_for_status().json()["active"] == "tiny"
-        setup = c.get(ai).raise_for_status().json()
-        assert not setup["installed"] and not setup["partial"] and not setup["job"]
-        assert c.put("/api/v2/model-key", json={"provider": "builtin"}).status_code == 409
-        assert not c.get("/api/v2/chat/config").raise_for_status().json()["local_ai"]
         info = c.get(updates).raise_for_status().json()
         assert not info["automatic"] and info["state"] == "idle" and info["current"]
         assert c.post(updates + "/unknown").status_code == 404
@@ -141,16 +135,42 @@ def check(command, state, audio, expect_speech, dialog=False, hour=False):
             time.sleep(0.5)
             row = c.get("/api/v1/recordings").raise_for_status().json()[0]
         assert row["status"] == "ready", (row["status"], row.get("error_code"))
+        if previous:
+            owner = c.get("/api/v1/settings/profile").raise_for_status().json()["id"]
+            original = c.get(f"/api/v1/recordings/{rid}/transcript").raise_for_status().json()
+            marks = f"/api/v2/conversations/{rid}/marks"
+            c.post(marks, json={"start": 1, "end": 1, "label": "Контрольная отметка"}).raise_for_status()
+            saved = c.get(marks).raise_for_status().json()
+            assert saved
         if hour:
             print(f"One-hour fixture ready in {time.monotonic() - started:.1f}s")
     with launch(command, state) as c:
         url = f"/api/v2/media/{rid}/audio"
+        assert c.get(ai).status_code == 401
+        assert c.post(ai).status_code == 401
+        assert c.delete(ai).status_code == 401
         assert c.post("/api/v2/desktop/stop").status_code == 401
         assert c.get(url).status_code in (401, 403)
         token = c.post("/api/v1/auth/login", json=credentials).raise_for_status().json()["access_token"]
         c.headers["Authorization"] = "Bearer " + token
+        setup = c.get(ai).raise_for_status().json()
+        assert not setup["installed"] and not setup["partial"] and not setup["job"]
+        assert c.put("/api/v2/model-key", json={"provider": "builtin"}).status_code == 409
+        assert not c.get("/api/v2/chat/config").raise_for_status().json()["local_ai"]
         assert c.get(catalog).raise_for_status().json()["override"]
         transcript = c.get(f"/api/v1/recordings/{rid}/transcript").raise_for_status().json()
+        if previous:
+            current = c.get(updates).raise_for_status().json()
+            config = Path(__file__).resolve().parents[1] / "desktop/src-tauri/tauri.conf.json"
+            assert current["current"] == json.loads(config.read_bytes())["version"] != info["current"]
+            assert not current["automatic"]
+            assert c.get("/api/v1/settings/profile").raise_for_status().json()["id"] == owner
+            assert c.get("/api/v2/asr/config").raise_for_status().json()["enabled"]
+            assert c.get(marks).raise_for_status().json() == saved
+            assert transcript["segments"] == original["segments"]
+            print(
+                f"Upgrade {info['current']} -> {current['current']}: owner, consent, marks and transcript OK"
+            )
         assert transcript["provider"] == "local:whisper-tiny"
         if expect_speech:
             assert transcript["segments"]
@@ -190,6 +210,9 @@ def check(command, state, audio, expect_speech, dialog=False, hour=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--binary", type=Path)
+    parser.add_argument(
+        "--previous-binary", type=Path, help="Create the temporary profile in an earlier Desktop release"
+    )
     parser.add_argument("--model-dir", type=Path)
     parser.add_argument("--synthetic-speech", type=Path)
     parser.add_argument("--hour", action="store_true", help="Repeat a short synthetic WAV once per minute")
@@ -197,6 +220,8 @@ if __name__ == "__main__":
         "--dialog", action="store_true", help="Download speaker models and check A-B-A-B speech"
     )
     args = parser.parse_args()
+    if args.previous_binary and (not args.binary or args.hour):
+        parser.error("--previous-binary requires --binary and cannot be combined with --hour")
     if args.dialog and not args.synthetic_speech:
         parser.error("--dialog requires --synthetic-speech")
     if args.hour and (args.dialog or not args.synthetic_speech):
@@ -213,4 +238,5 @@ if __name__ == "__main__":
             bool(args.synthetic_speech),
             args.dialog,
             args.hour,
+            args.previous_binary,
         )

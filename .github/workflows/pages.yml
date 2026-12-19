@@ -28,9 +28,11 @@ jobs:
       - uses: actions/configure-pages@v5
         id: pages
       - name: Check public desktop downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -o pipefail
-          curl -fsSL --retry 3 https://api.github.com/repos/NESHTAT/openlife/releases/latest |
+          gh api repos/NESHTAT/openlife/releases/latest |
             python3 scripts/desktop_release.py --pages >> "$GITHUB_ENV"
       - run: npm --prefix web run build:demo
         env:

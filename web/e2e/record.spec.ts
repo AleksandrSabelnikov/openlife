@@ -1,7 +1,17 @@
-import {expect, test} from '@playwright/test'
+import {readFile} from 'node:fs/promises'
+import {expect, test, type Page} from '@playwright/test'
 
 const origin = process.env.OPENLIFE_E2E_URL ?? 'http://127.0.0.1:8080'
 test.use({launchOptions:{args:['--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream']},permissions:['microphone']})
+
+// Desktop permits blob playback and downloads, but blocks fetch(blob:) by CSP.
+async function downloadAudio(page:Page) {
+  const pending=page.waitForEvent('download')
+  await page.getByRole('link',{name:'Скачать аудиофайл'}).click()
+  const download=await pending
+  try { return await readFile(await download.path()) }
+  finally { await download.delete() }
+}
 
 test('Mini и кабинет управляют одной записью без повторного доступа к микрофону', async ({page})=>{
   await page.addInitScript(()=>{
@@ -57,6 +67,49 @@ test('Mini и кабинет управляют одной записью без
   await expect(page.locator('.rec-review-marks button')).toHaveCount(1)
   await expect(page.locator('audio[controls]')).toHaveAttribute('src',/^blob:/)
   await expect(page.locator('html')).toHaveAttribute('data-captures','1')
+})
+
+test('при потере микрофона Mini останавливает таймер и восстанавливает прерванную запись',async({page})=>{
+  await page.clock.install()
+  await page.addInitScript(()=>{
+    localStorage.setItem('openlife.session',JSON.stringify({token:'fixture'}))
+    Object.assign(window,{__OPENLIFE_DESKTOP__:true,__TAURI_INTERNALS__:{invoke:async()=>{}}})
+    const get=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
+    navigator.mediaDevices.getUserMedia=async constraints=>{
+      const stream=await get(constraints)
+      window.addEventListener('disconnect-mic',()=>stream.getTracks().forEach(t=>t.stop()),{once:true})
+      return stream
+    }
+  })
+  await page.route('**/api/**',route=>{
+    const path=new URL(route.request().url()).pathname
+    const json=path.endsWith('/settings/profile')?{id:'00000000-0000-4000-8000-000000000001',onboarding:4}:
+      path.endsWith('/settings/privacy')?{accepted:true,retention_days:30}:path.endsWith('/asr/config')?{local:true,available:true,enabled:false}:[]
+    return route.fulfill({json})
+  })
+  await page.goto(origin+'/app/record')
+  const button=(name:string)=>page.getByRole('button',{name,exact:true})
+  await button('Mini OpenLife').click()
+  await button('Начать запись').click()
+  const clock=page.locator('.ol-mini output')
+  await expect(clock).not.toHaveText('00:00:00')
+  await page.evaluate(()=>window.dispatchEvent(new Event('disconnect-mic')))
+  await expect(page.locator('.ol-mini')).toContainText('Запись прервалась')
+  const stopped=await clock.innerText()
+  await page.clock.fastForward(5000)
+  await expect(clock).toHaveText(stopped)
+  await page.reload()
+  await expect(page.locator('.rec-action')).toContainText('Запись прервалась')
+  await expect(page.locator('audio[controls]')).toHaveAttribute('src',/^blob:/)
+  const duration=await page.evaluate(async bytes=>{
+    const ctx=new AudioContext()
+    try { return (await ctx.decodeAudioData(new Uint8Array(bytes).buffer)).duration }
+    finally { await ctx.close() }
+  },Array.from(await downloadAudio(page)))
+  expect(duration).toBeGreaterThan(.5)
+  await expect(page.locator('.recorder-state')).toContainText('КиБ')
+  await expect(page.getByRole('link',{name:'Скачать аудиофайл'})).toBeVisible()
+  if(process.env.OPENLIFE_RECOVERY_SCREENSHOT)await page.locator('.recorder-card').screenshot({path:process.env.OPENLIFE_RECOVERY_SCREENSHOT,animations:'disabled'})
 })
 
 test('Desktop смешивает два источника в один черновик и освобождает микрофон при отказе',async({page})=>{
@@ -120,9 +173,9 @@ test('Desktop смешивает два источника в один черн�
   await expect(page.locator('html')).toHaveAttribute('data-commands','start stop start pause resume stop ')
   const audio=page.locator('audio[controls]')
   await expect(audio).toHaveAttribute('src',/^blob:/)
-  const levels=await audio.evaluate(async(el:HTMLAudioElement)=>{
+  const levels=await page.evaluate(async bytes=>{
     const ctx=new AudioContext({sampleRate:48000})
-    const file=await ctx.decodeAudioData(await (await fetch(el.src)).arrayBuffer())
+    const file=await ctx.decodeAudioData(new Uint8Array(bytes).buffer)
     const samples=file.getChannelData(0)
     await ctx.close()
     // Measure both tones in the encoded audio, not just at the mixer input.
@@ -138,7 +191,7 @@ test('Desktop смешивает два источника в один черн�
       }
       return peak
     })
-  })
+  },Array.from(await downloadAudio(page)))
   expect(levels[0]).toBeGreaterThan(.1)
   expect(levels[1]).toBeGreaterThan(.04)
   expect(levels[2]).toBeLessThan(.03)
@@ -154,6 +207,7 @@ test('Desktop смешивает два источника в один черн�
   await expect(page.locator('.recorder-card')).toHaveAttribute('data-state','review')
   await expect(audio).toHaveAttribute('src',/^blob:/)
   await expect(page.locator('html')).toHaveAttribute('data-released','3')
+  await expect(page.locator('.rec-action')).toContainText('Запись прервалась')
 })
 
 test('образец голоса остаётся в браузере до сохранения и удаляется при отмене', async ({page}) => {
@@ -267,11 +321,10 @@ test('после перезагрузки диктофон собирает 3600
   await page.getByRole('button',{name:'Отметить момент'}).click()
   await expect.poll(count,{timeout:15000}).toBe(3601)
   await page.reload()
+  await expect(page.locator('.rec-action')).toContainText('Запись прервалась')
   await expect(page.getByRole('button',{name:/Контрольный момент/})).toBeVisible()
-  const bytes=await page.locator('audio[controls]').evaluate(async el=>{
-    const data=await (await fetch((el as HTMLAudioElement).src)).arrayBuffer()
-    return Array.from(new Uint32Array(data))
-  })
+  const data=await downloadAudio(page)
+  const bytes=Array.from(new Uint32Array(data.buffer,data.byteOffset,data.byteLength/4))
   expect(bytes).toEqual(Array.from({length:3600},(_,i)=>i))
   page.once('dialog',dialog=>dialog.accept())
   await page.getByRole('button',{name:'Удалить',exact:true}).click()
@@ -356,4 +409,5 @@ test('capture retains audio across a failed upload and retry',async({page})=>{
   await page.reload()
   await expect(page.getByRole('button',{name:'Сформировать протокол'})).toBeVisible()
   await expect(page.getByRole('button',{name:/Срок сдачи/})).toBeVisible()
+  await expect(page.locator('.rec-action')).toContainText('Запись готова')
 })

@@ -2,8 +2,7 @@
 
 import asyncio
 import wave
-from functools import lru_cache
-from hashlib import sha256
+from hashlib import file_digest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Lock
@@ -12,6 +11,7 @@ from fastapi import APIRouter, HTTPException, Request
 from sqlalchemy import delete, update
 
 from .audio import InvalidAudio, normalize
+from .audio_cache import AudioModel
 from .auth import DB, Owner
 from .config import model_settings as settings
 from .diarization import diarizer
@@ -23,12 +23,13 @@ router = APIRouter(prefix="/voice")
 inference = Lock()
 
 
-@lru_cache(maxsize=1)
+@AudioModel
 def extractor(path: str):
     import sherpa_onnx as sx
 
     model = sx.SpeakerEmbeddingExtractor(sx.SpeakerEmbeddingExtractorConfig(model=path, num_threads=2))
-    return model, sha256(Path(path).read_bytes()).hexdigest()
+    with Path(path).open("rb") as weights:
+        return model, file_digest(weights, "sha256").hexdigest()
 
 
 def signature(path: Path, intervals=None, *, preview=False):

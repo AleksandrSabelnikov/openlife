@@ -21,6 +21,7 @@ export type RecSnapshot = {
   marks: MarkDraft[]
   progress: number | null
   uncertain: boolean
+  interrupted: boolean
   error: string | null
   pendingId: string | null
   pendingSize: number
@@ -45,7 +46,7 @@ function idb(): Promise<IDBDatabase> {
   return dbPromise
 }
 
-type Take = { count:number; size:number; type:string; marks:MarkDraft[] }
+type Take = { count:number; size:number; type:string; marks:MarkDraft[]; interrupted?:boolean; seconds?:number }
 const partsOf = (key:string) => IDBKeyRange.bound([key,0], [key,Infinity])
 
 async function idbAppend(key: string, take: Take, parts: Blob[]): Promise<void> {
@@ -61,7 +62,7 @@ async function idbAppend(key: string, take: Take, parts: Blob[]): Promise<void> 
   })
 }
 
-async function idbRead(key: string): Promise<{blob:Blob; marks:MarkDraft[]} | null> {
+async function idbRead(key: string): Promise<({blob:Blob} & Pick<Take,'marks'|'interrupted'|'seconds'>) | null> {
   const db = await idb()
   return new Promise((resolve, reject) => {
     const tx = db.transaction(IDB_STORE, 'readonly')
@@ -79,7 +80,8 @@ async function idbRead(key: string): Promise<{blob:Blob; marks:MarkDraft[]} | nu
         return resolve(meta ? meta.text().then(text => ({blob:take, marks:JSON.parse(text)})) : {blob:take, marks:[]})
       }
       const blob = new Blob(parts.result, {type:take.type})
-      resolve(parts.result.length === take.count && blob.size === take.size ? {blob, marks:take.marks} : null)
+      resolve(parts.result.length === take.count && blob.size === take.size
+        ? {blob, marks:take.marks, interrupted:take.interrupted, seconds:take.seconds} : null)
     }
   })
 }
@@ -123,7 +125,7 @@ async function ownerKeys(token:string) {
 class Recorder {
   snapshot: RecSnapshot = {
     state: 'idle', systemAudio: false, seconds: 0, marks: [], preview: null, captions: [], captionStatus: '',
-    progress: null, uncertain: false, error: null, pendingId: null, pendingSize: 0,
+    progress: null, uncertain: false, interrupted:false, error: null, pendingId: null, pendingSize: 0,
   }
   private listeners = new Set<Listener>()
   private stream: MediaStream | null = null
@@ -141,7 +143,6 @@ class Recorder {
   private startedAt = 0
   private pausedTotal = 0
   private pausedAt = 0
-  private cancelled = false
   private cancelLevel: (() => void) | null = null
   private lifecycleListeners = new Set<LifecycleListener>()
 
@@ -248,10 +249,7 @@ class Recorder {
         connectingSystem = true
         this.mix = new SystemMix(this.stream,()=>{
           if (this.snapshot.state==='idle') { this.releaseAudio(); return }
-          const error = 'Источник звука отключён — запись остановлена'
-          toast(error,{kind:'error',icon:'mic'})
-          this.set({error})
-          this.stop()
+          this.interrupt()
         })
         this.stream = await this.mix.start()
         if (this.captureToken !== loadSession()?.token || this.snapshot.state !== 'idle') {
@@ -270,7 +268,12 @@ class Recorder {
           void this.persistChunks()
         }
       }
-      this.recorder.onstop = () => void this.finalize()
+      this.recorder.onerror = () => this.interrupt()
+      this.recorder.onstop = () => {
+        // The user agent can end capture without a Stop click (e.g. unplugged mic).
+        if (this.timer !== null) this.interrupt()
+        void this.finalize()
+      }
       this.recorder.start(1000)
     } catch (e) {
       this.releaseAudio()
@@ -305,7 +308,7 @@ class Recorder {
     }
     this.startedAt = Date.now()
     this.pausedTotal = 0
-    this.set({ state: 'recording', seconds: 0, marks: [], error: null, progress: null, uncertain: false,
+    this.set({ state: 'recording', seconds: 0, marks: [], error: null, progress: null, uncertain: false, interrupted:false,
       preview: null, captions: [], captionStatus: live ? 'Слушаем…' : 'Запись без предварительной расшифровки' })
     this.captions?.cancel()
     if (live) {
@@ -335,7 +338,7 @@ class Recorder {
   }
 
   resume() {
-    if (this.snapshot.state !== 'paused' || !this.recorder) return
+    if (this.snapshot.state !== 'paused' || this.recorder?.state !== 'paused') return
     this.pausedTotal += (Date.now() - this.pausedAt) / 1000
     this.mix?.pause(false)
     this.recorder.resume()
@@ -349,18 +352,24 @@ class Recorder {
     void this.persistChunks()
   }
 
-  stop() {
-    if (this.snapshot.state === 'uploading' || !this.recorder) return
-    const rec = this.recorder
-    if (rec.state === 'paused') {
-      this.pausedTotal += (Date.now() - this.pausedAt) / 1000
-      rec.resume()
-    }
+  private interrupt() {
+    if (this.timer === null) return
+    this.set({interrupted:true})
+    this.stop()
+  }
+
+  private stopTimer() {
     this.clearLevel()
-    if (this.timer) { window.clearInterval(this.timer); this.timer = null }
-    this.cancelled = false
+    if (this.timer !== null) window.clearInterval(this.timer)
+    this.timer = null
+    this.set({seconds:Math.floor(this.elapsed())})
+  }
+
+  stop() {
+    if (this.timer === null || !this.recorder) return
+    this.stopTimer()
     this.captions?.stop()
-    try { rec.stop() } catch { /* onstop still fires */ }
+    if (this.recorder.state !== 'inactive') this.recorder.stop()
     this.mix?.close()
     this.emitLifecycle('stop')
   }
@@ -372,22 +381,26 @@ class Recorder {
     if (this.snapshot.state !== 'recording' && this.snapshot.state !== 'paused') return
     const key = this.key
     const rec = this.recorder
-    if (this.timer) { window.clearInterval(this.timer); this.timer = null }
-    this.clearLevel()
-    this.cancelled = true
+    this.stopTimer()
     this.captions?.cancel()
     this.chunks = []
     this.key = ''
     this.emitLifecycle('stop')
-    try { rec?.stop() } catch { /* onstop still fires */ }
-    this.mix?.close()
+    if (rec) {
+      rec.onstop = rec.ondataavailable = rec.onerror = null
+      if (rec.state !== 'inactive') rec.stop()
+    }
+    this.recorder = null
+    this.releaseAudio()
+    this.emitLifecycle('done')
     void idbDelete(key).catch(() => {})
     this.set({ state: 'idle', systemAudio:false, captions: [], pendingId: null, pendingSize: 0, error: null, progress: null, uncertain: false })
   }
 
   private async finalize() {
-    if (this.cancelled) { this.cancelled = false; this.releaseAudio(); this.emitLifecycle('done'); return }
+    const key = this.key
     const type = this.recorder?.mimeType || 'audio/webm'
+    this.recorder = null
     const size = this.chunks.reduce((n, c) => n + c.size, 0)
     this.releaseAudio()
     this.set({systemAudio:false})
@@ -399,7 +412,8 @@ class Recorder {
     }
     this.emitLifecycle('finalize')
     const preview = new Blob(this.chunks, {type})
-    await this.persistChunks(type)
+    await this.persistChunks(type, true)
+    if (this.key !== key) return
     this.chunks = []
     this.set({state: 'review', preview, pendingSize: size, pendingId: this.key, progress: null})
     this.emitLifecycle('done')
@@ -422,16 +436,17 @@ class Recorder {
   }
 
   // Serialize writes so failed transactions retry from the last committed part.
-  private persistChunks(type = this.recorder?.mimeType || 'audio/webm') {
+  private persistChunks(type = this.recorder?.mimeType || 'audio/webm', final = false) {
     const key = this.key
     this.saving = this.saving.then(async () => {
       if (!key || key !== this.key || !this.chunks.length) return
       const count = this.chunks.length
       const marks = this.snapshot.marks
-      if (count === this.savedCount && marks === this.savedMarks) return
+      if (!final && count === this.savedCount && marks === this.savedMarks) return
       const parts = this.chunks.slice(this.savedCount)
       const size = parts.reduce((n, part) => n + part.size, this.savedSize)
-      await idbAppend(key, {count, size, type, marks}, parts)
+      const seconds = final ? this.snapshot.seconds : Math.floor(this.elapsed())
+      await idbAppend(key, {count, size, type, marks, seconds, interrupted:!final || this.snapshot.interrupted}, parts)
       if (key !== this.key) return
       this.savedCount = count
       this.savedSize = size
@@ -514,7 +529,8 @@ class Recorder {
           if (draft?.blob.size && token === loadSession()?.token && this.snapshot.state === 'idle') {
             const {blob,marks} = draft
             this.captureToken = token
-            this.set({state:'review', preview:blob, pendingId:keys[0], pendingSize:blob.size, marks, captions:[]})
+            this.set({state:'review', preview:blob, pendingId:keys[0], pendingSize:blob.size, marks, captions:[],
+              interrupted:!!draft.interrupted, seconds:draft.seconds ?? 0, error:null})
           }
         }
       } catch { /* no pending take */ }

@@ -166,14 +166,15 @@ export function RecorderPage({token, onOpenRecorded}: { token: string; onOpenRec
 
     const actionName = snap.state === 'idle'
         ? (insecure ? 'Запись недоступна' : starting ? 'Запрашиваем доступ к микрофону' : 'Готово к записи')
-        : snap.state === 'review' ? 'Запись готова' : snap.state === 'paused' ? 'Пауза'
+        : snap.state === 'review' ? (snap.interrupted ? 'Запись прервалась' : 'Запись готова') : snap.state === 'paused' ? 'Пауза'
             : snap.state === 'recording' ? 'Запись идёт'
                 : localSpeech ? 'Сохранение на компьютере' : 'Передача на сервер'
     const actionDesc = snap.state === 'idle'
         ? (insecure ? 'Чтобы включить микрофон, откройте OpenLife по HTTPS'
             : snap.systemAudio ? 'Запишутся микрофон и звук всех приложений, включая уведомления. Используйте наушники, чтобы избежать эха'
             : starting ? 'Разрешите доступ к микрофону' : 'Нажмите «Начать запись», когда участники будут готовы')
-        : snap.state === 'review' ? 'Прослушайте запись или скачайте аудиофайл' : snap.state === 'paused' ? 'Микрофон на паузе — нажмите «Продолжить», чтобы снова записывать звук'
+        : snap.state === 'review' ? (snap.interrupted ? 'Прослушайте сохранённую часть или скачайте её' : 'Прослушайте запись или скачайте аудиофайл')
+            : snap.state === 'paused' ? 'Микрофон на паузе — нажмите «Продолжить», чтобы снова записывать звук'
                 : snap.state === 'recording' ? (silent ? 'Речь пока не обнаружена — запись продолжается' : snap.systemAudio ? 'Волна реагирует на микрофон и звук приложений' : 'Волна реагирует на ваш голос')
                 : snap.progress != null ? `${localSpeech ? 'Сохранено' : 'Отправлено'} ${snap.progress}%` : 'Собираем файл…'
 

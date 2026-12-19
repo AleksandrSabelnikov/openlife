@@ -187,7 +187,9 @@ export function uploadMeeting(
   })
 }
 
-export const fmtBytes = (n: number) => new Intl.NumberFormat('ru', { maximumFractionDigits: 1 }).format(n / 1048576) + ' МиБ'
+const sizeNumber = new Intl.NumberFormat('ru', { maximumFractionDigits: 1 })
+export const fmtBytes = (n: number) => n < 1024 ? `${n} Б`
+  : n < 1048576 ? `${sizeNumber.format(n / 1024)} КиБ` : `${sizeNumber.format(n / 1048576)} МиБ`
 export const fmtClock = (v: number) => `${Math.floor(v / 60)}:${String(Math.floor(v % 60)).padStart(2, '0')}`
 export const fmtStamp = (iso: string) => new Date(iso).toLocaleString('ru-RU', { dateStyle: 'medium', timeStyle: 'short' })
 // Human-relative date: «сегодня, 19:30», «вчера, 14:05», otherwise a compact date.

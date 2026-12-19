@@ -87,7 +87,7 @@ export default function Mini({token,expand}:{token:string;expand:()=>Promise<boo
                 <option value="">Основной микрофон</option>
                 {devices.map((d,i)=><option key={d.deviceId} value={d.deviceId}>{d.label||`Микрофон ${i+1}`}</option>)}
             </select><ChevronDown size={14}/></label>
-            : <span>{state==='paused'?'На паузе':live?snap.systemAudio?'Микрофон + системный звук':'Запись идёт':state==='review'?'Запись готова':'Сохранение'}</span>}
+            : <span>{state==='paused'?'На паузе':live?snap.systemAudio?'Микрофон + системный звук':'Запись идёт':state==='review'?(snap.interrupted?'Запись прервалась':'Запись готова'):'Сохранение'}</span>}
         </div>
         {idle && <SystemAudio enabled={snap.systemAudio} disabled={starting}/>}
         <div className="mini-controls">{buttons}</div>

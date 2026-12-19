@@ -9,7 +9,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from sqlalchemy import select
+from sqlalchemy import func, literal_column, select
 from sqlalchemy.orm import Session
 
 from . import free
@@ -18,7 +18,17 @@ from .db import engine
 from .extract import promise_text
 from .intelligence import NEGATION, opposition_key
 from .llm import ProviderError, Usage, completions
-from .memory_v2 import INJECTION, concepts, hybrid, period, terms
+from .memory_v2 import (
+    INJECTION,
+    concepts,
+    current_excerpt,
+    hybrid,
+    joined,
+    period,
+    search_terms,
+    source,
+    terms,
+)
 from .models import ChatTurn, Memory, Recording, TranscriptSegment
 from .models_v2 import ChatConsent
 from .privacy import can_process, lock_user
@@ -64,7 +74,9 @@ class Claim(BaseModel):
     source: Source
     title: str | None = None
     recorded_at: datetime | None = None
-    stage: Literal["decision", "move", "confirmation", "proposal", "question", "mention"] | None = None
+    stage: Literal["decision", "move", "confirmation", "proposal", "question", "mention", "cancel"] | None = (
+        None
+    )
 
 
 class Result(BaseModel):
@@ -226,18 +238,20 @@ DEADLINE_QUERY = re.compile(r"\b(?:срок\w*|дедлайн\w*|дат[ауые
 PROMISE_QUERY = re.compile(r"(?:что я (?:по)?обещал[а]?|мои обещания)[?!. ]*", re.I)
 
 
-def dated_sources(query, sources):
-    """Keep the original evidence for a named deadline, including later proposals."""
-    if not DEADLINE_QUERY.search(query):
-        return []
-    topic = [
+def deadline_topic(query):
+    return [
         word
         for word in terms(DEADLINE_QUERY.sub("", RECENT_MEETINGS.sub("", query)))
         if not word.startswith(
             ("измен", "менял", "сравн", "како", "каки", "поменял", "теперь", "наш", "последн")
         )
     ]
-    if not topic:
+
+
+def dated_sources(query, sources):
+    """Keep the original evidence for a named deadline, including later proposals."""
+    topic = deadline_topic(query)
+    if not DEADLINE_QUERY.search(query) or not topic:
         return []
 
     def matches(text):
@@ -265,6 +279,10 @@ def dated_sources(query, sources):
 def decision_stage(text: str):
     if "?" in text:
         return "question"
+    if re.search(r"\b(?:отменили|отменяем|отмен[её]н[аоы]?)\b", text, re.I) and not re.search(
+        r"\b(?:не|если|возможно|может|предлага\w*|предлож\w*|бы)\b", text, re.I
+    ):
+        return "cancel"
     if NEGATION.search(text) or re.search(
         r"\b(?:отмен\w*|отказ\w*|передумали|без подтверждения)\b", text, re.I
     ):
@@ -284,6 +302,44 @@ def decision_stage(text: str):
     return "mention"
 
 
+def deadline_trace(session, user, body, scope):
+    """Rank turns within each meeting by time, not by search score across meetings."""
+    topic = deadline_topic(body.query)
+    search = func.to_tsquery(literal_column("'simple'::regconfig"), " | ".join(search_terms(topic)))
+    seg = TranscriptSegment
+    base = period(joined(Memory, user), Memory.observed_at, body.since, body.until).where(
+        Memory.evidence == "asr_excerpt", current_excerpt(user), seg.tsv.bool_op("@@")(search)
+    )
+    primary, extra = [], []
+    for rid in scope:
+        rows = session.execute(base.where(seg.recording_id == rid).order_by(seg.position.desc()).limit(128))
+        candidates = [source(s) for _, s in rows if not INJECTION.search(s.text)]
+        matches = dated_sources(body.query, candidates)
+        if not matches:
+            matches = [s for s in candidates if all(relevant(w, s.quote) for w in topic)]
+        if not matches:
+            continue
+        decisive = next(
+            (s for s in matches if decision_stage(s.quote) in {"cancel", "move", "confirmation", "decision"}),
+            None,
+        )
+        latest = matches[0]
+        if decisive is None:
+            primary.append(latest)
+        elif latest != decisive and (
+            NEGATION.search(latest.quote) or decision_stage(latest.quote) in {"proposal", "question"}
+        ):
+            if NEGATION.search(latest.quote):
+                primary.append(latest)
+                extra.append(decisive)
+            else:
+                primary.append(decisive)
+                extra.append(latest)
+        else:
+            primary.append(decisive)
+    return (primary + extra)[: body.limit]
+
+
 def deadline_summary(claims: list[Claim]) -> str | None:
     """Describe explicit decisions only. A later mention is not a new deadline."""
     events = []
@@ -291,6 +347,14 @@ def deadline_summary(claims: list[Claim]) -> str | None:
         if claim.stage not in {"move", "confirmation", "decision"}:
             continue
         dates = SPOKEN_DATE.findall(claim.text)
+        if (
+            len(dates) == 2
+            and claim.stage == "move"
+            and re.search(rf"\bс\s+{re.escape(dates[0])}\s+на\s+{re.escape(dates[1])}\b", claim.text, re.I)
+        ):
+            if events and events[-1][1] != dates[0].lower():
+                return None
+            dates = dates[1:]
         if len(dates) != 1:
             return None
         events.append((claim.stage, dates[0].lower()))
@@ -298,6 +362,13 @@ def deadline_summary(claims: list[Claim]) -> str | None:
         return None
     stage, date = events[-1]
     if claims[-1].stage == "proposal":
+        if (
+            len(events) >= 3
+            and stage == "confirmation"
+            and events[-2] == ("move", date)
+            and events[-3][1] != date
+        ):
+            return f"Срок перенесли с {events[-3][1]} на {date} и подтвердили. Более позднее предложение не подтверждено"
         if len(events) >= 2 and stage == "move" and events[-2][1] != date:
             return f"Срок перенесли с {events[-2][1]} на {date}. Позже прозвучало предложение, но его подтверждения не нашёл"
         return f"Ранее договорились на {date}. Позже прозвучало предложение, но его подтверждения не нашёл"
@@ -313,23 +384,46 @@ def deadline_summary(claims: list[Claim]) -> str | None:
     return None
 
 
+def contradictory(claims):
+    return any(
+        claim.source.recording_id != earlier.source.recording_id
+        and opposition_key(claim.text) == opposition_key(earlier.text)
+        and bool(NEGATION.search(claim.text)) != bool(NEGATION.search(earlier.text))
+        for i, claim in enumerate(claims)
+        for earlier in claims[:i]
+    )
+
+
 def comparison_note(claims: list[Claim], requested: int, question: str) -> str:
     count = len({c.source.recording_id for c in claims})
     if count < 2:
         return "Нашёл подтверждённые реплики только в одной встрече. Для сравнения данных недостаточно"
     note = f"Нашёл реплики по теме в {count} из {requested} встреч. Сначала более ранние"
-    for i, claim in enumerate(claims):
-        for earlier in claims[:i]:
-            if (
-                claim.source.recording_id != earlier.source.recording_id
-                and opposition_key(claim.text) == opposition_key(earlier.text)
-                and bool(NEGATION.search(claim.text)) != bool(NEGATION.search(earlier.text))
-            ):
-                return note + ". В репликах есть возможное противоречие — сверьте их с записью"
+    if contradictory(claims):
+        return note + ". В репликах есть возможное противоречие — сверьте их с записью"
     if DEADLINE_QUERY.search(question):
+        if any(c.stage == "cancel" for c in claims):
+            return note + ". В репликах есть отмена — актуальный срок нужно уточнить"
+        if count < requested:
+            return note + ". Для сравнения всех встреч данных недостаточно"
+        if any(NEGATION.search(c.text) for c in claims):
+            return note + ". Есть отрицание — актуальный срок нужно уточнить"
+        previous = None
+        for claim in claims:
+            if claim.stage not in {"move", "decision", "confirmation"}:
+                continue
+            dates = SPOKEN_DATE.findall(claim.text.lower())
+            if not dates:
+                return note + ". Для подтверждения срока недостаточно точных дат"
+            if previous and (
+                (claim.stage != "move" and len(dates) == 1 and dates[0] != previous)
+                or (claim.stage == "move" and len(dates) == 2 and dates[0] != previous)
+            ):
+                return note + ". В договорённостях разные даты — возможное противоречие"
+            previous = dates[-1]
         summary = deadline_summary(claims)
         if summary:
-            return summary if count == requested else f"{summary}. Источники: {count} из {requested} встреч"
+            return summary
         if any(c.stage in {"proposal", "question"} for c in claims):
             return note + ". Вопросы и предложения сами по себе не подтверждают смену срока"
         dates = [SPOKEN_DATE.findall(c.text) for c in claims]
@@ -385,11 +479,12 @@ def prepare(user: UUID, body: ChatQuery):
                 if item["segment_id"] in segments
             ]
         if count:
-            recent = period(
-                select(Recording.id).where(Recording.user_id == user, Recording.status == "ready"),
-                Recording.recorded_at,
-                body.since,
-                body.until,
+            from .day_points import visible_recordings
+
+            recent = (
+                visible_recordings(user, body.since, body.until)
+                .with_only_columns(Recording.id)
+                .where(Recording.status == "ready")
             )
             if scope is not None:
                 recent = recent.where(Recording.id.in_(scope))
@@ -398,6 +493,8 @@ def prepare(user: UUID, body: ChatQuery):
             scope = list(
                 session.scalars(recent.order_by(Recording.recorded_at.desc(), Recording.id).limit(count))
             )
+            if DEADLINE_QUERY.search(body.query) and deadline_topic(body.query):
+                return deadline_trace(session, user, body, scope)
             # A mention of a meeting, a change or a deadline alone is not a topic match.
             topic = [
                 word
@@ -499,6 +596,7 @@ def still_current(user, claims, *, for_llm):
                     Recording.user_id == user,
                     TranscriptSegment.id.in_(ids),
                     Memory.evidence == "asr_excerpt",
+                    current_excerpt(user),
                 )
             )
         }
@@ -574,7 +672,9 @@ async def run_chat(
     usage = None
     answer = None
     dated = dated_sources(body.query, sources)
-    if dated:
+    if meeting_count(body.query) and DEADLINE_QUERY.search(body.query):
+        claims = [Claim(text=s.quote, source=s, stage=decision_stage(s.quote)) for s in sources]
+    elif dated:
         claims = [Claim(text=s.quote, source=s, stage=decision_stage(s.quote)) for s in dated]
     elif body.asks_for_promises():
         claims = [Claim(text=text, source=s) for s in sources if (text := promise_text(s.quote))]
@@ -649,8 +749,10 @@ async def run_chat(
                 decision_stage(claim.source.quote) if claim.text == claim.source.quote else "mention"
             )
         note = comparison_note(current, count, body.query)
-        if len({c.source.recording_id for c in current}) < 2 or any(
-            c.stage in {"proposal", "question"} for c in current
+        if (
+            len({c.source.recording_id for c in current}) < count
+            or contradictory(current)
+            or any(c.stage in {"proposal", "question", "cancel"} for c in current)
         ):
             answer = None
         answer = f"{note}\n\n{answer}" if answer else note

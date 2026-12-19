@@ -6,6 +6,7 @@ from sqlalchemy import and_, func, literal_column, select
 
 from .config import settings
 from .intelligence import fingerprint, opposition_key, words
+from .meetings.models import Meeting
 from .models import Event, Memory, Recording, Task, Transcript, TranscriptSegment
 from .models_gateway import embedding_provider, reranking_provider, vectors
 from .models_v2 import Insight, Speaker, SpeakerTurn
@@ -81,6 +82,22 @@ def joined(model, user):
     )
 
 
+def current_excerpt(user):
+    """A confirmed machine quote must still be visible in the meeting editor."""
+    edits = Meeting.edits[func.concat("s:", TranscriptSegment.id)]
+    return (
+        ~select(Meeting.recording_id)
+        .where(
+            Meeting.user_id == user,
+            Meeting.recording_id == TranscriptSegment.recording_id,
+            Meeting.archived.is_(True)
+            | (Meeting.info["transcript_deleted"].astext == "true")
+            | (edits.is_not(None) & edits[0]["text"].astext.is_distinct_from(TranscriptSegment.text)),
+        )
+        .exists()
+    )
+
+
 def period(stmt, col, since=None, until=None):
     if since:
         stmt = stmt.where(col >= since)
@@ -111,7 +128,7 @@ def hybrid(
     if recording is not None:
         base = base.where(TranscriptSegment.recording_id == recording)
     if original_only:
-        base = base.where(Memory.evidence == "asr_excerpt")
+        base = base.where(Memory.evidence == "asr_excerpt", current_excerpt(user))
     if session.execute(base.limit(1)).first() is None:
         return []
     candidates = {}

@@ -26,7 +26,7 @@ from .day_points import distinct_points, local_points, visible_recordings
 from .extract import PROMISE_VERBS, promise_recipient, promise_text
 from .llm import ProviderError, authorization, endpoint
 from .meetings.models import Meeting
-from .memory_v2 import INJECTION, case_variants, hybrid, search_terms, terms
+from .memory_v2 import INJECTION, case_variants, current_excerpt, hybrid, search_terms, terms
 from .model_keys import ModelOwner
 from .models import (
     Bookmark,
@@ -1044,6 +1044,7 @@ def chat_history(user: Owner, session: DB, limit: int = Query(50, ge=1, le=200))
                 Memory.user_id == user,
                 Memory.evidence == "asr_excerpt",
                 TranscriptSegment.id.in_(ids),
+                current_excerpt(user),
             )
         )
     }

@@ -20,12 +20,12 @@ def visible_recordings(user, start, stop):
         Meeting.user_id == user,
         Meeting.archived.is_(True) | (Meeting.info["transcript_deleted"].astext == "true"),
     )
-    return select(Recording).where(
-        Recording.user_id == user,
-        Recording.recorded_at >= start,
-        Recording.recorded_at < stop,
-        Recording.id.not_in(hidden),
-    )
+    records = select(Recording).where(Recording.user_id == user, Recording.id.not_in(hidden))
+    if start is not None:
+        records = records.where(Recording.recorded_at >= start)
+    if stop is not None:
+        records = records.where(Recording.recorded_at < stop)
+    return records
 
 
 def local_points(session, user, ids):

@@ -371,6 +371,28 @@ test('мой день сохраняет дату, фильтрует поруч
   await expect(page.locator('.transcript-line.current')).toContainText(quote)
 })
 
+test('сравнение встреч показывает отмену, даты и переход к каждой реплике',async ({page})=>{
+  await fixture(page)
+  await page.setViewportSize({width:390,height:844})
+  const claims=['Решили запустить сайт 15 марта','Запуск перенесли на 20 марта','Запуск отменили'].map((text,i)=>({
+    text,stage:['decision','move','cancel'][i],title:`Планирование ${i+1}`,recorded_at:`2026-03-0${i+1}T12:00:00Z`,
+    source:{recording_id:`${id.slice(0,-1)}${i}`,segment_id:`s${i}`,start:i*12,quote:text},
+  }))
+  await page.route('**/api/v2/chat',route=>route.fulfill({contentType:'text/event-stream',
+    body:`event: answer\ndata: ${JSON.stringify({kind:'grounded',claims,answer:'В репликах есть отмена — актуальный срок нужно уточнить'})}\n\n`}))
+  await page.goto(origin+'/app/ask')
+  const field=page.getByLabel('Вопрос по разговорам')
+  await field.fill('Как менялся срок запуска сайта за последние три встречи?')
+  await field.press('Enter')
+  const steps=page.locator('.ask-step')
+  await expect(steps).toHaveCount(3)
+  await expect(steps.last()).toContainText('Отмена')
+  for(const [i,claim] of claims.entries()){
+    await expect(steps.nth(i)).toContainText(`Планирование ${i+1} · 0${i+1}.03.2026`)
+    await expect(steps.nth(i)).toHaveAttribute('href',`/app/conversations/${claim.source.recording_id}?tab=transcript&t=${i*12}`)
+  }
+})
+
 test('карточка участника ограничивает поиск, диалог можно продолжить или начать заново',async ({page})=>{
   await fixture(page)
   await page.setViewportSize({width:390,height:844})

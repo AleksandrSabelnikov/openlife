@@ -222,6 +222,11 @@ def test_deadline_trace_separates_a_move_from_a_suggestion():
     first = "Договорились запустить выставку 18 мая"
     move = "Запуск выставки переносим на 22 мая"
     assert "перенесли с 18 мая на 22 мая" in trace(first, move)
+    assert "перенесли с 18 мая на 22 мая" in trace(first, "Запуск перенесли с 18 мая на 22 мая")
+    assert "противоречие" in trace(first, "Подтвердили запуск 23 мая")
+    assert "противоречие" in trace(first, "Запуск перенесли с 19 мая на 22 мая")
+    assert "отмена" in trace(first, move, "Запуск отменили")
+    assert "отмена" not in trace(first, move, "Запуск не отменили")
     assert "новую дату подтвердили" in trace(first, move, "Подтверждаем запуск выставки 22 мая")
     assert "подтверждения не нашёл" in trace(first, move, "Предложили перенести запуск на 25 мая")
     for text in [

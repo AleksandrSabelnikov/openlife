@@ -5,6 +5,8 @@ on:
       - .github/workflows/native.yml
       - openlife/desktop.py
       - openlife/desktop_lock.py
+      - openlife/desktop_backup.py
+      - openlife/backup_archive.py
       - openlife/desktop_updates.py
       - scripts/native.iss
       - desktop/**

@@ -204,6 +204,7 @@ def check(command, state, audio, expect_speech, dialog=False, hour=False, previo
         lock = "/api/v2/desktop/lock"
         assert c.post(lock).raise_for_status().json()["locked"]
         assert c.get(meeting).status_code == 423
+        assert c.get("/api/v2/desktop/backup").status_code == 423
         assert c.get(url).status_code == 423
         assert c.post(lock + "/activity").json()["locked"]
         assert c.post(lock + "/unlock", json={"password": "wrong"}).status_code == 401
@@ -235,6 +236,61 @@ def check(command, state, audio, expect_speech, dialog=False, hour=False, previo
         c.post(lock + "/unlock", json=password).raise_for_status()
         assert c.get(url).content == audio
         print("Desktop lock, playback protection and password unlock after restart OK")
+        if hour:
+            return
+        backup = "/api/v2/desktop/backup"
+        marks = f"/api/v2/conversations/{rid}/marks"
+        c.post(marks, json={"start": 1, "end": 1, "label": "Контрольная точка"}).raise_for_status()
+        saved = c.get(marks).raise_for_status().json()
+        if expect_speech:
+            segment = transcript["segments"][0]
+            query = {"query": segment["text"][:500]}
+            hits = c.post("/api/v2/search/global", json=query).raise_for_status().json()["transcripts"]
+            hit = next(item for item in hits if item["recording_id"] == rid)
+            c.post(
+                f"/api/v2/conversations/{rid}/memory",
+                json={"segment_id": hit["segment_id"], "quote": segment["text"]},
+            ).raise_for_status()
+        before = c.get(meeting).raise_for_status().json()
+        md = c.get(meeting + "/export/md").raise_for_status().text.replace(str(c.base_url), "")
+        assert c.get(backup).raise_for_status().json()["counts"]["recordings"] == 1
+        assert c.get(backup, headers=second_auth).raise_for_status().json()["counts"]["recordings"] == 0
+        secret = {"password": secrets.token_urlsafe(24)}
+        result = c.post(backup, json=secret).raise_for_status().json()
+        archive = (state / "backups" / result["filename"]).read_bytes()
+        assert len(archive) == result["bytes"] and secret["password"].encode() not in archive
+        assert "Контрольная точка".encode() not in archive
+    with launch(command, state / "clean") as c:
+        fresh = {"username": "restored", "password": secrets.token_urlsafe(24)}
+        new_token = c.post("/api/v1/auth/register", json=fresh).raise_for_status().json()["access_token"]
+        c.headers["Authorization"] = "Bearer " + new_token
+        c.put(
+            "/api/v1/settings/consent", json={"accepted": True, "policy_version": privacy["policy_version"]}
+        ).raise_for_status()
+
+        def restore(data, key=secret):
+            return c.post(backup + "/restore", content=json.dumps(key).encode() + b"\n" + data)
+
+        assert restore(archive, {"password": secrets.token_urlsafe(24)}).status_code == 422
+        assert restore(archive[:-1]).status_code == 422
+        assert restore(archive[:8] + b"\x7f" + archive[9:]).json()["detail"] == "backup_version"
+        assert restore(archive[:-1] + bytes([archive[-1] ^ 1])).status_code == 422
+        assert c.get(backup).json()["counts"]["recordings"] == 0
+        restore(archive).raise_for_status()
+        assert restore(archive).status_code == 409
+        assert c.get(url).content == audio
+        assert c.get(marks).json() == saved
+        assert c.get(f"/api/v2/activity/{rid}").raise_for_status().json()["record"]["status"] == "ready"
+        assert c.get(meeting).json() == before
+        assert c.get(meeting + "/export/md").raise_for_status().text.replace(str(c.base_url), "") == md
+        if expect_speech:
+            assert c.get(backup).json()["counts"]["memories"] >= 1
+            assert c.post("/api/v2/search/global", json=query).json()["transcripts"] == hits
+        assert c.get(meeting + "/export/docx").content.startswith(b"PK")
+        assert c.get(f"/api/v1/recordings/{rid}/transcript").json()["segments"] == transcript["segments"]
+        assert not c.get("/api/v2/asr/config").json()["enabled"]
+        assert c.get(backup, headers=auth).status_code == 401
+        print("Encrypted backup, clean profile restore, transcript, marks, audio and exports OK")
 
 
 if __name__ == "__main__":

@@ -35,7 +35,8 @@ test('Mini и кабинет управляют одной записью без
     const json=path.endsWith('/settings/profile')?{id:'00000000-0000-4000-8000-000000000001',onboarding:4,name:'Тест'}:
       path.endsWith('/chat/config')?{allowed:true,models:['Qwen3'],local_ai:true}:
       path.endsWith('/chat')?{kind:'grounded',claims:[{text:'Макет сдаём в пятницу',title:'Планёрка',
-        source:{segment_id:'s1',recording_id:'one',start:42}}]}:
+        source:{segment_id:'s1',recording_id:'one',start:42}},
+        {text:'Отправим после согласования',title:'Планёрка',source:{segment_id:'s2',recording_id:'one',start:90}}]}:
       path.endsWith('/settings/privacy')?{accepted:true}:
       path.endsWith('/asr/config')?{local:true,available:true,enabled:true}:
       path.endsWith('/conversations')?[{id:'one',title:'Планёрка',duration_seconds:420},{id:'two',title:'Обсуждение выставки',duration_seconds:700}]:[]
@@ -72,6 +73,12 @@ test('Mini и кабинет управляют одной записью без
   expect((await request).postDataJSON()).toMatchObject({mode:'extractive',query:'Когда сдаём макет?'})
   const quote=chat.getByRole('link',{name:/Макет сдаём/})
   await expect(quote).toHaveAttribute('href','/app/conversations/one?tab=transcript&t=42')
+  const second=chat.getByRole('link',{name:/Отправим после согласования/})
+  await expect(second).toHaveCount(0)
+  await button('Все цитаты · 2').click()
+  await expect(second).toHaveAttribute('href','/app/conversations/one?tab=transcript&t=90')
+  await button('Свернуть цитаты').click()
+  await expect(second).toHaveCount(0)
   await question.fill('А кто отвечает?')
   await page.keyboard.press('Escape')
   await button('Спросить OpenLife').click()
@@ -154,18 +161,28 @@ test('Mini разделяет диктовку и голосовой диало�
   page.on('dialog',dialog=>dialog.accept())
   await button('Продиктовать вопрос').click()
   await expect(page.locator('body')).toHaveAttribute('data-tone','done')
+  await expect(chat.locator('canvas')).toBeVisible()
   await button('Закончить диктовку').click()
   await expect(field).toHaveValue('Привет')
   await expect(chat.locator('.ask-turn')).toHaveCount(0)
   await expect.poll(mic).toBe('ended')
   await field.fill('')
   await button('Голосовой режим').click()
+  await expect(chat.locator('canvas')).toBeVisible()
+  // The baseline alone must not pass: check for microphone energy above it.
+  await expect.poll(()=>chat.locator('canvas').evaluate(canvas=>{
+    const {width,height}=canvas
+    const pixels=canvas.getContext('2d')!.getImageData(0,0,width,Math.floor(height/2)-5).data
+    return pixels.some((channel,i)=>i%4===3 && channel>0)
+  })).toBe(true)
+  await expect(button('Остановить голосовой режим')).toBeInViewport({ratio:1})
   await expect(chat.getByText('Привет! Чем могу помочь?')).toBeVisible()
   await expect(page.locator('body')).toHaveAttribute('data-spoken','offline:Привет! Чем могу помочь?')
   await expect.poll(mic).toBe('live')
   if(process.env.OPENLIFE_VOICE_SCREENSHOT)await page.screenshot({path:process.env.OPENLIFE_VOICE_SCREENSHOT})
   await page.keyboard.press('Escape')
   await expect.poll(mic).toBe('ended')
+  await expect(chat.locator('canvas')).toHaveCount(0)
   await expect(page.locator('body')).not.toHaveAttribute('data-spoken',/.+/)
   await button('Спросить OpenLife').click()
   await button('Продиктовать вопрос').click()

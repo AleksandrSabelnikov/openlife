@@ -83,7 +83,8 @@ function StreamedReply({claims = [], message, links}: {claims?:Claim[]; message?
         )}</div>
 }
 
-const Reply = memo(function Reply({turn}: {turn:Turn}) {
+const Reply = memo(function Reply({turn,mini}: {turn:Turn; mini:boolean}) {
+    const [expanded,setExpanded]=useState(false)
     const {result,error} = turn
     if (turn.overview) return <StreamedReply {...turn.overview}/>
     if (error) return <StreamedReply key="error" message={error}/>
@@ -91,7 +92,13 @@ const Reply = memo(function Reply({turn}: {turn:Turn}) {
     if (result.kind === 'unavailable') return <StreamedReply message={result.reason === 'processing_consent_required'
         ? 'Проверьте разрешения на обработку в настройках' : 'Модель недоступна — попробуйте поиск без AI'}/>
     if (result.kind === 'insufficient') return <StreamedReply message="Не нашёл ответа в вашей памяти. Попробуйте назвать тему или подтвердите свои реплики в расшифровке" links={[{href:'/app/conversations', label:'Открыть разговоры'}]}/>
-    return <StreamedReply message={result.answer} claims={result.claims}/>
+    const collapsible=mini && result.claims?.length>1
+    return <>
+        <StreamedReply message={result.answer} claims={collapsible && !expanded?result.claims.slice(0,1):result.claims}/>
+        {collapsible && <button className="mini-citations" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>
+            {expanded?'Свернуть цитаты':`Все цитаты · ${result.claims.length}`}<ChevronDown size={14}/>
+        </button>}
+    </>
 })
 
 function range(period:string) {
@@ -343,11 +350,12 @@ export default function AskPage({token,draft,miniBack,voiceEnabled}: {
         } finally { setBusy(false) }
     }
 
-    return <section className="ask-page" aria-label="Спросить OpenLife">
+    const mini=!!miniBack
+    return <section className="ask-page" aria-label="Спросить OpenLife" data-speaking={mini && handsFree}>
         <div className="ask-head">
             {miniBack}
             <button disabled={busy||dictating} onClick={()=>resume([])}>Новый чат</button>
-            {voice && <HandsFree token={token} disabled={busy||manual||!!query.trim()} model={model} ask={ask}
+            {voice && <HandsFree mini={mini} token={token} disabled={busy||manual||!!query.trim()} model={model} ask={ask}
                 onActive={value=>{setHandsFree(value);setOpen(false)}} cancel={()=>request.current?.abort()}/>}
             {(connection || saved?.recording_id) && <small>Выбранные разговоры</small>}
             {!miniBack && <ChatHistory token={token} busy={busy||dictating} onResume={resume} onSelect={text => {setQuery(text); field.current?.focus()}}/>}
@@ -355,14 +363,14 @@ export default function AskPage({token,draft,miniBack,voiceEnabled}: {
         <div className="ask-thread" ref={thread} role="log" aria-label="Диалог">
             {!turns.length && <div className="ask-start">
                 <Wave playing={handsFree}/>
-                <h1>Что хотите вспомнить?</h1>
-                <p>Поиск по репликам, которые вы подтвердили для памяти</p>
+                <h1>{mini && handsFree?'Задайте вопрос вслух':'Что хотите вспомнить?'}</h1>
+                <p>{mini && handsFree?'Сделайте паузу в конце вопроса, чтобы я мог ответить':'Поиск по репликам, которые вы подтвердили для памяти'}</p>
                 <div className="ask-examples">{(miniBack ? ['Что у меня нового?', 'Что я обещал на этой неделе?'] : connection ? ['О чём договорились?', 'Что перенесли?', 'Какие сроки обсуждали?'] : examples).map(text =>
                     <button key={text} disabled={dictating} onClick={() => {setQuery(text); field.current?.focus()}}>{text}</button>)}</div>
             </div>}
             {turns.map((turn,i) => <div key={`${chatId}-${i}`} className="ask-turn">
                 <div className="ask-user" title={turn.period}>{turn.question}</div>
-                <Reply turn={turn}/>
+                <Reply turn={turn} mini={mini}/>
                 {!busy && i===turns.length-1 && (turn.overview || turn.result?.kind==='grounded' || turn.result?.kind==='general') && <>
                     {voice && !dictating && <Listen text={turn.overview?.speech || turn.overview?.message || turn.result?.answer || turn.result!.claims.map(c=>c.text).join(' ')}/>}
                     {!!turn.result?.claims.length && <div className="ask-examples follow-ups">
@@ -404,7 +412,7 @@ export default function AskPage({token,draft,miniBack,voiceEnabled}: {
                         <a href="/app/settings?section=models">Настроить модели и ключ</a>
                     </div>}
                 </div>
-                {voice && <VoiceQuestion token={token} locked={busy||handsFree} onBusy={setDictating} onText={text=>{
+                {voice && <VoiceQuestion mini={mini} token={token} locked={busy||handsFree} onBusy={setDictating} onText={text=>{
                     setQuery(old=>`${old} ${text}`.trim().slice(0,500));field.current?.focus()
                 }}/>}
                 <button className="ask-send" aria-label={busy ? 'Остановить поиск' : 'Задать вопрос'}

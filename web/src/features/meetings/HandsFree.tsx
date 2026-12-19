@@ -1,19 +1,23 @@
 import {useEffect,useRef,useState} from 'react'
 import {AudioLines,Square} from 'lucide-react'
 import {v2} from '../../api'
+import {QuestionWave} from './QuestionWave'
 
-export function HandsFree({token,disabled,model,ask,onActive,cancel}:{
+export function HandsFree({token,disabled,model,ask,onActive,cancel,mini}:{
+    mini:boolean
     token:string;disabled:boolean;model:string;ask:(text:string)=>Promise<string|undefined>
     onActive:(value:boolean)=>void;cancel:()=>void
 }){
     const [active,setActive]=useState(false)
     const [status,setStatus]=useState('')
     const session=useRef<AbortController|null>(null)
+    const level=useRef(0)
     const latest=useRef(ask)
     latest.current=ask
     function stop(note=''){
         session.current?.abort()
         session.current=null
+        level.current=0
         setActive(false)
         onActive(false)
         setStatus(note)
@@ -89,7 +93,10 @@ export function HandsFree({token,disabled,model,ask,onActive,cancel}:{
             function tick(){
                 if(waiting || signal.aborted)return
                 meter.getFloatTimeDomainData(samples)
-                const loud=Math.sqrt(samples.reduce((sum,n)=>sum+n*n,0)/samples.length)>(speaking ? .055 : .023)
+                const rms=Math.sqrt(samples.reduce((sum,n)=>sum+n*n,0)/samples.length)
+                // Leave headroom for louder syllables instead of clipping the wave.
+                level.current=Math.max(0,rms-.008)/(rms+.16)
+                const loud=rms>(speaking ? .055 : .023)
                 const now=performance.now()
                 if(loud)last=now
                 if(loud && !mic){
@@ -109,6 +116,7 @@ export function HandsFree({token,disabled,model,ask,onActive,cancel}:{
                     setStatus('Записываю вопрос…')
                 }
                 if(mic && (now-last>950 || now-since>28500)){
+                    level.current=0
                     waiting=true
                     mic.stop()
                     mic=undefined
@@ -124,11 +132,12 @@ export function HandsFree({token,disabled,model,ask,onActive,cancel}:{
             listen()
         }catch{if(!signal.aborted)stop('Проверьте доступ к микрофону и настройки расшифровки')}
     }
-    return <button className="hands-free" disabled={!active && disabled} aria-pressed={active}
+    return <>{mini && active && <QuestionWave level={level}/>}
+    <button className="hands-free" disabled={!active && disabled} aria-pressed={active}
         aria-label={active?'Остановить голосовой режим':'Голосовой режим'}
         onClick={()=>active?stop():void start()}>
         {active?<Square size={13}/>:<AudioLines size={16}/>}
         <span role="status">{status||'Голосовой режим'}</span>
         {active && <span>Стоп</span>}
-    </button>
+    </button></>
 }

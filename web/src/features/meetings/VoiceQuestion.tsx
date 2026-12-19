@@ -1,8 +1,9 @@
 import {useEffect,useRef,useState} from 'react'
 import {Mic,Square,Volume2} from 'lucide-react'
 import {v2} from '../../api'
+import {QuestionWave} from './QuestionWave'
 
-export function VoiceQuestion({token,locked,onText,onBusy}:{token:string;locked:boolean;onText:(text:string)=>void;onBusy:(busy:boolean)=>void}) {
+export function VoiceQuestion({token,locked,onText,onBusy,mini}:{token:string;locked:boolean;onText:(text:string)=>void;onBusy:(busy:boolean)=>void;mini:boolean}) {
     const [stage,setStage]=useState<'idle'|'recording'|'waiting'>('idle')
     const [note,setNote]=useState('')
     const recorder=useRef<MediaRecorder|null>(null)
@@ -58,6 +59,7 @@ export function VoiceQuestion({token,locked,onText,onBusy}:{token:string;locked:
             onClick={()=>stage==='recording'?recorder.current?.stop():void start()}>
             {stage==='recording'?<Square size={15}/>:<Mic size={17}/>}
         </button>
+        {mini && stage==='recording' && recorder.current && <QuestionWave stream={recorder.current.stream}/>}
         {(note || stage!=='idle') && <small className="voice-note" role="status">{note || (stage==='recording'?'Говорите · до 30 секунд':'Подготовка диктовки…')}</small>}
     </>
 }

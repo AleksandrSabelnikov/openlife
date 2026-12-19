@@ -28,3 +28,19 @@
 .ol-mini .mini-question:not(.solid) {justify-content:space-between;padding:0 14px;min-height:42px}
 .ol-mini .mini-expand:not(.solid) {font-size:13px;color:var(--muted)}
 .ol-mini .processing-prefs:empty {display:none}
+.ol-mini[hidden],.mini-assistant[hidden] {display:none}
+.mini-assistant {
+    position:fixed; inset:0; z-index:100; padding:10px 14px 14px;
+    background:var(--surface); color:var(--ink); font-size:14px;
+}
+.mini-assistant .ask-head button {min-height:40px;padding-inline:8px}
+.mini-assistant .mini-back {display:flex;align-items:center;gap:8px;font-variant-numeric:tabular-nums;color:var(--ink)}
+.mini-assistant .ask-start h1 {font-size:21px}
+.mini-assistant .ask-start p {font-size:13px;max-width:245px}
+.mini-assistant .ask-examples button {min-height:40px}
+.mini-assistant .ask-page .ask-tools {display:grid;grid-template-columns:1fr 1.4fr 44px}
+.mini-assistant .ask-tools select[aria-label] {width:100%;max-width:none}
+.mini-assistant .ask-tools {position:relative}
+.mini-assistant .ask-picker {position:static}
+.mini-assistant .ask-turn {padding-block:12px}
+.mini-assistant .ask-user {margin-bottom:16px}

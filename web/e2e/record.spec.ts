@@ -33,6 +33,9 @@ test('Mini и кабинет управляют одной записью без
   await page.route('**/api/**',route=>{
     const path=new URL(route.request().url()).pathname
     const json=path.endsWith('/settings/profile')?{id:'00000000-0000-4000-8000-000000000001',onboarding:4,name:'Тест'}:
+      path.endsWith('/chat/config')?{allowed:true,models:['Qwen3'],local_ai:true}:
+      path.endsWith('/chat')?{kind:'grounded',claims:[{text:'Макет сдаём в пятницу',title:'Планёрка',
+        source:{segment_id:'s1',recording_id:'one',start:42}}]}:
       path.endsWith('/settings/privacy')?{accepted:true}:
       path.endsWith('/asr/config')?{local:true,available:true,enabled:true}:
       path.endsWith('/conversations')?[{id:'one',title:'Планёрка',duration_seconds:420},{id:'two',title:'Обсуждение выставки',duration_seconds:700}]:[]
@@ -52,6 +55,28 @@ test('Mini и кабинет управляют одной записью без
   await expect(mini.locator('.mini-expand')).toBeInViewport({ratio:1})
   if(process.env.OPENLIFE_MINI_SCREENSHOT)await page.screenshot({path:process.env.OPENLIFE_MINI_SCREENSHOT})
   await expect(page.locator('html')).toHaveAttribute('data-tray',/^recording:[1-9]/)
+  await button('Спросить OpenLife').click()
+  const chat=page.locator('.mini-assistant')
+  const question=chat.getByRole('textbox')
+  await expect(question).toBeFocused()
+  await expect(button('Задать вопрос')).toBeInViewport({ratio:1})
+  if(process.env.OPENLIFE_CHAT_SCREENSHOT)await page.screenshot({path:process.env.OPENLIFE_CHAT_SCREENSHOT})
+  await button('Выбрать модель').click()
+  await expect(chat.getByText('Qwen3',{exact:false})).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(chat.getByRole('group')).toHaveCount(0)
+  await question.fill('Когда сдаём макет?')
+  const request=page.waitForRequest(r=>r.url().endsWith('/api/v2/chat'))
+  await question.press('Enter')
+  expect((await request).postDataJSON()).toMatchObject({mode:'extractive',query:'Когда сдаём макет?'})
+  const quote=chat.getByRole('link',{name:/Макет сдаём/})
+  await expect(quote).toHaveAttribute('href','/app/conversations/one?tab=transcript&t=42')
+  await question.fill('А кто отвечает?')
+  await page.keyboard.press('Escape')
+  await button('Спросить OpenLife').click()
+  await expect(question).toHaveValue('А кто отвечает?')
+  await expect(quote).toBeVisible()
+  await button('К диктофону').click()
   await menu('mark')
   await menu('toggle')
   await expect(mini.getByText('На паузе')).toBeVisible()

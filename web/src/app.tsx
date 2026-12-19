@@ -216,7 +216,7 @@ export function App() {
   return (
     <>
       {desktop && profile?.id && <CallHint key={profile.id} owner={profile.id}/>}
-      {mini && <Suspense fallback={null}><Mini token={token} expand={expand}/></Suspense>}
+      {mini && <Suspense fallback={null}><Mini key={token} token={token} expand={expand}/></Suspense>}
       <div inert={mini} style={mini?{display:'none'}:undefined} className={'app-shell' + (navOpen && !phone ? ' sidebar-open' : '')}>
         {!phone && <Sidebar
           path={cleanPath} profile={profile} navOpen={navOpen}
